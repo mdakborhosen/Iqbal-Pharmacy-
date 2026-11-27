@@ -472,272 +472,324 @@ export const InvoiceVerificationModal: React.FC<InvoiceVerificationModalProps> =
                 </div>
               </div>
 
-              {/* Printable Cash Memo Card */}
+              {/* Printable Cash Memo & Prescription Pad */}
               <div
                 id="printable-verified-invoice"
                 ref={printContainerRef}
-                className="bg-white rounded-xl border-2 border-slate-300 shadow-md p-4 sm:p-6 text-slate-900 max-w-2xl mx-auto"
+                className="bg-white rounded-xl border-2 border-[#2a6d70] shadow-md overflow-hidden text-slate-900 max-w-2xl mx-auto"
               >
-                {/* Memo Header */}
-                <div className="border-b-2 border-slate-900 pb-3 mb-3 text-center relative">
-                  <div className="flex items-center justify-center gap-2 mb-1">
-                    <div className="w-8 h-8 rounded-lg bg-teal-800 text-white flex items-center justify-center font-black text-sm">
-                      +
-                    </div>
-                    <h2 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
-                      {getFacilityName(activeInvoice.selectedSeal)}
-                    </h2>
-                  </div>
-                  <p className="text-xs font-bold text-teal-800">
-                    {getFacilitySubtitle(activeInvoice.selectedSeal)}
-                  </p>
-                  <p className="text-[11px] text-slate-600 mt-0.5">
-                    ঠিকানা: নতুনহাট, দক্ষিণ বাজার, চন্দ্রগঞ্জ, লক্ষ্মীপুর। · মোবাইল: ০১৮১২-৩৫৮৮৩৯
-                  </p>
-                  <div className="mt-1 inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-800 text-[10.5px] font-bold border border-slate-300">
-                    <span>ড্রাগ লাইসেন্স নং:</span>
-                    <span className="font-mono text-rose-700">LP-3577</span>
-                  </div>
-                </div>
+                {/* Top Thin Teal Rule */}
+                <div className="h-1.5 bg-gradient-to-r from-[#1b6b57] via-[#2a6d70] to-[#1b6b57]" />
 
-                {/* Memo Meta Grid */}
-                <div className="grid grid-cols-2 gap-2 text-xs bg-slate-50 p-2.5 rounded-lg border border-slate-200 mb-3">
-                  <div>
-                    <p className="text-[10px] text-slate-500 font-semibold">ইনভয়েস নম্বর:</p>
-                    <p className="font-mono font-bold text-slate-900 text-sm">{activeInvoice.invoiceNo}</p>
-                    <p className="text-[10.5px] text-slate-600 mt-0.5">
-                      তারিখ: <span className="font-semibold text-slate-800">{activeInvoice.dateStr}</span>
+                {/* Split Doctor/Pharmacy Header + Dark Teal Chamber Box */}
+                <div className="p-3 sm:p-4 bg-white flex flex-col sm:flex-row sm:items-stretch justify-between gap-3">
+                  <div className="sm:w-[44%] text-left space-y-0.5">
+                    <div className="border-t-2 border-[#2a6d70] pt-1">
+                      <h2 className="text-lg sm:text-xl font-black text-[#8b1538] tracking-tight leading-tight">
+                        ডেন্টিস্ট: ইকবাল মাহমুদ
+                      </h2>
+                    </div>
+                    <p className="text-[10.5px] font-bold text-slate-800 leading-snug">
+                      ডি.এম.টি.ডি (ডেন্টাল) · এস.ডি.এম.এস (ঢাকা) · এস.ডি.এস.পি (ঢাকা)
+                    </p>
+                    <p className="text-[11px] font-extrabold text-[#1b6b57]">
+                      ফার্মাসিস্ট: {getFacilityName(activeInvoice.selectedSeal)}
+                    </p>
+                    <p className="text-[10.5px] font-semibold text-slate-800">
+                      ওরাল এন্ড ডেন্টাল টেকনোলজিষ্ট
+                    </p>
+                    <p className="text-[11px] font-mono font-black text-[#8b1538]">
+                      মোবাইল: 01812-358839, 01315645076
                     </p>
                   </div>
-                  <div className="text-right">
-                    <p className="text-[10px] text-slate-500 font-semibold">ক্রেতা / রোগীর বিবরণ:</p>
-                    <p className="font-bold text-slate-900">{activeInvoice.partyName || 'সাধারণ ক্রেতা'}</p>
-                    <p className="text-[11px] text-slate-600 font-mono">
-                      ফোন: {activeInvoice.partyPhone || 'N/A'}
-                    </p>
-                    {activeInvoice.partyId && activeInvoice.partyId !== 'walk-in' && (
-                      <p className="text-[10px] text-teal-800 font-mono font-bold">
-                        পেশেন্ট আইডি: {activeInvoice.partyId}
-                      </p>
-                    )}
-                    {(activeInvoice.patientAge || activeInvoice.patientSex) && (
-                      <p className="text-[10px] text-slate-500">
-                        বয়স/লিঙ্গ: {activeInvoice.patientAge || '-'} / {activeInvoice.patientSex || '-'}
-                      </p>
-                    )}
-                  </div>
-                </div>
 
-                {/* Clinical Findings / Vitals (If available) */}
-                {activeInvoice.dentalClinical &&
-                  typeof activeInvoice.dentalClinical === 'object' &&
-                  Object.keys(activeInvoice.dentalClinical).length > 0 && (
-                  <div className="mb-3 p-2.5 rounded-lg bg-teal-50/60 border border-teal-200 text-xs">
-                    <div className="flex items-center gap-1.5 text-teal-900 font-bold text-[11px] pb-1 border-b border-teal-200 mb-1.5">
-                      <Stethoscope className="w-3.5 h-3.5 text-teal-700" />
-                      <span>ক্লিনিক্যাল পর্যবেক্ষণ ও প্রেসক্রিপশন নোট</span>
+                  <div className="flex-1 bg-[#2a6d70] text-white rounded-md p-2.5 shadow-2xs">
+                    <div className="text-center font-extrabold text-xs text-teal-100 border-b border-teal-400/40 pb-1 mb-1.5">
+                      চেম্বার:
                     </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 text-[10.5px]">
-                      {Object.entries(activeInvoice.dentalClinical).map(([k, v]) => (
-                        <div key={k} className="bg-white/80 p-1 rounded border border-teal-100">
-                          <span className="text-teal-800 font-semibold block">{k}:</span>
-                          <span className="text-slate-800">{String(v ?? '')}</span>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[10px] leading-snug">
+                      <div className="sm:border-r border-teal-400/40 sm:pr-2">
+                        <div className="font-bold text-white text-[11px]">ইকবাল ডেন্টাল কেয়ার-২</div>
+                        <div className="text-teal-100 text-[9.5px]">(ওদারহাট ডেন্টাল কেয়ার)</div>
+                        <div className="text-teal-50/90 mt-0.5 text-[9px]">
+                          উদয় সাধুরহাট, পশ্চিম বাজার, পানা মিয়া স্কুল গেইট (ইউনিয়ন পরিষদ রোড), সদর, নোয়াখালী।
                         </div>
-                      ))}
+                      </div>
+                      <div className="sm:pl-1">
+                        <div className="font-bold text-white text-[11px]">ইকবাল ডেন্টাল কেয়ার-১</div>
+                        <div className="text-teal-50/90 mt-0.5 text-[9.5px]">
+                          নতুনহাট, দক্ষিণ বাজার, চন্দ্রগঞ্জ, লক্ষ্মীপুর।
+                        </div>
+                        <div className="mt-1 text-[9px] text-teal-100 border-t border-teal-400/40 pt-0.5">
+                          ড্রাগ লাইসেন্স: LP-3577 · DGDA-12904
+                        </div>
+                      </div>
                     </div>
                   </div>
-                )}
-
-                {/* Items Table */}
-                <div className="border border-slate-300 rounded-lg overflow-hidden mb-3">
-                  <table className="w-full text-xs text-left">
-                    <thead className="bg-slate-100 text-slate-800 text-[10.5px] uppercase font-bold border-b border-slate-300">
-                      <tr>
-                        <th className="py-1.5 px-2 text-center w-8">ক্র.</th>
-                        <th className="py-1.5 px-2">আইটেমের বিবরণ ও সেবনবিধি</th>
-                        <th className="py-1.5 px-2 text-right">মূল্য</th>
-                        <th className="py-1.5 px-2 text-center">পরিমাণ</th>
-                        <th className="py-1.5 px-2 text-right">মোট টাকা</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-200 font-medium text-[11.5px]">
-                      {parsedItems.map((item, idx) => (
-                        <tr key={idx} className={idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/50'}>
-                          <td className="py-1.5 px-2 text-center font-mono text-[10.5px] text-slate-500">
-                            {idx + 1}
-                          </td>
-                          <td className="py-1.5 px-2">
-                            <span className="font-bold text-slate-900 block leading-tight">
-                              {item.cleanName || item.brandAndStrength}
-                            </span>
-                            {item.dosageInstruction && (
-                              <span className="text-[10px] text-teal-800 bg-teal-50 px-1.5 py-0.2 rounded font-semibold inline-block mt-0.5">
-                                {item.dosageInstruction}
-                              </span>
-                            )}
-                          </td>
-                          <td className="py-1.5 px-2 text-right font-mono">
-                            ৳{formatCleanMoney(item.unitPrice)}
-                          </td>
-                          <td className="py-1.5 px-2 text-center font-mono font-bold">
-                            {item.qty}
-                            {item.bonusQty && item.bonusQty > 0 ? (
-                              <div className="text-[10px] text-amber-800 bg-amber-100/70 border border-amber-300 px-1 py-0.2 rounded font-bold whitespace-nowrap mt-0.5">
-                                +{item.bonusQty} বোনাস
-                              </div>
-                            ) : null}
-                          </td>
-                          <td className="py-1.5 px-2 text-right font-mono font-bold text-slate-900">
-                            ৳{formatCleanMoney(item.lineTotal)}
-                          </td>
-                        </tr>
-                      ))}
-                      {parsedItems.length === 0 && (
-                        <tr>
-                          <td colSpan={5} className="py-3 px-3 text-center text-slate-500 text-xs">
-                            {activeInvoice.itemsSummary || 'কোনো আইটেম রেকর্ড পাওয়া যায়নি'}
-                          </td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
                 </div>
 
-                {/* Financial Summary */}
-                <div className="flex flex-col sm:flex-row justify-between items-start gap-3 bg-slate-50 p-3 rounded-lg border border-slate-200 mb-3 text-xs">
-                  <div className="space-y-1 text-slate-600 text-[11px]">
-                    <p>
-                      <span className="font-semibold text-slate-700">পেমেন্ট মাধ্যম:</span>{' '}
-                      <span className="font-mono font-bold uppercase text-slate-900">
-                        {activeInvoice.paymentMethod || 'CASH'}
+                {/* Soft Pink Patient / Memo Strip */}
+                <div className="bg-[#f4c6de] border-y border-[#df9ec0] px-3 sm:px-4 py-1.5 text-[11px] font-semibold text-slate-900 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+                  <div>
+                    <span className="font-bold italic">Name:</span>{' '}
+                    <span className="font-bold">{activeInvoice.partyName || 'সাধারণ ক্রেতা'}</span>
+                    {activeInvoice.partyPhone && (
+                      <span className="ml-1.5 font-mono text-[10px] text-slate-700">({activeInvoice.partyPhone})</span>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-0.5">
+                    <span>
+                      <span className="font-bold italic">Age:</span> {activeInvoice.patientAge || '—'}
+                    </span>
+                    <span>
+                      <span className="font-bold italic">Sex:</span> {activeInvoice.patientSex || '—'}
+                    </span>
+                    <span>
+                      <span className="font-bold italic">Date:</span>{' '}
+                      <span className="font-mono font-bold">{activeInvoice.dateStr}</span>
+                    </span>
+                    <span className="font-mono text-[10px] px-1.5 py-0.2 bg-white/80 rounded border border-[#d082aa] font-bold">
+                      {activeInvoice.invoiceNo}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Two-Column Pad Body: Pale-Yellow Left Checklist + Ice-Blue Right Rx Area */}
+                <div className="flex flex-row items-stretch">
+                  {/* Left Pale-Yellow Clinical Column */}
+                  <div className="w-[27%] shrink-0 bg-[#eef0aa] border-r-2 border-slate-500 p-2.5 flex flex-col justify-between text-[10px] text-slate-900">
+                    <div className="space-y-1">
+                      {(activeInvoice.selectedSeal === 'dental_care_1' ||
+                      activeInvoice.selectedSeal === 'dental_care_2' ||
+                      activeInvoice.selectedSeal === 'dental_1' ||
+                      activeInvoice.selectedSeal === 'dental_2'
+                        ? [
+                            'Pereocoronaties',
+                            'Pulpitis',
+                            'Calculus',
+                            'Gingivitis',
+                            'Caries',
+                            'Scaling',
+                            'Filling',
+                            'RCT',
+                            'Cap',
+                            'Bridge',
+                            'EXT',
+                            'Others',
+                          ]
+                        : [
+                            'রক্তচাপ (BP)',
+                            'ডায়াবেটিস (RBS)',
+                            'তাপমাত্রা (Temp)',
+                            'ওজন (Weight)',
+                            'নাড়ির গতি (Pulse)',
+                            'প্রধান লক্ষণ (Symptoms)',
+                            'প্রাথমিক পরামর্শ (Advice)',
+                          ]
+                      ).map((label) => {
+                        const val = activeInvoice.dentalClinical?.[label];
+                        return (
+                          <div key={label} className="leading-tight border-b border-amber-700/15 pb-0.5">
+                            <span className="font-bold block">{label}:</span>
+                            {val && val.trim() ? (
+                              <span className="text-[9.5px] font-mono text-teal-950 font-semibold break-words">
+                                {val}
+                              </span>
+                            ) : null}
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <div className="pt-3 border-t border-amber-700/20 mt-2">
+                      <span className="font-bold">Inv.</span>{' '}
+                      <span className="font-mono text-[9.5px]">
+                        {activeInvoice.dentalClinical?.['Inv.'] ||
+                          activeInvoice.dentalClinical?.['পরীক্ষা-নিরীক্ষা (Inv.)'] ||
+                          ''}
                       </span>
-                    </p>
-                    <p>
-                      <span className="font-semibold text-slate-700">অপারেটর:</span>{' '}
-                      <span className="font-medium text-slate-900">
-                        {activeInvoice.staffRole === 'owner' ? 'মালিক (Owner)' : activeInvoice.staffName || 'স্টাফ'}
-                      </span>
-                    </p>
-                    <p>
-                      <span className="font-semibold text-slate-700">কাউন্টার:</span>{' '}
-                      <span>{activeInvoice.counterName || 'কাউন্টার ১'}</span>
-                    </p>
+                    </div>
                   </div>
 
-                  <div className="w-full sm:w-56 space-y-1 text-right text-xs">
-                    <div className="flex justify-between text-slate-600">
-                      <span>সাবটোটাল:</span>
-                      <span className="font-mono font-semibold">৳{formatCleanMoney(activeInvoice.subTotal ?? activeInvoice.grandTotal ?? 0)}</span>
-                    </div>
-                    {Number(activeInvoice.vat || 0) > 0 && (
-                      <div className="flex justify-between text-amber-800 font-medium">
-                        <span>ভ্যাট / ট্যাক্স (VAT):</span>
-                        <span className="font-mono">+৳{formatCleanMoney(activeInvoice.vat ?? 0)}</span>
-                      </div>
-                    )}
-                    {Number(activeInvoice.discount || 0) > 0 && (
-                      <div className="flex justify-between text-rose-700 font-medium">
-                        <span>বিশেষ ছাড়:</span>
-                        <span className="font-mono">-৳{formatCleanMoney(activeInvoice.discount ?? 0)}</span>
-                      </div>
-                    )}
-                    <div className="flex justify-between text-slate-900 font-black text-sm border-t border-slate-300 pt-1">
-                      <span>সর্বমোট প্রদেয় বিল:</span>
-                      <span className="font-mono text-teal-900">৳{formatCleanMoney(activeInvoice.grandTotal ?? 0)}</span>
-                    </div>
-                    <div className="flex justify-between text-emerald-800 font-semibold">
-                      <span>পরিশোধ (Paid):</span>
-                      <span className="font-mono">৳{formatCleanMoney(activeInvoice.paidAmount ?? 0)}</span>
-                    </div>
-                    <div className="flex justify-between font-bold border-t border-slate-200 pt-0.5">
-                      <span
-                        className={
-                          Number(activeInvoice.dueAmount || 0) > 0
-                            ? 'text-rose-700'
-                            : activeInvoice.reconciledIntoInvoiceNo
-                            ? 'text-indigo-700'
-                            : 'text-emerald-700'
-                        }
-                      >
-                        {Number(activeInvoice.dueAmount || 0) > 0
-                          ? 'বকেয়া (DUE):'
-                          : activeInvoice.reconciledIntoInvoiceNo
-                          ? 'বকেয়া (Due):'
-                          : 'স্ট্যাটাস:'}
-                      </span>
-                      <span
-                        className={`font-mono ${
-                          Number(activeInvoice.dueAmount || 0) > 0
-                            ? 'text-rose-700 font-black'
-                            : activeInvoice.reconciledIntoInvoiceNo
-                            ? 'text-indigo-700 font-bold'
-                            : 'text-emerald-700 font-bold'
-                        }`}
-                      >
-                        {Number(activeInvoice.dueAmount || 0) > 0
-                          ? `৳${formatCleanMoney(activeInvoice.dueAmount ?? 0)}`
-                          : activeInvoice.reconciledIntoInvoiceNo
-                          ? '৳0.00 (বাদ দেওয়া হয়েছে)'
-                          : 'সম্পূর্ণ পরিশোধিত (PAID)'}
-                      </span>
-                    </div>
-                    {activeInvoice.reconciledIntoInvoiceNo && (
-                      <div className="mt-1.5 p-1.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-900 font-sans font-bold text-[10.5px] text-left">
-                        ✓ সমন্বয় করা হয়েছে{' '}
-                        <span className="font-mono">{activeInvoice.reconciledIntoInvoiceNo}</span>{' '}
-                        নাম্বার ইনভয়েস এ
-                      </div>
-                    )}
-                    {activeInvoice.reconciledFromInvoices &&
-                      activeInvoice.reconciledFromInvoices.length > 0 && (
-                        <div className="mt-1 p-1.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-900 font-sans font-bold text-[10.5px] text-left">
-                          ✓ পূর্বের ইনভয়েস সমন্বয়:{' '}
-                          <span className="font-mono">
-                            {activeInvoice.reconciledFromInvoices
-                              .map((r) => `${r.invoiceNo} (৳${formatCleanMoney(r.amount)})`)
-                              .join(', ')}
+                  {/* Right Ice-Blue Rx Area */}
+                  <div className="flex-1 min-w-0 bg-[#eef4f8] p-3 sm:p-4 flex flex-col justify-between relative">
+                    <div>
+                      <div className="flex items-center justify-between border-b border-slate-300 pb-1.5 mb-2.5">
+                        <span className="text-2xl font-serif font-black italic text-slate-900 underline decoration-2">
+                          R<sub>x</sub>
+                        </span>
+                        <div className="text-right text-[10px] font-mono">
+                          {activeInvoice.txType === 'sales_return' && (
+                            <span className="px-2 py-0.5 rounded bg-rose-700 text-white font-bold mr-1">
+                              CREDIT NOTE / RETURN
+                            </span>
+                          )}
+                          <span className="text-slate-600 font-semibold">
+                            অপারেটর: {activeInvoice.staffRole === 'owner' ? 'Owner' : activeInvoice.staffName || 'Staff'}
                           </span>
                         </div>
-                      )}
-                  </div>
-                </div>
-
-                {/* Footer Seal, QR Code & Signatures */}
-                <div className="pt-3 border-t-2 border-slate-800 flex items-center justify-between gap-4 text-center">
-                  <div className="w-32">
-                    <div className="h-9 border-b border-dashed border-slate-400"></div>
-                    <p className="text-[10px] font-bold text-slate-700 mt-1">ক্রেতার স্বাক্ষর</p>
-                    <p className="text-[8.5px] text-slate-400">Customer's Signature</p>
-                  </div>
-
-                  {/* QR Code */}
-                  {qrDataUrl && (
-                    <div className="flex flex-col items-center justify-center">
-                      <div className="p-0.5 bg-white border border-slate-300 rounded shadow-2xs">
-                        <img
-                          src={qrDataUrl}
-                          alt={`QR Verification for ${activeInvoice.invoiceNo}`}
-                          className="w-16 h-16"
-                        />
                       </div>
-                      <div className="font-mono font-bold text-slate-800 text-[8.5px] mt-0.5">
-                        পেমেন্ট ও বিল যাচাই QR
+
+                      {/* Medicines Table */}
+                      <div className="bg-white/85 border border-slate-300 rounded-lg overflow-hidden mb-3">
+                        <table className="w-full text-xs text-left">
+                          <thead className="bg-[#dce8f0] text-slate-800 text-[10.5px] font-bold border-b border-slate-300">
+                            <tr>
+                              <th className="py-1.5 px-2 text-center w-8">ক্র.</th>
+                              <th className="py-1.5 px-2">ওষুধের নাম ও সেবনবিধি</th>
+                              <th className="py-1.5 px-2 text-right">দর</th>
+                              <th className="py-1.5 px-2 text-center">পরিমাণ</th>
+                              <th className="py-1.5 px-2 text-right">মোট</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-200 font-medium text-[11px]">
+                            {parsedItems.map((item, idx) => (
+                              <tr key={idx}>
+                                <td className="py-1.5 px-2 text-center font-mono text-[10.5px] text-slate-500">
+                                  {idx + 1}
+                                </td>
+                                <td className="py-1.5 px-2">
+                                  <span className="font-bold text-slate-900 block leading-tight">
+                                    {item.formPrefix ? `${item.formPrefix.charAt(0).toUpperCase() + item.formPrefix.slice(1)}. ` : ''}
+                                    {item.cleanName || item.brandAndStrength}
+                                  </span>
+                                  {item.dosageInstruction && (
+                                    <span className="text-[10px] font-mono text-rose-700 font-bold block mt-0.5">
+                                      {item.dosageInstruction}
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="py-1.5 px-2 text-right font-mono tabular-nums">
+                                  ৳{formatCleanMoney(item.unitPrice)}
+                                </td>
+                                <td className="py-1.5 px-2 text-center font-mono font-bold tabular-nums">
+                                  {item.qty}
+                                </td>
+                                <td className="py-1.5 px-2 text-right font-mono font-bold tabular-nums text-slate-900">
+                                  ৳{formatCleanMoney(item.lineTotal)}
+                                </td>
+                              </tr>
+                            ))}
+                            {parsedItems.length === 0 && (
+                              <tr>
+                                <td colSpan={5} className="py-3 px-3 text-center text-slate-500 text-xs">
+                                  {activeInvoice.itemsSummary || 'কোনো আইটেম রেকর্ড পাওয়া যায়নি'}
+                                </td>
+                              </tr>
+                            )}
+                          </tbody>
+                        </table>
                       </div>
-                      <div className="font-mono text-slate-600 text-[7.5px]">
-                        {activeInvoice.invoiceNo} · ৳{Math.round(activeInvoice.grandTotal)}
+
+                      {/* Financial Summary */}
+                      <div className="bg-white/90 p-2.5 rounded-lg border border-slate-300 text-xs space-y-1">
+                        <div className="flex justify-between text-slate-600">
+                          <span>মোট মূল্য (Sub-total):</span>
+                          <span className="font-mono font-semibold tabular-nums">
+                            ৳{formatCleanMoney(activeInvoice.subTotal ?? activeInvoice.grandTotal ?? 0)}
+                          </span>
+                        </div>
+                        {Number(activeInvoice.vat || 0) > 0 && (
+                          <div className="flex justify-between text-amber-800 font-medium">
+                            <span>ভ্যাট (VAT):</span>
+                            <span className="font-mono tabular-nums">+৳{formatCleanMoney(activeInvoice.vat ?? 0)}</span>
+                          </div>
+                        )}
+                        {Number(activeInvoice.discount || 0) > 0 && (
+                          <div className="flex justify-between text-rose-700 font-medium">
+                            <span>ছাড় (Discount):</span>
+                            <span className="font-mono tabular-nums">-৳{formatCleanMoney(activeInvoice.discount ?? 0)}</span>
+                          </div>
+                        )}
+                        <div className="flex justify-between text-slate-900 font-black text-sm border-t border-slate-300 pt-1">
+                          <span>সর্বমোট বিল:</span>
+                          <span className="font-mono tabular-nums text-[#1b6b57]">
+                            ৳{formatCleanMoney(activeInvoice.grandTotal ?? 0)}
+                          </span>
+                        </div>
+                        <div className="flex justify-between text-emerald-800 font-semibold">
+                          <span>পরিশোধ ({(activeInvoice.paymentMethod || 'CASH').toUpperCase()}):</span>
+                          <span className="font-mono tabular-nums">৳{formatCleanMoney(activeInvoice.paidAmount ?? 0)}</span>
+                        </div>
+                        <div className="flex justify-between font-bold border-t border-slate-200 pt-0.5">
+                          <span
+                            className={
+                              Number(activeInvoice.dueAmount || 0) > 0
+                                ? 'text-rose-700'
+                                : activeInvoice.reconciledIntoInvoiceNo
+                                ? 'text-indigo-700'
+                                : 'text-emerald-700'
+                            }
+                          >
+                            {Number(activeInvoice.dueAmount || 0) > 0
+                              ? 'বকেয়া (DUE):'
+                              : activeInvoice.reconciledIntoInvoiceNo
+                              ? 'বকেয়া (Due):'
+                              : 'স্ট্যাটাস:'}
+                          </span>
+                          <span
+                            className={`font-mono tabular-nums ${
+                              Number(activeInvoice.dueAmount || 0) > 0
+                                ? 'text-rose-700 font-black'
+                                : activeInvoice.reconciledIntoInvoiceNo
+                                ? 'text-indigo-700 font-bold'
+                                : 'text-emerald-700 font-bold'
+                            }`}
+                          >
+                            {Number(activeInvoice.dueAmount || 0) > 0
+                              ? `৳${formatCleanMoney(activeInvoice.dueAmount ?? 0)}`
+                              : activeInvoice.reconciledIntoInvoiceNo
+                              ? '৳0.00 (বাদ দেওয়া হয়েছে)'
+                              : 'সম্পূর্ণ পরিশোধিত (PAID)'}
+                          </span>
+                        </div>
+                        {activeInvoice.reconciledIntoInvoiceNo && (
+                          <div className="mt-1 p-1.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-900 font-sans font-bold text-[10.5px]">
+                            ✓ সমন্বয় করা হয়েছে{' '}
+                            <span className="font-mono">{activeInvoice.reconciledIntoInvoiceNo}</span>{' '}
+                            নাম্বার ইনভয়েস এ
+                          </div>
+                        )}
                       </div>
                     </div>
-                  )}
 
-                  <div className="w-32">
-                    <div className="h-9 border-b border-dashed border-slate-400"></div>
-                    <p className="text-[10px] font-bold text-slate-700 mt-1">বিক্রেয়কারীর স্বাক্ষর</p>
-                    <p className="text-[8.5px] text-slate-400">Owner / Pharmacist</p>
+                    {/* Bottom Right Circular Seal + Date + QR Code */}
+                    <div className="pt-4 mt-3 border-t border-slate-300 flex flex-wrap items-end justify-between gap-3">
+                      {qrDataUrl && (
+                        <div className="flex items-center gap-2">
+                          <div className="p-0.5 bg-white border border-slate-300 rounded">
+                            <img
+                              src={qrDataUrl}
+                              alt={`QR Verification for ${activeInvoice.invoiceNo}`}
+                              className="w-14 h-14"
+                            />
+                          </div>
+                          <div className="text-[8.5px] font-mono text-slate-700 leading-tight">
+                            <div className="font-bold">যাচাই QR কোড</div>
+                            <div>{activeInvoice.invoiceNo}</div>
+                            <div>৳{Math.round(activeInvoice.grandTotal)}</div>
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="flex flex-col items-center ml-auto">
+                        <div className="w-24 h-24 rounded-full border-2 border-slate-900 p-1 flex items-center justify-center bg-white/75">
+                          <div className="w-full h-full rounded-full border border-slate-800 flex flex-col items-center justify-center text-center p-1 text-slate-950">
+                            <div className="text-[9px] font-black leading-tight">ইকবাল ফার্মেসী</div>
+                            <div className="text-[7px] tracking-widest text-slate-600 my-1">.............</div>
+                            <div className="text-[7px] font-bold leading-tight">নতুনহাট, চন্দ্রগঞ্জ, লক্ষ্মীপুর</div>
+                          </div>
+                        </div>
+                        <div className="text-[10.5px] font-mono font-bold text-slate-900 mt-1">
+                          Date: {activeInvoice.dateStr || '---/-----/-----'}
+                        </div>
+                      </div>
+                    </div>
                   </div>
                 </div>
 
-                <div className="mt-3 text-center text-[9px] text-slate-500 border-t border-slate-200 pt-1.5">
-                  <p>সুস্থ থাকুন, সঠিক সময়ে ঔষধ সেবন করুন। ইকবাল হেলথকেয়ারের সাথে থাকার জন্য ধন্যবাদ।</p>
+                {/* Bottom Full-Width Dark Teal Strip */}
+                <div className="bg-[#1b6b57] text-white text-center font-bold py-2 px-3 text-xs tracking-wide">
+                  পরবর্তী সাক্ষাতের সময় ব্যবস্থাপত্র সঙ্গে আনবেন।
                 </div>
               </div>
             </div>

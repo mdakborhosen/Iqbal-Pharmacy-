@@ -221,11 +221,11 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
   const [staffPhone, setStaffPhone] = useState('');
   const [staffEmail, setStaffEmail] = useState('');
   const [staffPassword, setStaffPassword] = useState('');
+  const [staffModalError, setStaffModalError] = useState<string | null>(null);
   const [showModalPassword, setShowModalPassword] = useState(false);
   const [shift, setShift] = useState('সকাল ৯টা - বিকাল ৫টা');
   const [counterName, setCounterName] = useState('কাউন্টার ২ (স্টাফ)');
   const [savingStaff, setSavingStaff] = useState(false);
-  const [visiblePasswords, setVisiblePasswords] = useState<Record<string, boolean>>({});
   const [copiedStaffId, setCopiedStaffId] = useState<string | null>(null);
 
   // Keep local form states synchronized when switching shops or logging out/in
@@ -297,17 +297,9 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
     }
   };
 
-  // Toggle table password visibility
-  const toggleTablePassword = (staffId: string) => {
-    setVisiblePasswords((prev) => ({
-      ...prev,
-      [staffId]: !prev[staffId],
-    }));
-  };
-
-  // One-click copy staff login credentials
+  // One-click copy staff login contact info (without exposing credentials)
   const handleCopyStaffCredentials = (st: StaffMember) => {
-    const credText = `ফার্মেসী স্টাফ লগইন তথ্য:\nনাম: ${st.roleTitle === 'owner' ? 'Owner' : st.name}\nমোবাইল: ${st.phone}\nইমেইল: ${st.email || 'N/A'}\nপাসওয়ার্ড: ${st.password || '123456'}\nকাউন্টার: ${st.counterName}`;
+    const credText = `ফার্মেসী স্টাফ তথ্য:\nনাম: ${st.roleTitle === 'owner' ? 'Owner' : st.name}\nমোবাইল: ${st.phone}\nইমেইল: ${st.email || 'N/A'}\nকাউন্টার: ${st.counterName}`;
     navigator.clipboard?.writeText(credText);
     setCopiedStaffId(st.id);
     setTimeout(() => setCopiedStaffId(null), 2500);
@@ -618,7 +610,8 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
     setRoleTitle('salesman');
     setStaffPhone('');
     setStaffEmail('');
-    setStaffPassword('123456');
+    setStaffPassword('');
+    setStaffModalError(null);
     setShowModalPassword(false);
     setShift('সকাল ৯টা - বিকাল ৫টা');
     setCounterName('কাউন্টার ২ (স্টাফ)');
@@ -632,7 +625,8 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
     setRoleTitle(isMand ? 'owner' : st.roleTitle === 'owner' ? 'sub_owner' : st.roleTitle);
     setStaffPhone(st.phone);
     setStaffEmail(st.email || '');
-    setStaffPassword(st.password || '123456');
+    setStaffPassword('');
+    setStaffModalError(null);
     setShowModalPassword(false);
     setShift(st.shift);
     setCounterName(st.counterName);
@@ -649,6 +643,18 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
       : roleTitle;
     const finalName = finalRole === 'owner' ? 'Owner' : staffName.trim();
     if (!finalName) return;
+
+    const trimmedPass = staffPassword.trim();
+    if (!editingStaff && trimmedPass.length < 6) {
+      setStaffModalError('নতুন স্টাফের জন্য নূন্যতম ৬ অক্ষরের পাসওয়ার্ড দিন।');
+      return;
+    }
+    if (trimmedPass && trimmedPass.length < 6) {
+      setStaffModalError('পাসওয়ার্ড পরিবর্তন করলে নূন্যতম ৬ অক্ষরের হতে হবে।');
+      return;
+    }
+
+    setStaffModalError(null);
     setSavingStaff(true);
     try {
       await onSaveStaffMember(
@@ -657,7 +663,7 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
           roleTitle: finalRole,
           phone: staffPhone.trim() || '01700-000000',
           email: staffEmail.trim() || undefined,
-          password: staffPassword.trim() || '123456',
+          ...(trimmedPass ? { password: trimmedPass, hasPassword: true } : { hasPassword: editingStaff?.hasPassword ?? true }),
           shift: shift.trim(),
           counterName: counterName.trim(),
           active: true,
@@ -665,6 +671,8 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
         editingStaff?.id
       );
       setShowStaffModal(false);
+    } catch (err: unknown) {
+      setStaffModalError(err instanceof Error ? err.message : 'সংরক্ষণ করা যায়নি');
     } finally {
       setSavingStaff(false);
     }
@@ -948,20 +956,21 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
                         </td>
 
                         <td className="py-3 px-3">
-                          <div className="flex items-center gap-1 font-mono text-emerald-100">
-                            <span>{visiblePasswords[st.id] ? st.password || '••••••' : '••••••••'}</span>
-                            <button
-                              type="button"
-                              onClick={() => toggleTablePassword(st.id)}
-                              className="p-1 text-emerald-300/60 hover:text-white rounded cursor-pointer"
+                          <div className="flex items-center gap-1.5 text-emerald-100">
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
+                                st.hasPassword || st.password
+                                  ? 'bg-[#153D32] text-[#45EBBE] border-emerald-700/50'
+                                  : 'bg-amber-950/70 text-amber-300 border-amber-700/50'
+                              }`}
                             >
-                              {visiblePasswords[st.id] ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
-                            </button>
+                              {st.hasPassword || st.password ? 'সুরক্ষিত (Hashed)' : 'সেট করা নেই'}
+                            </span>
                             <button
                               type="button"
                               onClick={() => handleCopyStaffCredentials(st)}
                               className="p-1 text-emerald-300/60 hover:text-[#3BE5B9] rounded cursor-pointer"
-                              title="লগইন তথ্য কপি করুন"
+                              title="স্টাফ তথ্য কপি করুন"
                             >
                               {copiedStaffId === st.id ? <Check className="w-3 h-3 text-[#3BE5B9]" /> : <Copy className="w-3 h-3" />}
                             </button>
@@ -2328,14 +2337,16 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-emerald-200/80 mb-1">লগইন পাসওয়ার্ড *</label>
+                <label className="block text-xs font-semibold text-emerald-200/80 mb-1">
+                  {editingStaff ? 'নতুন পাসওয়ার্ড (পরিবর্তন করতে চাইলে দিন, নূন্যতম ৬ অক্ষর)' : 'লগইন পাসওয়ার্ড * (নূন্যতম ৬ অক্ষর)'}
+                </label>
                 <div className="relative">
                   <input
                     type={showModalPassword ? 'text' : 'password'}
-                    required
+                    required={!editingStaff}
                     value={staffPassword}
                     onChange={(e) => setStaffPassword(e.target.value)}
-                    placeholder="123456"
+                    placeholder={editingStaff ? 'অপরিবর্তিত রাখতে ফাঁকা রাখুন' : 'কমপক্ষে ৬ অক্ষরের পাসওয়ার্ড'}
                     className="w-full px-3 py-2 pr-9 text-xs bg-[#0A1915] border border-emerald-800/70 text-white placeholder:text-emerald-200/40 rounded-xl font-mono font-bold focus:border-[#24CFA4] focus:outline-none"
                   />
                   <button
@@ -2346,6 +2357,9 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
                     {showModalPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                   </button>
                 </div>
+                {staffModalError && (
+                  <p className="mt-1 text-[11px] font-semibold text-rose-400">{staffModalError}</p>
+                )}
               </div>
 
               <div className="grid grid-cols-2 gap-3">

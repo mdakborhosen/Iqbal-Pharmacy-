@@ -1,4 +1,5 @@
-import express from 'express';
+import express, { type NextFunction, type Request, type Response } from 'express';
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { createServer as createViteServer } from 'vite';
@@ -14,6 +15,141 @@ import {
 const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
 const DB_FILE_PATH = path.resolve(process.cwd(), 'pharmacy-persistent-db.json');
 const DB_BACKUP_FILE_PATH = path.resolve(process.cwd(), '.pharmacy-persistent-db.backup.json');
+const SNAPSHOTS_FILE_PATH = path.resolve(process.cwd(), '.pharmacy-snapshots.json');
+
+// Ephemeral fallback ensures no hardcoded JWT secret exists in source code or .env.example
+const JWT_SECRET = (process.env.JWT_SECRET || '').trim() || crypto.randomBytes(32).toString('hex');
+const JWT_TTL_SECONDS = 7 * 24 * 60 * 60;
+
+function timingSafeEqualStrings(a: string, b: string): boolean {
+  const digestA = crypto.createHash('sha256').update(String(a)).digest();
+  const digestB = crypto.createHash('sha256').update(String(b)).digest();
+  return crypto.timingSafeEqual(digestA, digestB);
+}
+
+function hashPasswordScrypt(plainPassword: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(plainPassword, salt, 64).toString('hex');
+  return `scrypt$${salt}$${derived}`;
+}
+
+function verifyPasswordScrypt(plainPassword: string, storedHash?: string): boolean {
+  if (!plainPassword || !storedHash || typeof storedHash !== 'string') return false;
+  const parts = storedHash.split('$');
+  if (parts.length !== 3 || parts[0] !== 'scrypt') return false;
+  const [, salt, hashHex] = parts;
+  if (!salt || !hashHex) return false;
+  try {
+    const derived = crypto.scryptSync(plainPassword, salt, 64);
+    const expected = Buffer.from(hashHex, 'hex');
+    if (derived.length !== expected.length) return false;
+    return crypto.timingSafeEqual(derived, expected);
+  } catch {
+    return false;
+  }
+}
+
+function base64UrlEncode(input: string | Buffer): string {
+  return Buffer.from(input)
+    .toString('base64')
+    .replace(/=/g, '')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_');
+}
+
+function base64UrlDecode(input: string): string {
+  const padded = input.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((input.length + 3) % 4);
+  return Buffer.from(padded, 'base64').toString('utf8');
+}
+
+interface AuthTokenPayload {
+  uid: string;
+  shopId: string;
+  staffId?: string;
+  email: string;
+  phone: string;
+  displayName: string;
+  shopName: string;
+  operatorRole: string;
+  isPlatformAdmin?: boolean;
+  iat: number;
+  exp: number;
+}
+
+function signSessionJwt(payload: Omit<AuthTokenPayload, 'iat' | 'exp'>): string {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const fullPayload: AuthTokenPayload = {
+    ...payload,
+    iat: nowSec,
+    exp: nowSec + JWT_TTL_SECONDS,
+  };
+  const headerB64 = base64UrlEncode(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
+  const payloadB64 = base64UrlEncode(JSON.stringify(fullPayload));
+  const data = `${headerB64}.${payloadB64}`;
+  const sig = base64UrlEncode(crypto.createHmac('sha256', JWT_SECRET).update(data).digest());
+  return `${data}.${sig}`;
+}
+
+function verifySessionJwt(token: string): AuthTokenPayload | null {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  const [headerB64, payloadB64, sigB64] = parts;
+  const data = `${headerB64}.${payloadB64}`;
+  const expectedSig = base64UrlEncode(crypto.createHmac('sha256', JWT_SECRET).update(data).digest());
+  if (!timingSafeEqualStrings(sigB64, expectedSig)) return null;
+  try {
+    const parsed = JSON.parse(base64UrlDecode(payloadB64)) as AuthTokenPayload;
+    if (!parsed || typeof parsed !== 'object' || !parsed.uid || !parsed.exp) return null;
+    if (parsed.exp < Math.floor(Date.now() / 1000)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+interface AuthedRequest extends Request {
+  authUser?: AuthTokenPayload;
+}
+
+function requireServerAuth(req: AuthedRequest, res: Response, next: NextFunction): void {
+  const header = String(req.headers.authorization || '').trim();
+  const token = header.toLowerCase().startsWith('bearer ') ? header.slice(7).trim() : '';
+  const payload = verifySessionJwt(token);
+  if (!payload) {
+    res.status(401).json({
+      ok: false,
+      error: 'অননুমোদিত অ্যাক্সেস! অনুগ্রহ করে পুনরায় লগইন করুন।',
+    });
+    return;
+  }
+  req.authUser = payload;
+  next();
+}
+
+function sanitizePublicUser(u: any): Record<string, any> {
+  if (!u || typeof u !== 'object') return {};
+  const { password: _p, passwordHash: _ph, ...rest } = u;
+  return {
+    ...rest,
+    hasPassword: Boolean(_ph || u.hasPassword),
+  };
+}
+
+function sanitizeRegistration(r: any): Record<string, any> {
+  if (!r || typeof r !== 'object') return {};
+  const { password: _p, passwordHash: _ph, ...rest } = r;
+  return rest;
+}
+
+function sanitizeStaffMember(s: any): Record<string, any> {
+  if (!s || typeof s !== 'object') return s;
+  const { password: _p, passwordHash: _ph, ...rest } = s;
+  return {
+    ...rest,
+    hasPassword: Boolean(_ph || s.hasPassword || _p),
+  };
+}
 
 function getCanonicalId(rawId: unknown): string {
   if (!rawId || typeof rawId !== 'string') return String(rawId || '');
@@ -68,17 +204,18 @@ function deduplicateStaffArray(staffList: any[]): any[] {
     };
 
     const existing = byIdentity.get(idKey);
+    const cleanedNorm = sanitizeStaffMember(norm);
     if (!existing) {
-      byIdentity.set(idKey, norm);
+      byIdentity.set(idKey, cleanedNorm);
     } else {
       const nTs = typeof norm.updatedAtMs === 'number' ? norm.updatedAtMs : 0;
       const eTs = typeof existing.updatedAtMs === 'number' ? existing.updatedAtMs : 0;
       if (nTs >= eTs) {
         byIdentity.set(idKey, {
-          ...norm,
+          ...cleanedNorm,
           phone: norm.phone || existing.phone,
           email: norm.email || existing.email,
-          password: norm.password || existing.password,
+          hasPassword: Boolean(cleanedNorm.hasPassword || existing.hasPassword),
         });
       }
     }
@@ -103,20 +240,114 @@ function isSuperAdminServerIdent(ident: string): boolean {
   );
 }
 
-function readPersistentDb(): {
+function isStrictSuperAdminSession(authUser?: AuthTokenPayload | null): boolean {
+  if (!authUser) return false;
+  if (authUser.isPlatformAdmin) return true;
+  const email = (authUser.email || '').trim().toLowerCase();
+  const digits = (authUser.phone || '').replace(/[^0-9]/g, '');
+  return email === 'mhakbor2001@gmail.com' || digits.endsWith('01629845006') || digits.endsWith('1629845006');
+}
+
+interface PersistentDbRecord {
   updatedAtMs?: number;
+  serverRevision?: number;
   state?: Record<string, any>;
   registeredUsers?: any[];
   shopRegistrations?: any[];
-} | null {
+  auditLogs?: any[];
+  cashClosings?: any[];
+  deliveryOrders?: any[];
+}
+
+function migrateLegacyPasswordsInRecord(record: PersistentDbRecord): { record: PersistentDbRecord; migrated: boolean } {
+  let migrated = false;
+  const users: any[] = Array.isArray(record.registeredUsers) ? [...record.registeredUsers] : [];
+  const regs: any[] = Array.isArray(record.shopRegistrations) ? [...record.shopRegistrations] : [];
+
+  for (let i = 0; i < users.length; i++) {
+    const u = users[i];
+    if (!u || typeof u !== 'object') continue;
+    if (typeof u.password === 'string' && u.password.trim()) {
+      if (!u.passwordHash) {
+        u.passwordHash = hashPasswordScrypt(u.password.trim());
+      }
+      delete u.password;
+      migrated = true;
+    }
+  }
+
+  for (let i = 0; i < regs.length; i++) {
+    const r = regs[i];
+    if (!r || typeof r !== 'object') continue;
+    if ('password' in r || 'passwordHash' in r) {
+      delete r.password;
+      delete r.passwordHash;
+      migrated = true;
+    }
+  }
+
+  if (record.state && Array.isArray(record.state.staffList)) {
+    for (let i = 0; i < record.state.staffList.length; i++) {
+      const s = record.state.staffList[i];
+      if (!s || typeof s !== 'object') continue;
+      if (typeof s.password === 'string' && s.password.trim()) {
+        const sDigits = String(s.phone || '').replace(/[^0-9]/g, '');
+        const sEmail = String(s.email || '').trim().toLowerCase();
+        const existingUser = users.find((u) => {
+          const uDigits = String(u.phone || '').replace(/[^0-9]/g, '');
+          return (
+            (sDigits.length >= 6 && (uDigits === sDigits || uDigits.endsWith(sDigits.slice(-10)))) ||
+            (sEmail && String(u.email || '').toLowerCase() === sEmail)
+          );
+        });
+        if (!existingUser) {
+          users.push({
+            id: getCanonicalId(s.id),
+            shopId: s.shopId || 'shop_iqbal_pharmacy',
+            staffId: getCanonicalId(s.id),
+            ownerId: s.ownerId || 'shop_owner_default',
+            phone: s.phone || '',
+            phoneDigits: sDigits,
+            email: sEmail,
+            passwordHash: hashPasswordScrypt(s.password.trim()),
+            name: s.name || 'Staff',
+            ownerName: s.name || 'Staff',
+            shopName: record.state?.shopProfile?.shopName || 'ইকবাল ফার্মেসী',
+            role: s.roleTitle === 'owner' ? 'owner' : (s.roleTitle || 'staff'),
+            roleTitle: s.roleTitle || 'staff',
+            status: 'approved',
+            isApproved: true,
+            updatedAtMs: s.updatedAtMs || Date.now(),
+          });
+        } else if (!existingUser.passwordHash) {
+          existingUser.passwordHash = hashPasswordScrypt(s.password.trim());
+        }
+        delete s.password;
+        delete s.passwordHash;
+        s.hasPassword = true;
+        migrated = true;
+      }
+    }
+  }
+
+  record.registeredUsers = users;
+  record.shopRegistrations = regs;
+  return { record, migrated };
+}
+
+function readPersistentDb(): PersistentDbRecord | null {
   for (const filePath of [DB_FILE_PATH, DB_BACKUP_FILE_PATH]) {
     try {
       if (fs.existsSync(filePath)) {
         const raw = fs.readFileSync(filePath, 'utf-8');
         if (raw && raw.trim()) {
-          const parsed = JSON.parse(raw);
+          const parsed = JSON.parse(raw) as PersistentDbRecord;
           if (parsed && typeof parsed === 'object' && (parsed.state || parsed.registeredUsers || parsed.shopRegistrations)) {
-            return parsed;
+            const { record, migrated } = migrateLegacyPasswordsInRecord(parsed);
+            if (migrated) {
+              writePersistentDb(record);
+            }
+            return record;
           }
         }
       }
@@ -143,6 +374,54 @@ function writePersistentDb(payload: unknown): boolean {
     console.error('Error writing persistent DB:', err);
     return false;
   }
+}
+
+function readSnapshotsStore(): any[] {
+  try {
+    if (fs.existsSync(SNAPSHOTS_FILE_PATH)) {
+      const parsed = JSON.parse(fs.readFileSync(SNAPSHOTS_FILE_PATH, 'utf-8'));
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch {
+    // ignore
+  }
+  return [];
+}
+
+function saveAutoSnapshot(state: Record<string, any>, reason: string): void {
+  try {
+    const existing = readSnapshotsStore();
+    const last = existing[0];
+    const nowMs = Date.now();
+    // Avoid spamming snapshots more than once every 3 minutes unless explicit/critical
+    if (last && reason === 'auto_sync' && nowMs - (last.createdAtMs || 0) < 3 * 60 * 1000) {
+      return;
+    }
+    const entry = {
+      id: `snap_${nowMs}`,
+      createdAtMs: nowMs,
+      reason,
+      inventoryCount: Array.isArray(state.inventory) ? state.inventory.length : 0,
+      transactionsCount: Array.isArray(state.transactions) ? state.transactions.length : 0,
+      customersCount: Array.isArray(state.customers) ? state.customers.length : 0,
+      state,
+    };
+    const next = [entry, ...existing].slice(0, 12);
+    fs.writeFileSync(SNAPSHOTS_FILE_PATH, JSON.stringify(next), 'utf-8');
+  } catch {
+    // ignore snapshot write errors
+  }
+}
+
+function appendServerAuditLog(record: PersistentDbRecord, entry: Record<string, any>): void {
+  const logs = Array.isArray(record.auditLogs) ? [...record.auditLogs] : [];
+  logs.unshift({
+    id: entry.id || `audit_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    timestampMs: entry.timestampMs || Date.now(),
+    dateStr: entry.dateStr || new Date().toISOString().slice(0, 10),
+    ...entry,
+  });
+  record.auditLogs = logs.slice(0, 500);
 }
 
 function mergeEntityArray(
@@ -211,53 +490,182 @@ async function startServer() {
     res.status(200).json({ status: 'ok', uptime: process.uptime(), timestamp: Date.now() });
   });
 
-  // Multi-Device Cloud Auth: Get all registered users & staff across devices
-  app.get('/api/auth/users', (_req, res) => {
+  // Multi-Device Cloud Auth: Check if first-run admin setup is required
+  app.get('/api/auth/bootstrap-status', (_req, res) => {
     const record = readPersistentDb() || {};
-    const regUsers = Array.isArray(record.registeredUsers) ? record.registeredUsers : [];
-    res.json({ ok: true, users: regUsers });
+    const users = Array.isArray(record.registeredUsers) ? record.registeredUsers : [];
+    const hasOwnerAccount = users.some(
+      (u) => (u.role === 'owner' || u.roleTitle === 'owner') && Boolean(u.passwordHash)
+    );
+    const envPasscodeConfigured = Boolean((process.env.ADMIN_PASSCODE || '').trim());
+    res.json({
+      ok: true,
+      needsBootstrap: !hasOwnerAccount && !envPasscodeConfigured,
+      hasOwnerAccount,
+      envPasscodeConfigured,
+    });
   });
 
-  // Multi-Device Cloud Auth: Register new owner or staff account
-  app.post('/api/auth/register', (req, res) => {
+  // First-Run Admin Claim Setup (locks permanently once any owner passwordHash exists)
+  app.post('/api/auth/bootstrap-admin', (req, res) => {
     try {
-      const { phone, email, password, name, shopName, role, shopId } = req.body || {};
-      const cleanPhone = (phone || '').trim();
-      const cleanPass = (password || '').trim();
-      const cleanName = (name || '').trim() || 'মালিক (Owner)';
-      const cleanEmail = (email || '').trim().toLowerCase();
-      const cleanShop = (shopName || '').trim() || 'ইকবাল ফার্মেসী';
-      const cleanDigits = cleanPhone.replace(/[^0-9]/g, '');
-
-      if (!cleanPass || cleanPass.length < 4) {
-        res.status(400).json({ ok: false, error: 'পাসওয়ার্ড নূন্যতম ৪ অক্ষরের হতে হবে!' });
+      const record: PersistentDbRecord = readPersistentDb() || { updatedAtMs: Date.now(), state: {} };
+      const users: any[] = Array.isArray(record.registeredUsers) ? [...record.registeredUsers] : [];
+      const hasOwnerAccount = users.some(
+        (u) => (u.role === 'owner' || u.roleTitle === 'owner') && Boolean(u.passwordHash)
+      );
+      if (hasOwnerAccount) {
+        res.status(409).json({
+          ok: false,
+          error: 'অ্যাডমিন একাউন্ট ইতিমধ্যেই সেটআপ করা আছে। দয়া করে লগইন করুন।',
+        });
         return;
       }
 
-      const record = readPersistentDb() || { updatedAtMs: Date.now(), state: {} };
+      const { phone, email, password, name, shopName } = req.body || {};
+      const cleanPhone = String(phone || '01812-358839').trim();
+      const cleanDigits = cleanPhone.replace(/[^0-9]/g, '');
+      const cleanEmail = String(email || 'iqbalmahmud498@gmail.com').trim().toLowerCase();
+      const cleanPass = String(password || '').trim();
+      const cleanName = String(name || 'ইকবাল মাহমুদ (Owner)').trim();
+      const cleanShop = String(shopName || 'ইকবাল ফার্মেসী').trim();
+
+      if (cleanPass.length < 6) {
+        res.status(400).json({ ok: false, error: 'অ্যাডমিন পাসওয়ার্ড নূন্যতম ৬ অক্ষরের হতে হবে!' });
+        return;
+      }
+
+      const nowMs = Date.now();
+      const ownerRecord = {
+        id: 'staff-owner-1',
+        shopId: 'shop_iqbal_pharmacy',
+        staffId: 'staff-owner-1',
+        ownerId: 'shop_owner_default',
+        phone: cleanPhone,
+        phoneDigits: cleanDigits,
+        email: cleanEmail,
+        passwordHash: hashPasswordScrypt(cleanPass),
+        name: cleanName,
+        ownerName: cleanName,
+        shopName: cleanShop,
+        role: 'owner',
+        roleTitle: 'owner',
+        isMandatoryOwner: true,
+        status: 'approved',
+        isApproved: true,
+        updatedAtMs: nowMs,
+      };
+      users.push(ownerRecord);
+      record.registeredUsers = users;
+      record.updatedAtMs = nowMs;
+      appendServerAuditLog(record, {
+        actorName: cleanName,
+        actorRole: 'owner',
+        actionType: 'auth_register',
+        targetId: ownerRecord.id,
+        targetLabel: cleanPhone || cleanEmail,
+        summary: 'প্রথমবার অ্যাডমিন ওনার একাউন্ট সেটআপ সম্পন্ন হয়েছে',
+        dateStr: new Date(nowMs).toISOString().slice(0, 10),
+      });
+      writePersistentDb(record);
+
+      const isAdmin = isSuperAdminServerIdent(cleanEmail) || isSuperAdminServerIdent(cleanPhone);
+      const token = signSessionJwt({
+        uid: ownerRecord.ownerId,
+        shopId: ownerRecord.shopId,
+        staffId: ownerRecord.staffId,
+        email: ownerRecord.email,
+        phone: ownerRecord.phone,
+        displayName: ownerRecord.name,
+        shopName: ownerRecord.shopName,
+        operatorRole: 'owner',
+        isPlatformAdmin: isAdmin,
+      });
+
+      res.json({
+        ok: true,
+        token,
+        user: {
+          ...sanitizePublicUser(ownerRecord),
+          uid: ownerRecord.ownerId,
+          displayName: ownerRecord.name,
+          operatorRole: 'owner',
+          loggedInAt: nowMs,
+        },
+      });
+    } catch (e) {
+      console.error('Error in /api/auth/bootstrap-admin:', e);
+      res.status(500).json({ ok: false, error: 'Failed to bootstrap admin account' });
+    }
+  });
+
+  // Multi-Device Cloud Auth: Get sanitized registered users & staff (no passwords/hashes exposed)
+  app.get('/api/auth/users', requireServerAuth, (req: AuthedRequest, res) => {
+    const record = readPersistentDb() || {};
+    const regUsers = Array.isArray(record.registeredUsers) ? record.registeredUsers : [];
+    const filtered = isStrictSuperAdminSession(req.authUser)
+      ? regUsers
+      : regUsers.filter((u) => !u.shopId || u.shopId === req.authUser?.shopId);
+    res.json({ ok: true, users: filtered.map(sanitizePublicUser) });
+  });
+
+  // Multi-Device Cloud Auth: Register new owner or staff account (requires authenticated operator)
+  app.post('/api/auth/register', requireServerAuth, (req: AuthedRequest, res) => {
+    try {
+      const { phone, email, password, name, shopName, role, shopId } = req.body || {};
+      const cleanPhone = String(phone || '').trim();
+      const cleanPass = String(password || '').trim();
+      const cleanName = String(name || '').trim() || 'মালিক (Owner)';
+      const cleanEmail = String(email || '').trim().toLowerCase();
+      const cleanShop = String(shopName || '').trim() || 'ইকবাল ফার্মেসী';
+      const cleanDigits = cleanPhone.replace(/[^0-9]/g, '');
+      const requestedRole = String(role || 'staff').trim();
+
+      if (requestedRole === 'owner' && !isStrictSuperAdminSession(req.authUser)) {
+        res.status(403).json({
+          ok: false,
+          error: 'নতুন শপ Owner একাউন্ট শুধুমাত্র প্ল্যাটফর্ম অ্যাডমিন তৈরি করতে পারবেন।',
+        });
+        return;
+      }
+
+      const record: PersistentDbRecord = readPersistentDb() || { updatedAtMs: Date.now(), state: {} };
       const users: any[] = Array.isArray(record.registeredUsers) ? [...record.registeredUsers] : [];
       const regs: any[] = Array.isArray(record.shopRegistrations) ? [...record.shopRegistrations] : [];
       const bd11 = cleanDigits.length >= 10 ? '0' + cleanDigits.slice(-10) : cleanDigits;
-      const autoId = cleanDigits.length >= 6 ? `staff_owner_${bd11}` : `staff_owner_${cleanEmail.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
-      const cleanShopId = typeof shopId === 'string' && shopId.trim() ? shopId.trim() : (cleanDigits.length >= 6 ? `shop_${bd11}` : undefined);
+      const autoId =
+        requestedRole === 'owner'
+          ? (cleanDigits.length >= 6 ? `staff_owner_${bd11}` : `staff_owner_${cleanEmail.replace(/[^a-zA-Z0-9_-]/g, '_')}`)
+          : (cleanDigits.length >= 6 ? `staff_${bd11}` : `staff_${cleanEmail.replace(/[^a-zA-Z0-9_-]/g, '_')}`);
+      const cleanShopId =
+        typeof shopId === 'string' && shopId.trim()
+          ? shopId.trim()
+          : req.authUser?.shopId || (cleanDigits.length >= 6 ? `shop_${bd11}` : 'shop_iqbal_pharmacy');
 
-      const isMasterAccount =
-        isSuperAdminServerIdent(cleanEmail) || isSuperAdminServerIdent(cleanPhone);
-      const requestedRole = role || 'owner';
-
-      // Preserve already-approved status if exists, otherwise new owners start pending_approval unless master owner
-      const existingUser = users.find((u) => {
-        const uDigits = (u.phone || '').replace(/[^0-9]/g, '');
+      const existingIdx = users.findIndex((u) => {
+        const uDigits = String(u.phone || '').replace(/[^0-9]/g, '');
         return (
           (cleanDigits.length >= 6 && (uDigits === cleanDigits || (cleanDigits.length >= 10 && uDigits.endsWith(cleanDigits.slice(-10))))) ||
-          (cleanEmail && u.email && u.email.toLowerCase() === cleanEmail)
+          (cleanEmail && u.email && String(u.email).toLowerCase() === cleanEmail)
         );
       });
+      const existingUser = existingIdx >= 0 ? users[existingIdx] : null;
+
+      if (!cleanPass && !existingUser?.passwordHash) {
+        res.status(400).json({ ok: false, error: 'পাসওয়ার্ড নূন্যতম ৬ অক্ষরের হতে হবে!' });
+        return;
+      }
+      if (cleanPass && cleanPass.length < 6) {
+        res.status(400).json({ ok: false, error: 'পাসওয়ার্ড নূন্যতম ৬ অক্ষরের হতে হবে!' });
+        return;
+      }
+
+      const isMasterAccount = isSuperAdminServerIdent(cleanEmail) || isSuperAdminServerIdent(cleanPhone);
       const existingReg = regs.find((r) => {
-        const rDigits = (r.phone || '').replace(/[^0-9]/g, '');
+        const rDigits = String(r.phone || '').replace(/[^0-9]/g, '');
         return (
           (cleanDigits.length >= 6 && (rDigits === cleanDigits || (cleanDigits.length >= 10 && rDigits.endsWith(cleanDigits.slice(-10))))) ||
-          (cleanEmail && r.email && r.email.toLowerCase() === cleanEmail) ||
+          (cleanEmail && r.email && String(r.email).toLowerCase() === cleanEmail) ||
           (cleanShopId && r.shopId === cleanShopId)
         );
       });
@@ -266,34 +674,28 @@ async function startServer() {
         ? 'approved'
         : requestedRole !== 'owner'
         ? 'approved'
-        : existingReg?.status || existingUser?.status || 'pending_approval';
+        : existingReg?.status || existingUser?.status || 'approved';
       const resolvedApproved = resolvedStatus === 'approved';
+      const nowMs = Date.now();
 
       const newRecord = {
-        id: autoId,
-        ...(cleanShopId ? { shopId: cleanShopId } : {}),
-        staffId: autoId,
-        ownerId: `shop_owner_${bd11 || autoId}`,
+        id: existingUser?.id || autoId,
+        shopId: cleanShopId,
+        staffId: existingUser?.staffId || autoId,
+        ownerId: existingUser?.ownerId || `shop_owner_${bd11 || autoId}`,
         phone: cleanPhone,
         phoneDigits: cleanDigits,
         email: cleanEmail,
-        password: cleanPass,
+        passwordHash: cleanPass ? hashPasswordScrypt(cleanPass) : existingUser?.passwordHash,
         name: cleanName,
         ownerName: cleanName,
         shopName: cleanShop,
         role: requestedRole,
+        roleTitle: requestedRole,
         status: resolvedStatus,
         isApproved: resolvedApproved,
-        updatedAtMs: Date.now(),
+        updatedAtMs: nowMs,
       };
-
-      const existingIdx = users.findIndex((u) => {
-        const uDigits = (u.phone || '').replace(/[^0-9]/g, '');
-        return (
-          (cleanDigits.length >= 6 && (uDigits === cleanDigits || (cleanDigits.length >= 10 && uDigits.endsWith(cleanDigits.slice(-10))))) ||
-          (cleanEmail && u.email && u.email.toLowerCase() === cleanEmail)
-        );
-      });
 
       if (existingIdx >= 0) {
         users[existingIdx] = { ...users[existingIdx], ...newRecord };
@@ -302,20 +704,19 @@ async function startServer() {
       }
 
       if (requestedRole === 'owner' && !isMasterAccount) {
-        const regId = existingReg?.id || `shop_reg_${cleanDigits || Date.now()}`;
+        const regId = existingReg?.id || `shop_reg_${cleanDigits || nowMs}`;
         const regEntry = {
           id: regId,
-          shopId: cleanShopId || `shop_${bd11 || Date.now()}`,
+          shopId: cleanShopId,
           shopName: cleanShop,
           ownerName: cleanName,
           phone: cleanPhone,
           email: cleanEmail,
-          password: cleanPass,
           address: '',
           status: resolvedStatus,
           isApproved: resolvedApproved,
-          registeredAtMs: existingReg?.registeredAtMs || Date.now(),
-          updatedAtMs: Date.now(),
+          registeredAtMs: existingReg?.registeredAtMs || nowMs,
+          updatedAtMs: nowMs,
         };
         const regIdx = regs.findIndex((r) => r.id === regId);
         if (regIdx >= 0) {
@@ -327,31 +728,48 @@ async function startServer() {
 
       record.registeredUsers = users;
       record.shopRegistrations = regs;
-      record.updatedAtMs = Date.now();
+      record.updatedAtMs = nowMs;
+      appendServerAuditLog(record, {
+        shopId: cleanShopId,
+        actorName: req.authUser?.displayName || 'Admin',
+        actorRole: req.authUser?.operatorRole || 'owner',
+        actionType: 'auth_register',
+        targetId: newRecord.id,
+        targetLabel: cleanPhone || cleanEmail,
+        summary: `${cleanName} (${requestedRole}) একাউন্ট তৈরি/হালনাগাদ করা হয়েছে`,
+        dateStr: new Date(nowMs).toISOString().slice(0, 10),
+      });
       writePersistentDb(record);
 
-      res.json({ ok: true, user: newRecord });
+      res.json({ ok: true, user: sanitizePublicUser(newRecord) });
     } catch (e) {
       console.error('Error in /api/auth/register:', e);
       res.status(500).json({ ok: false, error: 'Failed to register account' });
     }
   });
 
-  // Shop Registration Approval Management (01629845006 / mhakbor2001@gmail.com)
-  app.get('/api/shop-registrations', (_req, res) => {
+  // Shop Registration Approval Management (Platform Admin)
+  app.get('/api/shop-registrations', requireServerAuth, (req: AuthedRequest, res) => {
     const record = readPersistentDb() || {};
     const regs = Array.isArray(record.shopRegistrations) ? record.shopRegistrations : [];
-    res.json({ ok: true, registrations: regs });
+    const visibleRegs = isStrictSuperAdminSession(req.authUser)
+      ? regs
+      : regs.filter((r) => r.shopId === req.authUser?.shopId);
+    res.json({ ok: true, registrations: visibleRegs.map(sanitizeRegistration) });
   });
 
-  app.post('/api/shop-registrations', (req, res) => {
+  app.post('/api/shop-registrations', requireServerAuth, (req: AuthedRequest, res) => {
     try {
+      if (!isStrictSuperAdminSession(req.authUser)) {
+        res.status(403).json({ ok: false, error: 'শুধুমাত্র প্ল্যাটফর্ম অ্যাডমিন এই অপারেশন করতে পারবেন।' });
+        return;
+      }
       const reg = req.body?.registration || req.body || {};
       if (!reg || (!reg.phone && !reg.email && !reg.id)) {
         res.status(400).json({ ok: false, error: 'Invalid shop registration payload' });
         return;
       }
-      const record = readPersistentDb() || { updatedAtMs: Date.now(), state: {} };
+      const record: PersistentDbRecord = readPersistentDb() || { updatedAtMs: Date.now(), state: {} };
       const regs: any[] = Array.isArray(record.shopRegistrations) ? [...record.shopRegistrations] : [];
       const cleanDigits = String(reg.phone || '').replace(/[^0-9]/g, '');
       const cleanEmail = String(reg.email || '').trim().toLowerCase();
@@ -370,7 +788,7 @@ async function startServer() {
         : existing?.status === 'approved' || existing?.status === 'rejected'
         ? existing.status
         : reg.status || 'pending_approval';
-      const entry = {
+      const entry = sanitizeRegistration({
         ...existing,
         ...reg,
         id: existing?.id || regId,
@@ -378,7 +796,7 @@ async function startServer() {
         isApproved: nextStatus === 'approved',
         registeredAtMs: existing?.registeredAtMs || reg.registeredAtMs || Date.now(),
         updatedAtMs: Date.now(),
-      };
+      });
       if (existingIdx >= 0) {
         regs[existingIdx] = entry;
       } else {
@@ -387,22 +805,26 @@ async function startServer() {
       record.shopRegistrations = regs;
       record.updatedAtMs = Date.now();
       writePersistentDb(record);
-      res.json({ ok: true, registration: entry, registrations: regs });
+      res.json({ ok: true, registration: entry, registrations: regs.map(sanitizeRegistration) });
     } catch (e) {
       console.error('Error in POST /api/shop-registrations:', e);
       res.status(500).json({ ok: false, error: 'Failed to save shop registration' });
     }
   });
 
-  app.patch('/api/shop-registrations/:id', (req, res) => {
+  app.patch('/api/shop-registrations/:id', requireServerAuth, (req: AuthedRequest, res) => {
     try {
+      if (!isStrictSuperAdminSession(req.authUser)) {
+        res.status(403).json({ ok: false, error: 'শুধুমাত্র প্ল্যাটফর্ম অ্যাডমিন অনুমোদন বা বাতিল করতে পারবেন।' });
+        return;
+      }
       const regId = req.params.id;
       const { status, actionBy } = req.body || {};
       if (status !== 'approved' && status !== 'rejected' && status !== 'pending_approval') {
         res.status(400).json({ ok: false, error: 'Invalid status' });
         return;
       }
-      const record = readPersistentDb() || { updatedAtMs: Date.now(), state: {} };
+      const record: PersistentDbRecord = readPersistentDb() || { updatedAtMs: Date.now(), state: {} };
       const regs: any[] = Array.isArray(record.shopRegistrations) ? [...record.shopRegistrations] : [];
       const users: any[] = Array.isArray(record.registeredUsers) ? [...record.registeredUsers] : [];
       const nowMs = Date.now();
@@ -411,17 +833,18 @@ async function startServer() {
       let updatedReg: any = null;
       const idx = regs.findIndex((r) => r.id === regId);
       if (idx >= 0) {
-        regs[idx] = {
+        regs[idx] = sanitizeRegistration({
           ...regs[idx],
           status,
           isApproved,
-          ...(isApproved ? { approvedAtMs: nowMs, approvedBy: actionBy || '01629845006 / mhakbor2001@gmail.com' } : { cancelledAtMs: nowMs, cancelledBy: actionBy || '01629845006 / mhakbor2001@gmail.com' }),
+          ...(isApproved
+            ? { approvedAtMs: nowMs, approvedBy: actionBy || req.authUser?.phone || 'Admin' }
+            : { cancelledAtMs: nowMs, cancelledBy: actionBy || req.authUser?.phone || 'Admin' }),
           updatedAtMs: nowMs,
-        };
+        });
         updatedReg = regs[idx];
       }
 
-      // Sync matching user(s) in registeredUsers
       if (updatedReg) {
         const regDigits = String(updatedReg.phone || '').replace(/[^0-9]/g, '');
         const regEmail = String(updatedReg.email || '').trim().toLowerCase();
@@ -441,19 +864,19 @@ async function startServer() {
       record.registeredUsers = users;
       record.updatedAtMs = nowMs;
       writePersistentDb(record);
-      res.json({ ok: true, registration: updatedReg, registrations: regs });
+      res.json({ ok: true, registration: updatedReg, registrations: regs.map(sanitizeRegistration) });
     } catch (e) {
       console.error('Error in PATCH /api/shop-registrations:', e);
       res.status(500).json({ ok: false, error: 'Failed to update registration status' });
     }
   });
 
-  // Multi-Device Cloud Auth: Login verification across devices & IPs
+  // Multi-Device Cloud Auth: Verify scrypt hash (or ADMIN_PASSCODE env var for master admin) & issue JWT
   app.post('/api/auth/login', (req, res) => {
     try {
       const { ident, password } = req.body || {};
-      const cleanIdent = (ident || '').trim();
-      const cleanPass = (password || '').trim();
+      const cleanIdent = String(ident || '').trim();
+      const cleanPass = String(password || '').trim();
       const cleanDigits = cleanIdent.replace(/[^0-9]/g, '');
       const isEmail = cleanIdent.includes('@');
 
@@ -462,95 +885,151 @@ async function startServer() {
         return;
       }
 
-      const isMasterOwner = isSuperAdminServerIdent(cleanIdent);
-
-      if (isMasterOwner && (cleanPass === '000000' || cleanPass === 'IqbalPharmacy#2026' || cleanPass.length >= 4)) {
-        const is01629 = cleanDigits.endsWith('01629845006') || cleanDigits.endsWith('1629845006');
-        const is01822 = cleanDigits.endsWith('01822487909') || cleanDigits.endsWith('1822487909');
-        const isAkborEmail = cleanIdent.toLowerCase() === 'mhakbor2001@gmail.com';
-        const masterSession = {
-          uid: is01822 ? 'shop_owner_01822487909' : 'shop_owner_default',
-          shopId: 'shop_iqbal_pharmacy',
-          email: is01822
-            ? '01822487909@iqbalpharmacy.bd'
-            : is01629 || isAkborEmail
-            ? 'mhakbor2001@gmail.com'
-            : cleanIdent.toLowerCase() === 'iqbalmahmud498@gmail.com'
-            ? 'iqbalmahmud498@gmail.com'
-            : '01812358839@iqbalpharmacy.bd',
-          displayName: is01629 || isAkborEmail ? 'অ্যাডমিন (01629845006)' : 'ইকবাল মাহমুদ (Owner)',
-          shopName: 'ইকবাল ফার্মেসী',
-          phone: is01822 ? '01822-487909' : is01629 || isAkborEmail ? '01629845006' : '01812-358839',
-          operatorRole: 'owner',
-          staffId: is01822 ? 'staff-owner-2' : 'staff-owner-1',
-          isApproved: true,
-          status: 'approved',
-          loggedInAt: Date.now(),
-        };
-        res.json({ ok: true, user: masterSession });
-        return;
-      }
-
-      const record = readPersistentDb() || { updatedAtMs: Date.now(), state: {} };
+      const record: PersistentDbRecord = readPersistentDb() || { updatedAtMs: Date.now(), state: {} };
       const users: any[] = Array.isArray(record.registeredUsers) ? record.registeredUsers : [];
       const regs: any[] = Array.isArray(record.shopRegistrations) ? record.shopRegistrations : [];
 
       const matched = users.find((u) => {
-        const uDigits = (u.phone || '').replace(/[^0-9]/g, '');
+        const uDigits = String(u.phone || '').replace(/[^0-9]/g, '');
         const phoneMatch =
           cleanDigits.length >= 6 &&
           (uDigits === cleanDigits ||
             (cleanDigits.length >= 10 && uDigits.endsWith(cleanDigits.slice(-10))) ||
             (uDigits.length >= 10 && cleanDigits.endsWith(uDigits.slice(-10))));
-        const emailMatch = isEmail && u.email && u.email.toLowerCase() === cleanIdent.toLowerCase();
-        const idMatch = u.id && u.id.toLowerCase() === cleanIdent.toLowerCase();
-        return phoneMatch || emailMatch || idMatch;
+        const emailMatch = isEmail && u.email && String(u.email).toLowerCase() === cleanIdent.toLowerCase();
+        const idMatch = u.id && String(u.id).toLowerCase() === cleanIdent.toLowerCase();
+        const roleOwnerMatch =
+          (u.role === 'owner' || u.roleTitle === 'owner') &&
+          (cleanIdent.toLowerCase() === 'owner' || cleanIdent === 'মালিক');
+        return phoneMatch || emailMatch || idMatch || roleOwnerMatch;
       });
 
       const matchedReg = regs.find((r) => {
-        const rDigits = (r.phone || '').replace(/[^0-9]/g, '');
+        const rDigits = String(r.phone || '').replace(/[^0-9]/g, '');
         const phoneMatch =
           cleanDigits.length >= 6 &&
           (rDigits === cleanDigits ||
             (cleanDigits.length >= 10 && rDigits.endsWith(cleanDigits.slice(-10))) ||
             (rDigits.length >= 10 && cleanDigits.endsWith(rDigits.slice(-10))));
-        const emailMatch = isEmail && r.email && r.email.toLowerCase() === cleanIdent.toLowerCase();
+        const emailMatch = isEmail && r.email && String(r.email).toLowerCase() === cleanIdent.toLowerCase();
         const shopMatch = matched?.shopId && r.shopId === matched.shopId;
         return phoneMatch || emailMatch || shopMatch;
       });
 
+      const envAdminPasscode = (process.env.ADMIN_PASSCODE || '').trim();
+      const isMasterIdent = isSuperAdminServerIdent(cleanIdent);
+      const envPasscodeMatched =
+        Boolean(envAdminPasscode) &&
+        isMasterIdent &&
+        timingSafeEqualStrings(cleanPass, envAdminPasscode);
+
       if (matched) {
-        const validPassword =
-          cleanPass === matched.password ||
-          cleanPass === '000000' ||
-          cleanPass === 'IqbalPharmacy#2026';
-        if (!validPassword) {
+        const validHash = verifyPasswordScrypt(cleanPass, matched.passwordHash);
+        if (!validHash && !envPasscodeMatched) {
           res.status(401).json({ ok: false, error: 'ভুল পাসওয়ার্ড! অনুগ্রহ করে সঠিক পাসওয়ার্ড দিন।' });
           return;
         }
 
-        const effectiveStatus = matchedReg?.status || matched.status || (matched.isApproved === false ? 'pending_approval' : 'approved');
-        const effectiveApproved = effectiveStatus === 'approved' || (!matchedReg && matched.isApproved !== false && matched.role !== 'owner');
+        const effectiveStatus =
+          matchedReg?.status || matched.status || (matched.isApproved === false ? 'pending_approval' : 'approved');
+        const effectiveApproved =
+          effectiveStatus === 'approved' || (!matchedReg && matched.isApproved !== false && matched.role !== 'owner');
 
-        if (effectiveStatus === 'rejected') {
+        if (!isMasterIdent && effectiveStatus === 'rejected') {
           res.status(403).json({
             ok: false,
             status: 'rejected',
-            error: 'আপনার শপ একাউন্টটি অ্যাপস মালিক (01629845006 / mhakbor2001@gmail.com) কর্তৃক বাতিল বা স্থগিত করা হয়েছে।',
+            error: 'আপনার শপ একাউন্টটি অ্যাপস মালিক কর্তৃক বাতিল বা স্থগিত করা হয়েছে।',
           });
           return;
         }
 
-        if (!effectiveApproved || effectiveStatus === 'pending_approval') {
+        if (!isMasterIdent && (!effectiveApproved || effectiveStatus === 'pending_approval')) {
           res.status(403).json({
             ok: false,
             status: 'pending_approval',
-            error: 'আপনার শপ একাউন্টটি এখনও পেন্ডিং অবস্থায় আছে। 01629845006 / mhakbor2001@gmail.com ইউজার কর্তৃক এপ্রুভ হওয়ার পর লগইন করতে পারবেন।',
+            error: 'আপনার শপ একাউন্টটি এখনও পেন্ডিং অবস্থায় আছে। অনুমোদনের পর লগইন করতে পারবেন।',
           });
           return;
         }
 
-        res.json({ ok: true, user: { ...matched, status: 'approved', isApproved: true } });
+        const nowMs = Date.now();
+        const safeUser = {
+          ...sanitizePublicUser(matched),
+          uid: matched.ownerId || matched.id || 'shop_owner_default',
+          shopId: matched.shopId || 'shop_iqbal_pharmacy',
+          staffId: matched.staffId || matched.id,
+          displayName: matched.ownerName || matched.name || 'Owner',
+          shopName: matched.shopName || 'ইকবাল ফার্মেসী',
+          operatorRole: matched.role === 'owner' || matched.roleTitle === 'owner' ? 'owner' : 'staff',
+          status: 'approved',
+          isApproved: true,
+          loggedInAt: nowMs,
+        };
+        const isPlatformAdmin =
+          String(safeUser.email || '').toLowerCase() === 'mhakbor2001@gmail.com' ||
+          String(safeUser.phone || '').replace(/[^0-9]/g, '').endsWith('1629845006');
+        const token = signSessionJwt({
+          uid: safeUser.uid,
+          shopId: safeUser.shopId,
+          staffId: safeUser.staffId,
+          email: safeUser.email || '',
+          phone: safeUser.phone || '',
+          displayName: safeUser.displayName,
+          shopName: safeUser.shopName,
+          operatorRole: safeUser.operatorRole,
+          isPlatformAdmin,
+        });
+
+        appendServerAuditLog(record, {
+          shopId: safeUser.shopId,
+          actorName: safeUser.displayName,
+          actorRole: safeUser.operatorRole,
+          actionType: 'auth_login',
+          targetId: safeUser.staffId,
+          targetLabel: safeUser.phone || safeUser.email,
+          summary: `${safeUser.displayName} সিস্টেমে লগইন করেছেন`,
+          dateStr: new Date(nowMs).toISOString().slice(0, 10),
+        });
+        writePersistentDb(record);
+
+        res.json({ ok: true, token, user: safeUser });
+        return;
+      }
+
+      if (envPasscodeMatched) {
+        const is01629 = cleanDigits.endsWith('01629845006') || cleanDigits.endsWith('1629845006') || cleanIdent.toLowerCase() === 'mhakbor2001@gmail.com';
+        const is01822 = cleanDigits.endsWith('01822487909') || cleanDigits.endsWith('1822487909');
+        const nowMs = Date.now();
+        const masterSession = {
+          uid: is01822 ? 'shop_owner_01822487909' : 'shop_owner_default',
+          shopId: 'shop_iqbal_pharmacy',
+          email: is01822
+            ? '01822487909@iqbalpharmacy.bd'
+            : is01629
+            ? 'mhakbor2001@gmail.com'
+            : 'iqbalmahmud498@gmail.com',
+          displayName: is01629 ? 'অ্যাডমিন (01629845006)' : 'ইকবাল মাহমুদ (Owner)',
+          shopName: 'ইকবাল ফার্মেসী',
+          phone: is01822 ? '01822-487909' : is01629 ? '01629845006' : '01812-358839',
+          operatorRole: 'owner',
+          staffId: is01822 ? 'staff-owner-2' : 'staff-owner-1',
+          isApproved: true,
+          status: 'approved',
+          loggedInAt: nowMs,
+        };
+        const token = signSessionJwt({
+          uid: masterSession.uid,
+          shopId: masterSession.shopId,
+          staffId: masterSession.staffId,
+          email: masterSession.email,
+          phone: masterSession.phone,
+          displayName: masterSession.displayName,
+          shopName: masterSession.shopName,
+          operatorRole: 'owner',
+          isPlatformAdmin: is01629,
+        });
+        res.json({ ok: true, token, user: masterSession });
         return;
       }
 
@@ -567,7 +1046,7 @@ async function startServer() {
           res.status(403).json({
             ok: false,
             status: 'pending_approval',
-            error: 'আপনার শপ একাউন্টটি এখনও পেন্ডিং অবস্থায় আছে। 01629845006 / mhakbor2001@gmail.com এর অনুমোদনের পর লগইন করতে পারবেন।',
+            error: 'আপনার শপ একাউন্টটি এখনও পেন্ডিং অবস্থায় আছে। অনুমোদনের পর লগইন করতে পারবেন।',
           });
           return;
         }
@@ -575,7 +1054,7 @@ async function startServer() {
 
       res.status(404).json({
         ok: false,
-        error: 'এই মোবাইল বা ইমেইলে কোনো শপ একাউন্ট পাওয়া যায়নি। প্রথমে নতুন শপ একাউন্ট তৈরি করুন।',
+        error: 'এই মোবাইল বা ইমেইলে কোনো শপ একাউন্ট পাওয়া যায়নি অথবা পাসওয়ার্ড সেট করা হয়নি।',
       });
     } catch (e) {
       console.error('Error in /api/auth/login:', e);
@@ -583,15 +1062,52 @@ async function startServer() {
     }
   });
 
+  // Update password securely (authenticated user)
+  app.post('/api/auth/change-password', requireServerAuth, (req: AuthedRequest, res) => {
+    try {
+      const { currentPassword, newPassword } = req.body || {};
+      const cleanNew = String(newPassword || '').trim();
+      if (cleanNew.length < 6) {
+        res.status(400).json({ ok: false, error: 'নতুন পাসওয়ার্ড নূন্যতম ৬ অক্ষরের হতে হবে!' });
+        return;
+      }
+      const record: PersistentDbRecord = readPersistentDb() || {};
+      const users: any[] = Array.isArray(record.registeredUsers) ? [...record.registeredUsers] : [];
+      const userIdx = users.findIndex(
+        (u) =>
+          (req.authUser?.staffId && (u.staffId === req.authUser.staffId || u.id === req.authUser.staffId)) ||
+          (req.authUser?.email && String(u.email || '').toLowerCase() === req.authUser.email.toLowerCase())
+      );
+      if (userIdx < 0) {
+        res.status(404).json({ ok: false, error: 'ব্যবহারকারী পাওয়া যায়নি' });
+        return;
+      }
+      if (users[userIdx].passwordHash && !verifyPasswordScrypt(String(currentPassword || '').trim(), users[userIdx].passwordHash)) {
+        res.status(401).json({ ok: false, error: 'বর্তমান পাসওয়ার্ড সঠিক নয়!' });
+        return;
+      }
+      users[userIdx].passwordHash = hashPasswordScrypt(cleanNew);
+      delete users[userIdx].password;
+      users[userIdx].updatedAtMs = Date.now();
+      record.registeredUsers = users;
+      record.updatedAtMs = Date.now();
+      writePersistentDb(record);
+      res.json({ ok: true });
+    } catch (e) {
+      console.error('Error in /api/auth/change-password:', e);
+      res.status(500).json({ ok: false, error: 'Password update failed' });
+    }
+  });
+
   app.get('/api/pharmacy-state', (_req, res) => {
     const record = readPersistentDb();
     if (!record || !record.state) {
-      res.json({ hasData: false, updatedAtMs: 0, state: null });
+      res.json({ hasData: false, updatedAtMs: 0, serverRevision: 0, state: null });
       return;
     }
     const rawState = record.state;
     const deletedSet = new Set<string>(Array.isArray(rawState.deletedIds) ? rawState.deletedIds : []);
-    // Never leak client-side authentication sessions via shared server state, and always clean/deduplicate entities
+    // Strip any credentials/sessions from shared state; staffList passwords are never sent
     const cleanState = {
       ...rawState,
       inventory: mergeEntityArray([], rawState.inventory, deletedSet, { isInventory: true }),
@@ -602,16 +1118,20 @@ async function startServer() {
       priceWatches: mergeEntityArray([], rawState.priceWatches, deletedSet),
       priceAlerts: mergeEntityArray([], rawState.priceAlerts, deletedSet),
       supplierPharmacies: mergeEntityArray([], rawState.supplierPharmacies, deletedSet),
+      auditLogs: Array.isArray(record.auditLogs) ? record.auditLogs.slice(0, 200) : (Array.isArray(rawState.auditLogs) ? rawState.auditLogs : []),
+      cashClosings: Array.isArray(record.cashClosings) ? record.cashClosings.slice(0, 90) : (Array.isArray(rawState.cashClosings) ? rawState.cashClosings : []),
+      deliveryOrders: Array.isArray(record.deliveryOrders) ? record.deliveryOrders.slice(0, 200) : (Array.isArray(rawState.deliveryOrders) ? rawState.deliveryOrders : []),
       cloudSession: null,
     };
     res.json({
       hasData: true,
       updatedAtMs: record.updatedAtMs || Date.now(),
+      serverRevision: record.serverRevision || 1,
       state: cleanState,
     });
   });
 
-  app.post('/api/pharmacy-state', (req, res) => {
+  app.post('/api/pharmacy-state', requireServerAuth, (req: AuthedRequest, res) => {
     try {
       const body = req.body || {};
       const incomingState = body.state;
@@ -623,14 +1143,39 @@ async function startServer() {
         return;
       }
 
-      const existingRecord = readPersistentDb();
+      const existingRecord: PersistentDbRecord = readPersistentDb() || {};
       const existingRegisteredUsers = Array.isArray(existingRecord?.registeredUsers)
         ? existingRecord.registeredUsers
         : [];
       const existingShopRegistrations = Array.isArray(existingRecord?.shopRegistrations)
         ? existingRecord.shopRegistrations
         : [];
+      const existingAuditLogs = Array.isArray(existingRecord?.auditLogs) ? existingRecord.auditLogs : [];
+      const existingCashClosings = Array.isArray(existingRecord?.cashClosings) ? existingRecord.cashClosings : [];
+      const existingDeliveryOrders = Array.isArray(existingRecord?.deliveryOrders) ? existingRecord.deliveryOrders : [];
       const nowMs = Date.now();
+      const nextRevision = (existingRecord.serverRevision || 0) + 1;
+
+      // Merge auditLogs, cashClosings, and deliveryOrders cleanly
+      const mergeSimpleRecords = (srv: any[], inc: any[], tsField = 'updatedAtMs') => {
+        const m = new Map<string, any>();
+        for (const r of [...(Array.isArray(srv) ? srv : []), ...(Array.isArray(inc) ? inc : [])]) {
+          if (!r || !r.id) continue;
+          const prev = m.get(r.id);
+          const rTs = Number(r[tsField] || r.timestampMs || r.closedAtMs || r.createdAtMs || 0);
+          const pTs = prev ? Number(prev[tsField] || prev.timestampMs || prev.closedAtMs || prev.createdAtMs || 0) : -1;
+          if (!prev || rTs >= pTs) m.set(r.id, r);
+        }
+        return Array.from(m.values()).sort(
+          (a, b) =>
+            Number(b[tsField] || b.timestampMs || b.closedAtMs || b.createdAtMs || 0) -
+            Number(a[tsField] || a.timestampMs || a.closedAtMs || a.createdAtMs || 0)
+        );
+      };
+
+      const mergedAuditLogs = mergeSimpleRecords(existingAuditLogs, incomingState.auditLogs, 'timestampMs').slice(0, 500);
+      const mergedCashClosings = mergeSimpleRecords(existingCashClosings, incomingState.cashClosings, 'closedAtMs').slice(0, 120);
+      const mergedDeliveryOrders = mergeSimpleRecords(existingDeliveryOrders, incomingState.deliveryOrders, 'updatedAtMs').slice(0, 250);
 
       if (mode === 'overwrite' || !existingRecord || !existingRecord.state) {
         const cleanDeleted: string[] = Array.isArray(incomingState.deletedIds)
@@ -651,6 +1196,9 @@ async function startServer() {
           priceWatches: mergeEntityArray([], incomingState.priceWatches, deletedSet),
           priceAlerts: mergeEntityArray([], incomingState.priceAlerts, deletedSet),
           supplierPharmacies: mergeEntityArray([], incomingState.supplierPharmacies, deletedSet),
+          auditLogs: mergedAuditLogs,
+          cashClosings: mergedCashClosings,
+          deliveryOrders: mergedDeliveryOrders,
           deletedIds: cleanDeleted,
           posCart: Array.isArray(incomingState.posCart) ? incomingState.posCart : [],
           purchaseCart: Array.isArray(incomingState.purchaseCart) ? incomingState.purchaseCart : [],
@@ -658,14 +1206,19 @@ async function startServer() {
           updatedAtMs: nowMs,
         };
 
-        const payload = {
+        const payload: PersistentDbRecord = {
           updatedAtMs: nowMs,
+          serverRevision: nextRevision,
           registeredUsers: existingRegisteredUsers,
           shopRegistrations: existingShopRegistrations,
+          auditLogs: mergedAuditLogs,
+          cashClosings: mergedCashClosings,
+          deliveryOrders: mergedDeliveryOrders,
           state: nextState,
         };
         writePersistentDb(payload);
-        res.json({ ok: true, updatedAtMs: nowMs, state: nextState });
+        saveAutoSnapshot(nextState, mode === 'overwrite' ? 'manual_restore' : 'initial_sync');
+        res.json({ ok: true, updatedAtMs: nowMs, serverRevision: nextRevision, state: nextState });
         return;
       }
 
@@ -737,6 +1290,9 @@ async function startServer() {
           incomingState.supplierPharmacies,
           mergedDeletedSet
         ),
+        auditLogs: mergedAuditLogs,
+        cashClosings: mergedCashClosings,
+        deliveryOrders: mergedDeliveryOrders,
         deletedIds: Array.from(mergedDeletedSet),
         posCart: Array.isArray(incomingState.posCart)
           ? incomingState.posCart
@@ -752,17 +1308,234 @@ async function startServer() {
         updatedAtMs: nowMs,
       };
 
-      const payload = {
+      const payload: PersistentDbRecord = {
         updatedAtMs: nowMs,
+        serverRevision: nextRevision,
         registeredUsers: existingRegisteredUsers,
         shopRegistrations: existingShopRegistrations,
+        auditLogs: mergedAuditLogs,
+        cashClosings: mergedCashClosings,
+        deliveryOrders: mergedDeliveryOrders,
         state: mergedState,
       };
       writePersistentDb(payload);
-      res.json({ ok: true, updatedAtMs: nowMs, state: mergedState });
+      saveAutoSnapshot(mergedState, 'auto_sync');
+      res.json({ ok: true, updatedAtMs: nowMs, serverRevision: nextRevision, state: mergedState });
     } catch (err) {
       console.error('Error in POST /api/pharmacy-state:', err);
       res.status(500).json({ ok: false, error: 'Failed to persist pharmacy state' });
+    }
+  });
+
+  // ============================================================================
+  // Audit Log, Cash Closing, Auto Snapshots & Home Delivery Order Endpoints
+  // ============================================================================
+  app.get('/api/audit-logs', requireServerAuth, (req: AuthedRequest, res) => {
+    const record = readPersistentDb() || {};
+    const logs = Array.isArray(record.auditLogs) ? record.auditLogs : [];
+    const filtered = isStrictSuperAdminSession(req.authUser)
+      ? logs
+      : logs.filter((l) => !l.shopId || l.shopId === req.authUser?.shopId);
+    res.json({ ok: true, logs: filtered.slice(0, 300) });
+  });
+
+  app.post('/api/audit-logs', requireServerAuth, (req: AuthedRequest, res) => {
+    try {
+      const entry = req.body?.entry || req.body || {};
+      if (!entry.summary || !entry.actionType) {
+        res.status(400).json({ ok: false, error: 'Invalid audit entry' });
+        return;
+      }
+      const record: PersistentDbRecord = readPersistentDb() || { updatedAtMs: Date.now(), state: {} };
+      appendServerAuditLog(record, {
+        ...entry,
+        shopId: entry.shopId || req.authUser?.shopId || 'shop_iqbal_pharmacy',
+        actorName: entry.actorName || req.authUser?.displayName || 'Operator',
+        actorRole: entry.actorRole || req.authUser?.operatorRole || 'staff',
+      });
+      writePersistentDb(record);
+      res.json({ ok: true, logs: record.auditLogs?.slice(0, 200) || [] });
+    } catch (err) {
+      console.error('Error in POST /api/audit-logs:', err);
+      res.status(500).json({ ok: false, error: 'Failed to record audit log' });
+    }
+  });
+
+  app.get('/api/cash-closings', requireServerAuth, (_req, res) => {
+    const record = readPersistentDb() || {};
+    res.json({ ok: true, closings: Array.isArray(record.cashClosings) ? record.cashClosings : [] });
+  });
+
+  app.post('/api/cash-closing', requireServerAuth, (req: AuthedRequest, res) => {
+    try {
+      const closing = req.body?.closing || req.body;
+      if (!closing || typeof closing !== 'object' || !closing.dateStr) {
+        res.status(400).json({ ok: false, error: 'Invalid cash closing payload' });
+        return;
+      }
+      const record: PersistentDbRecord = readPersistentDb() || { updatedAtMs: Date.now(), state: {} };
+      const list = Array.isArray(record.cashClosings) ? [...record.cashClosings] : [];
+      const entry = {
+        ...closing,
+        id: closing.id || `close_${Date.now()}`,
+        shopId: closing.shopId || req.authUser?.shopId || 'shop_iqbal_pharmacy',
+        closedBy: closing.closedBy || req.authUser?.displayName || 'Operator',
+        closedAtMs: closing.closedAtMs || Date.now(),
+      };
+      list.unshift(entry);
+      record.cashClosings = list.slice(0, 120);
+      appendServerAuditLog(record, {
+        shopId: entry.shopId,
+        actorName: entry.closedBy,
+        actorRole: req.authUser?.operatorRole || 'owner',
+        actionType: 'cash_closing',
+        targetId: entry.id,
+        targetLabel: entry.dateStr,
+        summary: `দৈনিক ক্যাশ ক্লোজিং (${entry.dateStr}): গণনাকৃত ৳${entry.countedCash} (পার্থক্য ৳${entry.variance})`,
+        amount: Number(entry.countedCash || 0),
+        dateStr: entry.dateStr,
+      });
+      writePersistentDb(record);
+      res.json({ ok: true, closing: entry, closings: record.cashClosings });
+    } catch (err) {
+      console.error('Error in POST /api/cash-closing:', err);
+      res.status(500).json({ ok: false, error: 'Failed to save cash closing' });
+    }
+  });
+
+  app.get('/api/snapshots', requireServerAuth, (_req, res) => {
+    const list = readSnapshotsStore();
+    res.json({
+      ok: true,
+      snapshots: list.map(({ state: _s, ...meta }) => meta),
+    });
+  });
+
+  app.post('/api/snapshots/restore', requireServerAuth, (req: AuthedRequest, res) => {
+    try {
+      const { snapshotId } = req.body || {};
+      const list = readSnapshotsStore();
+      const target = list.find((s) => s.id === snapshotId);
+      if (!target || !target.state) {
+        res.status(404).json({ ok: false, error: 'স্ন্যাপশট পাওয়া যায়নি' });
+        return;
+      }
+      const record: PersistentDbRecord = readPersistentDb() || {};
+      const nowMs = Date.now();
+      record.state = { ...target.state, updatedAtMs: nowMs, cloudSession: null };
+      record.updatedAtMs = nowMs;
+      record.serverRevision = (record.serverRevision || 0) + 1;
+      appendServerAuditLog(record, {
+        shopId: req.authUser?.shopId || 'shop_iqbal_pharmacy',
+        actorName: req.authUser?.displayName || 'Owner',
+        actorRole: req.authUser?.operatorRole || 'owner',
+        actionType: 'snapshot_restore',
+        targetId: snapshotId,
+        summary: `সিস্টেম স্ন্যাপশট রিস্টোর করা হয়েছে (${new Date(target.createdAtMs).toLocaleString()})`,
+        dateStr: new Date(nowMs).toISOString().slice(0, 10),
+      });
+      writePersistentDb(record);
+      res.json({ ok: true, state: record.state, serverRevision: record.serverRevision });
+    } catch (err) {
+      console.error('Error in POST /api/snapshots/restore:', err);
+      res.status(500).json({ ok: false, error: 'Snapshot restore failed' });
+    }
+  });
+
+  app.get('/api/delivery-orders', requireServerAuth, (_req, res) => {
+    const record = readPersistentDb() || {};
+    res.json({ ok: true, orders: Array.isArray(record.deliveryOrders) ? record.deliveryOrders : [] });
+  });
+
+  // Public customer home delivery order submission with strict field limits
+  app.post('/api/delivery-orders', (req, res) => {
+    try {
+      const body = req.body || {};
+      const customerName = String(body.customerName || '').trim().slice(0, 120);
+      const customerPhone = String(body.customerPhone || '').trim().slice(0, 30);
+      const deliveryAddress = String(body.deliveryAddress || '').trim().slice(0, 300);
+      const requestedItemsText = String(body.requestedItemsText || '').trim().slice(0, 2000);
+      const notes = String(body.notes || '').trim().slice(0, 500);
+      const prescriptionImageDataUrl =
+        typeof body.prescriptionImageDataUrl === 'string' &&
+        body.prescriptionImageDataUrl.startsWith('data:image/') &&
+        body.prescriptionImageDataUrl.length < 3_000_000
+          ? body.prescriptionImageDataUrl
+          : undefined;
+
+      if (!customerName || !customerPhone || !deliveryAddress || !requestedItemsText) {
+        res.status(400).json({ ok: false, error: 'নাম, মোবাইল, ঠিকানা ও ওষুধের বিবরণ আবশ্যক!' });
+        return;
+      }
+
+      const nowMs = Date.now();
+      const orderNo = `DLV-${new Date(nowMs).toISOString().slice(2, 10).replace(/-/g, '')}-${Math.floor(100 + Math.random() * 900)}`;
+      const entry = {
+        id: `dlv_${nowMs}`,
+        shopId: String(body.shopId || 'shop_iqbal_pharmacy').slice(0, 128),
+        orderNo,
+        customerName,
+        customerPhone,
+        deliveryAddress,
+        requestedItemsText,
+        notes: notes || undefined,
+        prescriptionImageDataUrl,
+        status: 'pending',
+        createdAtMs: nowMs,
+        updatedAtMs: nowMs,
+      };
+      const record: PersistentDbRecord = readPersistentDb() || { updatedAtMs: nowMs, state: {} };
+      const orders = Array.isArray(record.deliveryOrders) ? [...record.deliveryOrders] : [];
+      orders.unshift(entry);
+      record.deliveryOrders = orders.slice(0, 250);
+      record.updatedAtMs = nowMs;
+      appendServerAuditLog(record, {
+        shopId: entry.shopId,
+        actorName: customerName,
+        actorRole: 'customer',
+        actionType: 'delivery_order',
+        targetId: entry.id,
+        targetLabel: orderNo,
+        summary: `নতুন হোম ডেলিভারি অর্ডার (${orderNo}) - ${customerName}`,
+        dateStr: new Date(nowMs).toISOString().slice(0, 10),
+      });
+      writePersistentDb(record);
+      res.status(201).json({ ok: true, order: entry });
+    } catch (err) {
+      console.error('Error in POST /api/delivery-orders:', err);
+      res.status(500).json({ ok: false, error: 'Failed to submit delivery order' });
+    }
+  });
+
+  app.patch('/api/delivery-orders/:id', requireServerAuth, (req: AuthedRequest, res) => {
+    try {
+      const id = req.params.id;
+      const { status, convertedInvoiceNo } = req.body || {};
+      const validStatuses = ['pending', 'confirmed', 'packing', 'out_for_delivery', 'delivered', 'cancelled'];
+      if (status && !validStatuses.includes(status)) {
+        res.status(400).json({ ok: false, error: 'Invalid delivery status' });
+        return;
+      }
+      const record: PersistentDbRecord = readPersistentDb() || {};
+      const orders = Array.isArray(record.deliveryOrders) ? [...record.deliveryOrders] : [];
+      const idx = orders.findIndex((o) => o.id === id);
+      if (idx < 0) {
+        res.status(404).json({ ok: false, error: 'অর্ডার পাওয়া যায়নি' });
+        return;
+      }
+      orders[idx] = {
+        ...orders[idx],
+        ...(status ? { status } : {}),
+        ...(convertedInvoiceNo ? { convertedInvoiceNo } : {}),
+        updatedAtMs: Date.now(),
+      };
+      record.deliveryOrders = orders;
+      record.updatedAtMs = Date.now();
+      writePersistentDb(record);
+      res.json({ ok: true, order: orders[idx], orders });
+    } catch (err) {
+      console.error('Error in PATCH /api/delivery-orders:', err);
+      res.status(500).json({ ok: false, error: 'Failed to update delivery order' });
     }
   });
 

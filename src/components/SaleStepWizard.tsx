@@ -1,27 +1,43 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
+  AlertTriangle,
+  Barcode,
   Camera,
+  CheckCircle2,
   Clock,
+  Coins,
   FileText,
   Heart,
+  Layers,
   Minus,
   Plus,
   Printer,
+  RefreshCw,
   Search,
+  ShieldAlert,
   ShoppingCart,
   Stethoscope,
   Thermometer,
   Trash2,
+  Upload,
   X,
   Zap,
 } from 'lucide-react';
 import { formatCleanMoney } from '../data/bdMedicines';
 import { getCustomerDueSummary } from '../utils/dueReconciliation';
 import { isDueEntryItem, orderCartItemsWithDueLast } from '../utils/whatsappShare';
+import { useBarcodeScanner, detectBarcodeFromVideoElement } from '../hooks/useBarcodeScanner';
+import { checkCartDrugSafety, classifyControlledDrug } from '../utils/drugSafety';
+import {
+  calculateLoyaltyEarned,
+  checkCustomerCreditLimit,
+  getFefoBatchInfo,
+} from '../utils/pharmacyIntelligence';
 import {
   CartItem,
   Customer,
+  InventoryItem,
   InvoiceSealType,
   MedicineCatalogItem,
   StaffMember,
@@ -140,6 +156,14 @@ export interface SaleStepWizardProps {
   activeStaff: StaffMember;
   transactions?: Transaction[];
   editingTxId?: string;
+  inventory?: InventoryItem[];
+  isPregnantOrLactating?: boolean;
+  setIsPregnantOrLactating?: (v: boolean) => void;
+  prescriptionImageDataUrl?: string;
+  setPrescriptionImageDataUrl?: (v: string) => void;
+  loyaltyPointsToRedeem?: number;
+  setLoyaltyPointsToRedeem?: (n: number) => void;
+  onRepeatCustomerOrder?: (tx: Transaction) => void;
 }
 
 export const SaleStepWizard: React.FC<SaleStepWizardProps> = ({
@@ -226,6 +250,14 @@ export const SaleStepWizard: React.FC<SaleStepWizardProps> = ({
   activeStaff,
   transactions = [],
   editingTxId,
+  inventory = [],
+  isPregnantOrLactating = false,
+  setIsPregnantOrLactating,
+  prescriptionImageDataUrl = '',
+  setPrescriptionImageDataUrl,
+  loyaltyPointsToRedeem = 0,
+  setLoyaltyPointsToRedeem,
+  onRepeatCustomerOrder,
 }) => {
   const hasAnyClinicalData = useMemo(() => {
     if (selectedSeal === 'iqbal_pharmacy') {
@@ -296,6 +328,197 @@ export const SaleStepWizard: React.FC<SaleStepWizardProps> = ({
       setDueSelectedInvoiceIds([]);
     }
     setShowDueModal(true);
+  };
+
+  // Barcode Scanner + Camera BarcodeDetector + Safety + FEFO + Loyalty + Credit Limit
+  const [barcodeInput, setBarcodeInput] = useState('');
+  const [barcodeNotice, setBarcodeNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [showCameraBarcodeModal, setShowCameraBarcodeModal] = useState(false);
+  const [cameraBarcodeError, setCameraBarcodeError] = useState<string | null>(null);
+  const cameraVideoRef = useRef<HTMLVideoElement | null>(null);
+  const cameraStreamRef = useRef<MediaStream | null>(null);
+
+  const handleBarcodeScanned = (rawCode: string) => {
+    const code = rawCode.trim();
+    if (!code) return;
+    const invHit =
+      inventory.find((i) => (i.barcode || '').trim().toLowerCase() === code.toLowerCase()) ||
+      inventory.find((i) => i.id.toLowerCase() === code.toLowerCase() || i.medicineId.toLowerCase() === code.toLowerCase());
+
+    if (invHit) {
+      const catHit = quickSearchSaleMedicines.find((m) => m.id === invHit.medicineId);
+      const medObj: MedicineCatalogItem = catHit || {
+        id: invHit.medicineId,
+        brandName: invHit.brandName,
+        genericName: invHit.genericName,
+        companyName: invHit.companyName,
+        strength: invHit.strength,
+        dosageForm: invHit.dosageForm,
+        packSize: invHit.packSize,
+        darNo: '',
+        unitsPerStrip: 10,
+        purchasePrice: invHit.purchasePrice,
+        unitPrice: invHit.unitPrice,
+        stripPrice: invHit.stripPrice,
+        therapeuticClass: '',
+        indication: '',
+      };
+      onAddToCart(medObj, 1);
+      setBarcodeNotice({ ok: true, text: `বারকোড যুক্ত হয়েছে: ${invHit.brandName} (${invHit.strength || ''})` });
+      setBarcodeInput('');
+      setTimeout(() => setBarcodeNotice(null), 2800);
+      return;
+    }
+
+    const searchHit = quickSearchSaleMedicines.find(
+      (m) => m.id.toLowerCase() === code.toLowerCase() || (m.darNo && m.darNo.toLowerCase() === code.toLowerCase())
+    );
+    if (searchHit) {
+      onAddToCart(searchHit, 1);
+      setBarcodeNotice({ ok: true, text: `যুক্ত হয়েছে: ${searchHit.brandName}` });
+      setBarcodeInput('');
+      setTimeout(() => setBarcodeNotice(null), 2800);
+      return;
+    }
+
+    setMedSearch(code);
+    setBarcodeNotice({ ok: false, text: `"${code}" বারকোডে সরাসরি স্টক মেলেনি — সার্চ বক্সে দেখানো হচ্ছে` });
+    setTimeout(() => setBarcodeNotice(null), 3500);
+  };
+
+  useBarcodeScanner({
+    enabled: !showDueModal && !showCameraBarcodeModal,
+    onScan: handleBarcodeScanned,
+  });
+
+  useEffect(() => {
+    if (!showCameraBarcodeModal) {
+      if (cameraStreamRef.current) {
+        cameraStreamRef.current.getTracks().forEach((t) => t.stop());
+        cameraStreamRef.current = null;
+      }
+      return;
+    }
+    let cancelled = false;
+    let pollId: number | undefined;
+    (async () => {
+      setCameraBarcodeError(null);
+      try {
+        if (!navigator.mediaDevices?.getUserMedia) {
+          setCameraBarcodeError('এই ব্রাউজারে ক্যামেরা অ্যাক্সেস সমর্থিত নয়। অনুগ্রহ করে USB বারকোড স্ক্যানার বা ম্যানুয়াল ইনপুট ব্যবহার করুন।');
+          return;
+        }
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+        if (cancelled) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        cameraStreamRef.current = stream;
+        if (cameraVideoRef.current) {
+          cameraVideoRef.current.srcObject = stream;
+          await cameraVideoRef.current.play().catch(() => {});
+        }
+        pollId = window.setInterval(async () => {
+          if (cancelled || !cameraVideoRef.current) return;
+          const code = await detectBarcodeFromVideoElement(cameraVideoRef.current);
+          if (code) {
+            handleBarcodeScanned(code);
+            setShowCameraBarcodeModal(false);
+          }
+        }, 450);
+      } catch {
+        setCameraBarcodeError('ক্যামেরা চালু করা যায়নি। অনুমতি প্রদান করুন অথবা বারকোড নম্বর লিখে Enter চাপুন।');
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      if (pollId) window.clearInterval(pollId);
+      if (cameraStreamRef.current) {
+        cameraStreamRef.current.getTracks().forEach((t) => t.stop());
+        cameraStreamRef.current = null;
+      }
+    };
+  }, [showCameraBarcodeModal]);
+
+  const safetyAlerts = useMemo(
+    () =>
+      checkCartDrugSafety({
+        items: posCart,
+        patientAge,
+        patientSex,
+        isPregnantOrLactating,
+      }),
+    [posCart, patientAge, patientSex, isPregnantOrLactating]
+  );
+
+  const creditLimitCheck = useMemo(
+    () =>
+      checkCustomerCreditLimit({
+        currentDue: selectedCustomerObj?.totalDue || 0,
+        newDue: dueAmount,
+        creditLimit: selectedCustomerObj?.creditLimit,
+      }),
+    [selectedCustomerObj, dueAmount]
+  );
+
+  const customerPastSales = useMemo(() => {
+    if (!selectedCustomerObj && (!walkInPhone || walkInPhone === 'N/A')) return [];
+    const targetId = selectedCustomerObj?.id;
+    const targetDigits = (selectedCustomerObj?.phone || walkInPhone || '').replace(/[^0-9]/g, '');
+    return transactions
+      .filter((t) => {
+        if (t.txType !== 'sale') return false;
+        if (targetId && t.partyId === targetId) return true;
+        if (targetDigits.length >= 6) {
+          const pDigits = (t.partyPhone || '').replace(/[^0-9]/g, '');
+          return pDigits.endsWith(targetDigits.slice(-10));
+        }
+        return false;
+      })
+      .slice(0, 3);
+  }, [transactions, selectedCustomerObj, walkInPhone]);
+
+  const projectedEarnedPoints = useMemo(() => {
+    const paidNum = paidAmountStr.trim() === '' ? grandTotal : Math.max(0, Math.min(grandTotal, parseFloat(paidAmountStr) || 0));
+    return calculateLoyaltyEarned(paidNum);
+  }, [paidAmountStr, grandTotal]);
+
+  const handlePrescriptionUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !setPrescriptionImageDataUrl) return;
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('read error'));
+        reader.onload = () => {
+          const img = new Image();
+          img.onerror = () => reject(new Error('img error'));
+          img.onload = () => {
+            const maxDim = 1000;
+            const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, Math.round((img.width || 1) * scale));
+            canvas.height = Math.max(1, Math.round((img.height || 1) * scale));
+            const ctx = canvas.getContext('2d');
+            if (!ctx) return reject(new Error('canvas'));
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            let q = 0.78;
+            let url = canvas.toDataURL('image/jpeg', q);
+            while (url.length > 380000 && q > 0.35) {
+              q -= 0.12;
+              url = canvas.toDataURL('image/jpeg', q);
+            }
+            resolve(url);
+          };
+          img.src = String(reader.result || '');
+        };
+        reader.readAsDataURL(file);
+      });
+      setPrescriptionImageDataUrl(dataUrl);
+    } catch {
+      // ignore invalid files
+    }
   };
 
   const handleQuickAddPreviousDue = async (specificInvoice?: Transaction, explicitAmount?: number) => {
@@ -787,6 +1010,46 @@ export const SaleStepWizard: React.FC<SaleStepWizardProps> = ({
                     </select>
                   </div>
                 </div>
+
+                {setIsPregnantOrLactating && (
+                  <label className="inline-flex items-center gap-2 pt-1 text-xs text-amber-200 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={isPregnantOrLactating}
+                      onChange={(e) => setIsPregnantOrLactating(e.target.checked)}
+                      className="rounded accent-amber-400"
+                    />
+                    <span>গর্ভবতী বা স্তন্যদানকারী মা (Pregnancy / Lactation Safety Check চালু রাখুন)</span>
+                  </label>
+                )}
+
+                {selectedCustomerObj && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-emerald-800/40 text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#153D32] text-[#45EBBE] border border-emerald-700/60 font-mono tabular-nums font-bold">
+                        <Coins className="w-3.5 h-3.5" />
+                        পয়েন্ট: {selectedCustomerObj.loyaltyPoints || 0}
+                      </span>
+                      {selectedCustomerObj.creditLimit && selectedCustomerObj.creditLimit > 0 ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0A1915] text-amber-200 border border-amber-700/50 font-mono tabular-nums">
+                          বাকির সীমা: ৳{formatCleanMoney(selectedCustomerObj.creditLimit)}
+                        </span>
+                      ) : null}
+                    </div>
+
+                    {onRepeatCustomerOrder && customerPastSales.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => onRepeatCustomerOrder(customerPastSales[0])}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#24CFA4] hover:bg-[#1EC097] text-[#042A21] font-extrabold text-xs cursor-pointer transition-colors"
+                        title={`সর্বশেষ বিল ${customerPastSales[0].invoiceNo} (${customerPastSales[0].dateStr}) আবার কার্টে নিন`}
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        <span>আগের মতো আবার দিন ({customerPastSales[0].invoiceNo})</span>
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Seal / Chamber Selection */}
@@ -1327,10 +1590,10 @@ export const SaleStepWizard: React.FC<SaleStepWizardProps> = ({
                   </div>
                 </form>
 
-                {/* Medicine Search with Live Auto-suggestions */}
+                {/* Medicine Search with Live Auto-suggestions + USB/Camera Barcode Scanner */}
                 <div className="space-y-2">
-                  <div className="flex items-center gap-2">
-                    <div className="relative flex-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="relative flex-1 min-w-[200px]">
                       <Search className="w-4 h-4 text-emerald-300/60 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                       <input
                         ref={saleSearchInputRef}
@@ -1350,6 +1613,34 @@ export const SaleStepWizard: React.FC<SaleStepWizardProps> = ({
                         </button>
                       )}
                     </div>
+                    <div className="flex items-center gap-1.5 flex-1 sm:flex-initial min-w-[175px]">
+                      <div className="relative flex-1 sm:w-44">
+                        <Barcode className="w-3.5 h-3.5 text-[#3BE5B9] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="text"
+                          data-barcode-input="1"
+                          value={barcodeInput}
+                          onChange={(e) => setBarcodeInput(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              handleBarcodeScanned(barcodeInput);
+                            }
+                          }}
+                          placeholder="বারকোড স্ক্যান (USB)..."
+                          className="w-full pl-8 pr-2 py-2 text-xs font-mono bg-[#0A1915] text-white placeholder-emerald-300/45 border border-emerald-700/60 rounded-lg focus:border-[#24CFA4] focus:outline-none"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setShowCameraBarcodeModal(true)}
+                        className="px-2.5 py-2 bg-[#0E241E] hover:bg-[#153D32] text-[#45EBBE] border border-emerald-700/60 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                        title="ফোন/ওয়েবক্যাম ক্যামেরায় বারকোড স্ক্যান করুন"
+                      >
+                        <Barcode className="w-4 h-4" />
+                        <span className="hidden md:inline">বারকোড ক্যামেরা</span>
+                      </button>
+                    </div>
                     {onOpenScanner && (
                       <button
                         type="button"
@@ -1362,10 +1653,53 @@ export const SaleStepWizard: React.FC<SaleStepWizardProps> = ({
                     )}
                   </div>
 
+                  {barcodeNotice && (
+                    <div
+                      className={`text-xs font-semibold rounded-lg px-3 py-1.5 flex items-center justify-between gap-2 border ${
+                        barcodeNotice.ok
+                          ? 'bg-[#153D32] border-[#24CFA4]/60 text-[#45EBBE]'
+                          : 'bg-amber-950/50 border-amber-700/60 text-amber-200'
+                      }`}
+                    >
+                      <span>{barcodeNotice.text}</span>
+                    </div>
+                  )}
+
                   {medexSaleSearching && medSearch.trim().length >= 2 && (
                     <div className="text-[11px] font-medium text-[#45EBBE] bg-[#0E241E] border border-emerald-700/60 rounded-lg px-2.5 py-1.5 flex items-center gap-2">
                       <span className="w-3 h-3 rounded-full border-2 border-[#3BE5B9] border-t-transparent animate-spin shrink-0" />
                       <span>medex.com.bd থেকে সরাসরি অনুসন্ধান ও লাইভ বিক্রয়মূল্য যাচাই হচ্ছে...</span>
+                    </div>
+                  )}
+
+                  {safetyAlerts.length > 0 && (
+                    <div className="space-y-1.5 pt-1">
+                      {safetyAlerts.map((alert) => (
+                        <div
+                          key={alert.id}
+                          className={`p-2.5 rounded-xl border text-xs flex items-start gap-2 ${
+                            alert.severity === 'danger'
+                              ? 'bg-rose-950/60 border-rose-600/70 text-rose-100'
+                              : alert.severity === 'warning'
+                              ? 'bg-amber-950/50 border-amber-600/70 text-amber-100'
+                              : 'bg-[#0E241E] border-emerald-700/60 text-emerald-100'
+                          }`}
+                        >
+                          <ShieldAlert
+                            className={`w-4 h-4 shrink-0 mt-0.5 ${
+                              alert.severity === 'danger'
+                                ? 'text-rose-400'
+                                : alert.severity === 'warning'
+                                ? 'text-amber-300'
+                                : 'text-[#45EBBE]'
+                            }`}
+                          />
+                          <div>
+                            <div className="font-extrabold">{alert.titleBn}</div>
+                            <div className="text-[11px] opacity-90 mt-0.5">{alert.messageBn}</div>
+                          </div>
+                        </div>
+                      ))}
                     </div>
                   )}
 
@@ -1530,6 +1864,39 @@ export const SaleStepWizard: React.FC<SaleStepWizardProps> = ({
                             <span className="text-[11px] font-mono tabular-nums text-emerald-300/75 whitespace-nowrap">
                               ({item.qty} পিস · ৳{formatCleanMoney(item.unitPrice * item.qty)})
                             </span>
+                            {(() => {
+                              const ctrl = classifyControlledDrug(item.genericName, '', item.brandName);
+                              if (!ctrl) return null;
+                              return (
+                                <span className="px-1.5 py-0.5 text-[9.5px] font-bold rounded bg-rose-950/70 text-rose-200 border border-rose-700/60">
+                                  {ctrl}
+                                </span>
+                              );
+                            })()}
+                            {(() => {
+                              if (inventory.length === 0) return null;
+                              const fefo = getFefoBatchInfo(inventory, item.medicineId, item.inventoryId);
+                              if (!fefo.earliestBatch) return null;
+                              return (
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-mono rounded bg-[#153D32] text-[#45EBBE] border border-emerald-700/50">
+                                  <Layers className="w-3 h-3" />
+                                  FEFO: {fefo.earliestBatch.batchNo} ({fefo.earliestBatch.expiryDate})
+                                  {fefo.hasEarlierBatch && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        onUpdateCartItemDetails(item.medicineId, {
+                                          inventoryId: fefo.earliestBatch!.id,
+                                        })
+                                      }
+                                      className="ml-1 underline text-amber-300 font-bold cursor-pointer"
+                                    >
+                                      আগে মেয়াদ নিন
+                                    </button>
+                                  )}
+                                </span>
+                              );
+                            })()}
                           </div>
 
                           <button
@@ -1951,8 +2318,30 @@ export const SaleStepWizard: React.FC<SaleStepWizardProps> = ({
                   );
                 })()}
 
-              {/* Financial Totals Calculation Box */}
+                {/* Financial Totals Calculation Box */}
               <form onSubmit={handleSaleSubmit} className="space-y-4">
+                {safetyAlerts.some((a) => a.severity === 'danger' || a.severity === 'warning') && (
+                  <div className="p-2.5 bg-rose-950/50 border border-rose-700/60 rounded-xl space-y-1 text-xs text-rose-100">
+                    {safetyAlerts
+                      .filter((a) => a.severity === 'danger' || a.severity === 'warning')
+                      .map((a) => (
+                        <div key={a.id} className="flex items-start gap-2">
+                          <AlertTriangle className="w-3.5 h-3.5 text-rose-300 shrink-0 mt-0.5" />
+                          <span>
+                            <strong>{a.titleBn}:</strong> {a.messageBn}
+                          </span>
+                        </div>
+                      ))}
+                  </div>
+                )}
+
+                {!creditLimitCheck.allowed && creditLimitCheck.messageBn && (
+                  <div className="p-2.5 bg-amber-950/60 border border-amber-600/70 rounded-xl text-xs font-bold text-amber-200 flex items-center gap-2">
+                    <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0" />
+                    <span>{creditLimitCheck.messageBn}</span>
+                  </div>
+                )}
+
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 bg-[#0E241E] p-3 sm:p-4 rounded-xl border border-emerald-800/50">
                   <div>
                     <label className="block text-[11px] font-semibold text-emerald-300/75">
@@ -2007,6 +2396,74 @@ export const SaleStepWizard: React.FC<SaleStepWizardProps> = ({
                       ৳{dueAmount.toFixed(2)}
                     </div>
                   </div>
+                </div>
+
+                {/* Loyalty Redemption & Prescription Attachment Bar */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                  {selectedCustomerObj && setLoyaltyPointsToRedeem && (
+                    <div className="p-2.5 bg-[#0E241E] border border-emerald-800/50 rounded-xl flex items-center justify-between gap-3 text-xs">
+                      <div>
+                        <div className="font-bold text-[#45EBBE] flex items-center gap-1.5">
+                          <Coins className="w-3.5 h-3.5" />
+                          <span>লয়্যালটি পয়েন্ট ব্যবহার (মজুত: {selectedCustomerObj.loyaltyPoints || 0})</span>
+                        </div>
+                        <div className="text-[11px] text-emerald-200/70 mt-0.5 font-mono">
+                          ১ পয়েন্ট = ৳১ ছাড় · নতুন অর্জিত হবে: +{projectedEarnedPoints}
+                        </div>
+                      </div>
+                      <input
+                        type="number"
+                        min={0}
+                        max={selectedCustomerObj.loyaltyPoints || 0}
+                        value={loyaltyPointsToRedeem}
+                        onChange={(e) => {
+                          const maxPts = selectedCustomerObj.loyaltyPoints || 0;
+                          const val = Math.max(0, Math.min(maxPts, Math.floor(Number(e.target.value) || 0)));
+                          setLoyaltyPointsToRedeem(val);
+                        }}
+                        className="w-20 px-2 py-1.5 text-center font-mono font-bold bg-[#0A1915] text-white border border-emerald-800/60 rounded-lg focus:border-[#24CFA4] focus:outline-none"
+                      />
+                    </div>
+                  )}
+
+                  {setPrescriptionImageDataUrl && (
+                    <div className="p-2.5 bg-[#0E241E] border border-emerald-800/50 rounded-xl flex items-center justify-between gap-2 text-xs">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Upload className="w-4 h-4 text-[#45EBBE] shrink-0" />
+                        <div className="min-w-0">
+                          <div className="font-bold text-white truncate">প্রেসক্রিপশন ছবি সংযুক্তি</div>
+                          <div className="text-[10.5px] text-emerald-300/70">অ্যান্টিবায়োটিক/কন্ট্রোল্ড রেকর্ড</div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {prescriptionImageDataUrl && (
+                          <>
+                            <img
+                              src={prescriptionImageDataUrl}
+                              alt="Rx"
+                              className="w-8 h-8 rounded object-cover border border-emerald-700"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setPrescriptionImageDataUrl('')}
+                              className="p-1 text-rose-300 hover:text-rose-200 cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </>
+                        )}
+                        <label className="px-2.5 py-1.5 bg-[#153D32] hover:bg-[#1B4E40] text-[#45EBBE] border border-emerald-700/60 rounded-lg font-bold cursor-pointer whitespace-nowrap">
+                          <span>{prescriptionImageDataUrl ? 'বদলান' : 'ছবি নিন'}</span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            onChange={handlePrescriptionUpload}
+                            className="hidden"
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {hasModifiedCartPrice && (
@@ -2308,8 +2765,8 @@ export const SaleStepWizard: React.FC<SaleStepWizardProps> = ({
             </form>
 
             <div className="space-y-1.5">
-              <div className="flex items-center gap-2">
-                <div className="relative flex-1 min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative flex-1 min-w-[160px]">
                   <Search className="w-4 h-4 text-emerald-300/60 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     ref={saleSearchInputRef}
@@ -2329,6 +2786,20 @@ export const SaleStepWizard: React.FC<SaleStepWizardProps> = ({
                     </button>
                   )}
                 </div>
+                <input
+                  type="text"
+                  data-barcode-input="1"
+                  value={barcodeInput}
+                  onChange={(e) => setBarcodeInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleBarcodeScanned(barcodeInput);
+                    }
+                  }}
+                  placeholder="বারকোড স্ক্যান"
+                  className="w-32 px-2.5 py-2 text-xs font-mono bg-[#0A1915] text-white placeholder-emerald-300/45 border border-emerald-700/60 rounded-lg focus:border-[#24CFA4] focus:outline-none"
+                />
                 {onOpenScanner && (
                   <button
                     type="button"
@@ -2794,6 +3265,64 @@ export const SaleStepWizard: React.FC<SaleStepWizardProps> = ({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Camera Barcode Scanner Modal */}
+      {showCameraBarcodeModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-xs p-4">
+          <div className="bg-[#112620] text-emerald-50 rounded-2xl shadow-2xl max-w-md w-full p-5 space-y-4 border border-emerald-800/60">
+            <div className="flex items-center justify-between border-b border-emerald-800/50 pb-2.5">
+              <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                <Barcode className="w-4 h-4 text-[#45EBBE]" />
+                <span>লাইভ বারকোড স্ক্যানার</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowCameraBarcodeModal(false)}
+                className="text-emerald-300/70 hover:text-white p-1 rounded cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            {cameraBarcodeError ? (
+              <div className="p-3 bg-rose-950/60 border border-rose-700/60 rounded-xl text-xs text-rose-200">
+                {cameraBarcodeError}
+              </div>
+            ) : (
+              <div className="relative rounded-xl overflow-hidden bg-black border border-emerald-800/60">
+                <video ref={cameraVideoRef} className="w-full h-56 object-cover" playsInline muted />
+                <div className="absolute inset-x-8 top-1/2 -translate-y-1/2 h-0.5 bg-[#24CFA4]/80 pointer-events-none" />
+              </div>
+            )}
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                data-barcode-input="1"
+                value={barcodeInput}
+                onChange={(e) => setBarcodeInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleBarcodeScanned(barcodeInput);
+                    setShowCameraBarcodeModal(false);
+                  }
+                }}
+                placeholder="অথবা বারকোড লিখে Enter চাপুন..."
+                className="flex-1 px-3 py-2 text-xs font-mono bg-[#0A1915] text-white border border-emerald-800/60 rounded-lg focus:border-[#24CFA4] focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  handleBarcodeScanned(barcodeInput);
+                  setShowCameraBarcodeModal(false);
+                }}
+                className="px-3.5 py-2 text-xs font-extrabold bg-[#24CFA4] text-[#042A21] rounded-lg cursor-pointer"
+              >
+                খুঁজুন
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -21,6 +21,10 @@ import {
   Clock,
   Receipt,
   CalendarClock,
+  BarChart3,
+  Calculator,
+  ShieldAlert,
+  Truck,
 } from 'lucide-react';
 import { doc, onSnapshot, setDoc, deleteDoc } from 'firebase/firestore';
 import {
@@ -59,6 +63,12 @@ interface DashboardViewProps {
   onOpenScanner?: () => void;
   onUpdateNotice?: (notice: ShopNotice | null) => Promise<void> | void;
   onQuickRestock?: (item: InventoryItem, addQty: number) => Promise<void>;
+  onOpenAnalytics?: () => void;
+  onOpenCashClosing?: () => void;
+  onOpenAuditRegister?: () => void;
+  onOpenDeliveryOrders?: () => void;
+  onOpenExpiryReorder?: () => void;
+  pendingDeliveryCount?: number;
 }
 
 export const toBengaliDigits = (num: number | string): string => {
@@ -130,6 +140,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onOpenScanner,
   onUpdateNotice,
   onQuickRestock,
+  onOpenAnalytics,
+  onOpenCashClosing,
+  onOpenAuditRegister,
+  onOpenDeliveryOrders,
+  onOpenExpiryReorder,
+  pendingDeliveryCount = 0,
 }) => {
   // Live Scrolling Notice State
   const [noticeText, setNoticeText] = useState(shopProfile?.notice?.text || '');
@@ -762,6 +778,69 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </span>
         </button>
       </section>
+
+      {/* Secondary Operational Command Strip (Analytics, Cash Closing, Expiry/Reorder, Audit/DGDA, Delivery) */}
+      {(onOpenAnalytics || onOpenCashClosing || onOpenExpiryReorder || onOpenAuditRegister || onOpenDeliveryOrders) && (
+        <section className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+          {onOpenAnalytics && (
+            <button
+              type="button"
+              onClick={onOpenAnalytics}
+              className="px-3 py-2.5 rounded-xl bg-[#112620] hover:bg-[#17352C] border border-emerald-800/55 text-emerald-100 flex items-center gap-2 text-xs font-bold cursor-pointer transition-colors active:scale-95"
+            >
+              <BarChart3 className="w-4 h-4 text-[#3BE5B9] shrink-0" />
+              <span className="truncate">বিশ্লেষণ ও P&L</span>
+            </button>
+          )}
+          {onOpenCashClosing && (
+            <button
+              type="button"
+              onClick={onOpenCashClosing}
+              className="px-3 py-2.5 rounded-xl bg-[#112620] hover:bg-[#17352C] border border-emerald-800/55 text-emerald-100 flex items-center gap-2 text-xs font-bold cursor-pointer transition-colors active:scale-95"
+            >
+              <Calculator className="w-4 h-4 text-[#3BE5B9] shrink-0" />
+              <span className="truncate">ক্যাশ ক্লোজিং</span>
+            </button>
+          )}
+          {onOpenExpiryReorder && (
+            <button
+              type="button"
+              onClick={onOpenExpiryReorder}
+              className="px-3 py-2.5 rounded-xl bg-[#112620] hover:bg-[#17352C] border border-emerald-800/55 text-emerald-100 flex items-center gap-2 text-xs font-bold cursor-pointer transition-colors active:scale-95"
+            >
+              <CalendarClock className="w-4 h-4 text-amber-300 shrink-0" />
+              <span className="truncate">মেয়াদ ও রি-অর্ডার</span>
+            </button>
+          )}
+          {onOpenAuditRegister && (
+            <button
+              type="button"
+              onClick={onOpenAuditRegister}
+              className="px-3 py-2.5 rounded-xl bg-[#112620] hover:bg-[#17352C] border border-emerald-800/55 text-emerald-100 flex items-center gap-2 text-xs font-bold cursor-pointer transition-colors active:scale-95"
+            >
+              <ShieldAlert className="w-4 h-4 text-sky-300 shrink-0" />
+              <span className="truncate">অডিট ও DGDA</span>
+            </button>
+          )}
+          {onOpenDeliveryOrders && (
+            <button
+              type="button"
+              onClick={onOpenDeliveryOrders}
+              className="px-3 py-2.5 rounded-xl bg-[#112620] hover:bg-[#17352C] border border-emerald-800/55 text-emerald-100 flex items-center justify-between gap-2 text-xs font-bold cursor-pointer transition-colors active:scale-95 col-span-2 sm:col-span-1"
+            >
+              <span className="flex items-center gap-2 min-w-0">
+                <Truck className="w-4 h-4 text-[#45EBBE] shrink-0" />
+                <span className="truncate">হোম ডেলিভারি</span>
+              </span>
+              {pendingDeliveryCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-mono tabular-nums font-bold shrink-0">
+                  {toBengaliDigits(pendingDeliveryCount)}
+                </span>
+              )}
+            </button>
+          )}
+        </section>
+      )}
 
       {/* SECTION: আজকের হিসাব (Clean 2x2 Grid) */}
       <section className="space-y-2.5">

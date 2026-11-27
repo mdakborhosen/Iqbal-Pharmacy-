@@ -98,6 +98,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   const [batchNo, setBatchNo] = useState('B-2610');
   const [expiryDate, setExpiryDate] = useState('2028-06-30');
   const [shelfLocation, setShelfLocation] = useState('Rack A-1');
+  const [barcode, setBarcode] = useState('');
 
   const isExpiringSoon = (expDate: string) => {
     const exp = new Date(expDate).getTime();
@@ -559,6 +560,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     setBatchNo(`B-${Math.floor(1000 + Math.random() * 9000)}`);
     setExpiryDate('2028-06-30');
     setShelfLocation('Rack A-1');
+    setBarcode(first?.barcode || '');
     setShowModal(true);
   };
 
@@ -584,6 +586,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     setBatchNo(item.batchNo);
     setExpiryDate(item.expiryDate);
     setShelfLocation(item.shelfLocation);
+    setBarcode(item.barcode || '');
     setShowModal(true);
   };
 
@@ -619,6 +622,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
           batchNo: batchNo.trim() || 'BATCH-01',
           expiryDate: expiryDate.trim() || '2028-12-31',
           shelfLocation: shelfLocation.trim() || 'Rack A-1',
+          barcode: barcode.trim() || undefined,
         },
         editingItem?.id
       );
@@ -1783,6 +1787,20 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                     className="w-full px-3 py-2 text-sm text-white bg-[#0A1915] border border-emerald-800/60 rounded-lg focus:border-[#24CFA4] focus:outline-none placeholder-emerald-300/40"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-emerald-200 mb-1">
+                  বারকোড / EAN (POS স্ক্যানার দিয়ে দ্রুত বিক্রির জন্য)
+                </label>
+                <input
+                  type="text"
+                  data-barcode-input="1"
+                  value={barcode}
+                  onChange={(e) => setBarcode(e.target.value)}
+                  placeholder="বারকোড স্ক্যান করুন বা নম্বর লিখুন (ঐচ্ছিক)"
+                  className="w-full px-3 py-2 text-sm font-mono text-white bg-[#0A1915] border border-emerald-800/60 rounded-lg focus:border-[#24CFA4] focus:outline-none placeholder-emerald-300/40"
+                />
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-3 border-t border-emerald-800/50">

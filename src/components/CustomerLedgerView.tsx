@@ -1,27 +1,43 @@
 import React, { useDeferredValue, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
+  Building2,
   CheckCircle2,
+  CreditCard,
+  Download,
   Edit3,
+  MessageCircle,
+  RotateCcw,
   Search,
+  Sparkles,
   Trash2,
   UserPlus,
   Wallet,
   X,
 } from 'lucide-react';
-import { formatTransactionItemsList } from '../data/bdMedicines';
+import { formatCleanMoney, formatTransactionItemsList } from '../data/bdMedicines';
 import {
   compareTransactionsByDate,
   Customer,
   getDueTransactionKind,
   StaffMember,
+  SupplierPharmacy,
   Transaction,
 } from '../types';
+import { getAllSupplierDueSummaries, SupplierDueSummary } from '../utils/dueReconciliation';
+import { exportCustomerDueCsv, exportSupplierDueCsv } from '../utils/exportReports';
+import {
+  findMatchingSupplierPharmacy,
+  formatWhatsAppPhoneDigits,
+  getWhatsAppChatHref,
+} from '../utils/whatsappShare';
 
 interface CustomerLedgerViewProps {
   customers: Customer[];
   transactions: Transaction[];
   activeStaff: StaffMember;
+  supplierPharmacies?: SupplierPharmacy[];
+  shopName?: string;
   onSaveCustomer: (
     data: {
       name: string;
@@ -30,6 +46,8 @@ interface CustomerLedgerViewProps {
       totalPurchased: number;
       totalPaid: number;
       totalDue: number;
+      creditLimit?: number;
+      loyaltyPoints?: number;
     },
     existingId?: string
   ) => Promise<void>;
@@ -40,6 +58,15 @@ interface CustomerLedgerViewProps {
     paymentMethod: Transaction['paymentMethod'];
     note: string;
   }) => Promise<void>;
+  onPaySupplierDue?: (params: {
+    supplierName: string;
+    supplierPhone: string;
+    amount: number;
+    paymentMethod: Transaction['paymentMethod'];
+    note: string;
+    invoiceTx?: Transaction;
+  }) => Promise<void>;
+  onRepeatCustomerOrder?: (tx: Transaction) => void;
   onStartEditInvoice?: (tx: Transaction) => void;
   onDeleteTransaction: (tx: Transaction) => Promise<void>;
 }
@@ -48,12 +75,17 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
   customers,
   transactions,
   activeStaff,
+  supplierPharmacies = [],
+  shopName = 'ইকবাল ফার্মেসী',
   onSaveCustomer,
   onDeleteCustomer,
   onCollectDuePayment,
+  onPaySupplierDue,
+  onRepeatCustomerOrder,
   onStartEditInvoice,
   onDeleteTransaction,
 }) => {
+  const [ledgerTab, setLedgerTab] = useState<'customer' | 'supplier'>('customer');
   const [searchQuery, setSearchQuery] = useState('');
   const deferredSearchQuery = useDeferredValue(searchQuery);
   const [dueFilter, setDueFilter] = useState<'ALL' | 'DUE_ONLY'>('ALL');
@@ -71,6 +103,8 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
   const [custPurchased, setCustPurchased] = useState('0');
   const [custPaid, setCustPaid] = useState('0');
   const [custDue, setCustDue] = useState('0');
+  const [custCreditLimit, setCustCreditLimit] = useState('');
+  const [custLoyaltyPoints, setCustLoyaltyPoints] = useState('0');
   const [savingCustomer, setSavingCustomer] = useState(false);
 
   // Collect Due Payment states
@@ -79,6 +113,15 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
   const [collectNote, setCollectNote] = useState('পূর্বের বকেয়া বিল হতে নগদ জমা');
   const [collecting, setCollecting] = useState(false);
   const [collectSuccessMsg, setCollectSuccessMsg] = useState(false);
+
+  // Supplier Payable Ledger states
+  const [supSearch, setSupSearch] = useState('');
+  const [selectedSupplierKey, setSelectedSupplierKey] = useState<string>('');
+  const [supPayAmountStr, setSupPayAmountStr] = useState('');
+  const [supPayMethod, setSupPayMethod] = useState<Transaction['paymentMethod']>('cash');
+  const [supPayNote, setSupPayNote] = useState('কোম্পানি/সাপ্লায়ার বকেয়া পরিশোধ');
+  const [payingSupplier, setPayingSupplier] = useState(false);
+  const [supPaySuccessMsg, setSupPaySuccessMsg] = useState('');
 
   const filteredCustomers = useMemo(() => {
     const q = deferredSearchQuery.trim().toLowerCase();
@@ -130,6 +173,57 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
     return { totalDueAll, totalPurchasedAll, totalPaidAll, dueCustCount };
   }, [customers]);
 
+  // Supplier Payable computations
+  const supplierDueSummaries = useMemo(
+    () => getAllSupplierDueSummaries(transactions),
+    [transactions]
+  );
+
+  const filteredSuppliers = useMemo(() => {
+    const q = supSearch.trim().toLowerCase();
+    if (!q) return supplierDueSummaries;
+    return supplierDueSummaries.filter(
+      (s) =>
+        s.displayName.toLowerCase().includes(q) ||
+        s.phone.toLowerCase().includes(q)
+    );
+  }, [supplierDueSummaries, supSearch]);
+
+  const activeSupplier: SupplierDueSummary | null = useMemo(() => {
+    return (
+      supplierDueSummaries.find((s) => s.normalizedKey === selectedSupplierKey) ||
+      filteredSuppliers[0] ||
+      supplierDueSummaries[0] ||
+      null
+    );
+  }, [supplierDueSummaries, selectedSupplierKey, filteredSuppliers]);
+
+  const supplierPayableTotals = useMemo(() => {
+    let totalPayable = 0;
+    let unpaidInvoiceCount = 0;
+    for (const s of supplierDueSummaries) {
+      totalPayable += s.totalDue;
+      unpaidInvoiceCount += s.invoiceCount;
+    }
+    return {
+      totalPayable: Number(totalPayable.toFixed(2)),
+      supplierCount: supplierDueSummaries.length,
+      unpaidInvoiceCount,
+    };
+  }, [supplierDueSummaries]);
+
+  const supplierPaymentHistory = useMemo(() => {
+    if (!activeSupplier) return [];
+    const targetNorm = activeSupplier.normalizedKey;
+    return transactions
+      .filter((tx) => {
+        if (getDueTransactionKind(tx, transactions) !== 'due_payment') return false;
+        const pNorm = (tx.partyName || '').replace(/(\s*\(ডিপো চালান\)\s*)+$/gi, '').trim().toLowerCase();
+        return pNorm === targetNorm || (tx.itemsSummary || '').toLowerCase().includes(targetNorm);
+      })
+      .sort((a, b) => compareTransactionsByDate(a, b, 'desc'));
+  }, [transactions, activeSupplier]);
+
   const openAddCustomerModal = () => {
     setEditingCustomer(null);
     setCustName('');
@@ -138,6 +232,8 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
     setCustPurchased('0');
     setCustPaid('0');
     setCustDue('0');
+    setCustCreditLimit('');
+    setCustLoyaltyPoints('0');
     setShowCustModal(true);
   };
 
@@ -149,6 +245,8 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
     setCustPurchased(String(cust.totalPurchased));
     setCustPaid(String(cust.totalPaid));
     setCustDue(String(cust.totalDue));
+    setCustCreditLimit(cust.creditLimit ? String(cust.creditLimit) : '');
+    setCustLoyaltyPoints(String(cust.loyaltyPoints || 0));
     setShowCustModal(true);
   };
 
@@ -162,6 +260,8 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
       const purchasedVal = editingCustomer
         ? Math.max(0, parseFloat(custPurchased) || dueVal + paidVal)
         : dueVal;
+      const limitVal = parseFloat(custCreditLimit);
+      const loyaltyVal = Math.max(0, parseInt(custLoyaltyPoints, 10) || 0);
 
       await onSaveCustomer(
         {
@@ -171,6 +271,8 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
           totalPurchased: purchasedVal,
           totalPaid: paidVal,
           totalDue: dueVal,
+          creditLimit: Number.isFinite(limitVal) && limitVal > 0 ? limitVal : undefined,
+          loyaltyPoints: loyaltyVal,
         },
         editingCustomer?.id
       );
@@ -201,409 +303,809 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
     }
   };
 
+  const handleSupplierPaySubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeSupplier || !onPaySupplierDue) return;
+    const amt = parseFloat(supPayAmountStr);
+    if (Number.isNaN(amt) || amt <= 0) return;
+    setPayingSupplier(true);
+    try {
+      await onPaySupplierDue({
+        supplierName: activeSupplier.displayName,
+        supplierPhone: activeSupplier.phone || 'কোম্পানি ডিপো',
+        amount: Math.min(activeSupplier.totalDue, amt),
+        paymentMethod: supPayMethod,
+        note: supPayNote.trim() || `${activeSupplier.displayName} বকেয়া পরিশোধ`,
+        invoiceTx: activeSupplier.invoices[0],
+      });
+      setSupPayAmountStr('');
+      setSupPaySuccessMsg(
+        `৳${formatCleanMoney(Math.min(activeSupplier.totalDue, amt))} পরিশোধ সম্পন্ন হয়েছে!`
+      );
+      setTimeout(() => setSupPaySuccessMsg(''), 3000);
+    } finally {
+      setPayingSupplier(false);
+    }
+  };
+
+  const activeCustomerDueWaHref = useMemo(() => {
+    if (!activeCustomer) return '';
+    const digits = formatWhatsAppPhoneDigits(activeCustomer.phone);
+    if (!digits) return '';
+    const msg = [
+      `আসসালামু আলাইকুম ${activeCustomer.name},`,
+      `*${shopName}*-এ আপনার বর্তমান বকেয়া: *৳${formatCleanMoney(activeCustomer.totalDue)}*।`,
+      `সুবিধামতো সময়ে বকেয়া পরিশোধ করার জন্য অনুরোধ করা হলো। ধন্যবাদ!`,
+    ].join('\n');
+    return getWhatsAppChatHref(digits, msg);
+  }, [activeCustomer, shopName]);
+
+  const activeCustomerRefillWaHref = useMemo(() => {
+    if (!activeCustomer) return '';
+    const digits = formatWhatsAppPhoneDigits(activeCustomer.phone);
+    if (!digits) return '';
+    const lastSale = customerHistory.find((t) => t.txType === 'sale');
+    const msg = [
+      `আসসালামু আলাইকুম ${activeCustomer.name},`,
+      `*${shopName}* থেকে নিয়মিত ওষুধ রিফিল স্মরণিকা।`,
+      lastSale
+        ? `আপনার পূর্ববর্তী ইনভয়েস (${lastSale.invoiceNo}, তারিখ: ${lastSale.dateStr}) এর নিয়মিত ওষুধ শেষ হয়ে গেলে জানাবেন—আমরা হোম ডেলিভারি বা প্রস্তুত করে রাখব।`
+        : `আপনার প্রয়োজনীয় ওষুধের অর্ডার করতে এই নম্বরে রিপ্লাই দিন।`,
+    ].join('\n');
+    return getWhatsAppChatHref(digits, msg);
+  }, [activeCustomer, customerHistory, shopName]);
+
   return (
     <div className="space-y-5 text-emerald-50">
-      {/* Summary Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <div className="bg-[#112620] border border-emerald-800/50 rounded-2xl p-4">
-          <div className="text-xs font-medium text-emerald-200/70">নিবন্ধিত লেজার কাস্টমার</div>
-          <div className="text-2xl font-bold font-mono tabular-nums text-white mt-1">
-            {customers.length} জন
-          </div>
-          <div className="text-xs text-emerald-200/60 mt-1">
-            বাকি আছে এমন কাস্টমার: <span className="font-mono tabular-nums text-amber-300 font-semibold">{totals.dueCustCount} জন</span>
-          </div>
+      {/* Top Mode Switcher: Customer Receivable vs Supplier Payable + CSV Export */}
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-[#112620] border border-emerald-800/50 rounded-2xl p-3">
+        <div className="inline-flex items-center gap-1 bg-[#0A1915] border border-emerald-800/60 p-1 rounded-xl">
+          <button
+            type="button"
+            onClick={() => setLedgerTab('customer')}
+            className={`px-3.5 py-2 text-xs font-bold rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 ${
+              ledgerTab === 'customer'
+                ? 'bg-[#24CFA4] text-[#042A21]'
+                : 'text-emerald-200/80 hover:text-white'
+            }`}
+          >
+            <BookOpen className="w-3.5 h-3.5" />
+            <span>ক্রেতার বাকি খাতা ({totals.dueCustCount})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setLedgerTab('supplier')}
+            className={`px-3.5 py-2 text-xs font-bold rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 ${
+              ledgerTab === 'supplier'
+                ? 'bg-[#24CFA4] text-[#042A21]'
+                : 'text-emerald-200/80 hover:text-white'
+            }`}
+          >
+            <Building2 className="w-3.5 h-3.5" />
+            <span>সাপ্লায়ার বাকি খাতা ({supplierPayableTotals.supplierCount})</span>
+          </button>
         </div>
 
-        <div className="bg-[#112620] border border-emerald-800/50 rounded-2xl p-4">
-          <div className="text-xs font-medium text-emerald-200/70">কাস্টমারদের মোট ওষুধ ক্রয়</div>
-          <div className="text-2xl font-bold font-mono tabular-nums text-white mt-1">
-            ৳{totals.totalPurchasedAll.toLocaleString('en-BD', { minimumFractionDigits: 2 })}
-          </div>
-          <div className="text-xs text-emerald-200/60 mt-1">সকল লেজার খাতার সম্মিলিত হিসাব</div>
-        </div>
-
-        <div className="bg-[#112620] border border-emerald-800/50 rounded-2xl p-4">
-          <div className="text-xs font-medium text-emerald-200/70">মোট পরিশোধিত (Total Paid)</div>
-          <div className="text-2xl font-bold font-mono tabular-nums text-[#45EBBE] mt-1">
-            ৳{totals.totalPaidAll.toLocaleString('en-BD', { minimumFractionDigits: 2 })}
-          </div>
-          <div className="text-xs text-emerald-200/60 mt-1">নগদ ও বিকাশ/নগদ জমা</div>
-        </div>
-
-        <div className="bg-[#112620] border border-emerald-800/50 rounded-2xl p-4">
-          <div className="text-xs font-medium text-emerald-200/70">মোট বকেয়া পাওনা (Total Due)</div>
-          <div className="text-2xl font-bold font-mono tabular-nums text-rose-400 mt-1">
-            ৳{totals.totalDueAll.toLocaleString('en-BD', { minimumFractionDigits: 2 })}
-          </div>
-          <div className="text-xs text-emerald-200/60 mt-1">কাস্টমারদের নিকট বর্তমান পাওনা</div>
-        </div>
+        <button
+          type="button"
+          onClick={() =>
+            ledgerTab === 'customer'
+              ? exportCustomerDueCsv(customers)
+              : exportSupplierDueCsv(supplierDueSummaries)
+          }
+          className="px-3.5 py-2 text-xs font-bold text-[#45EBBE] bg-[#153D32] hover:bg-[#1B4E40] border border-emerald-700/60 rounded-xl flex items-center gap-1.5 cursor-pointer transition-colors"
+        >
+          <Download className="w-3.5 h-3.5" />
+          <span>Excel CSV ডাউনলোড</span>
+        </button>
       </div>
 
-      {/* Main Split: Left 5 Cols Customer List, Right 7 Cols Individual Customer Ledger & Transaction History */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* Left: Customer Directory */}
-        <div className="lg:col-span-5 bg-[#112620] border border-emerald-800/50 rounded-2xl overflow-hidden">
-          <div className="p-4 border-b border-emerald-800/50 flex items-center justify-between gap-2">
-            <div>
-              <h2 className="text-base font-bold text-white">কাস্টমার লেজার তালিকা</h2>
-              <p className="text-xs text-emerald-200/70">
-                কাস্টমার দেখা, এডিট ও ডিলিট করার পূর্ণ সুবিধা
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={openAddCustomerModal}
-              className="px-3 py-2 text-xs font-extrabold text-[#042A21] bg-[#24CFA4] hover:bg-[#1EC097] rounded-xl flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
-            >
-              <UserPlus className="w-3.5 h-3.5" /> নতুন কাস্টমার
-            </button>
-          </div>
-
-          <div className="p-3 bg-[#0E241E] border-b border-emerald-800/50 space-y-2.5">
-            <div className="relative">
-              <Search className="w-4 h-4 text-emerald-400/60 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="নাম বা মোবাইল নম্বর দিয়ে খুঁজুন..."
-                className="w-full pl-9 pr-8 py-2 text-xs bg-[#0A1915] text-white border border-emerald-800/60 rounded-xl placeholder-emerald-300/40 focus:border-[#24CFA4] focus:outline-none"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-emerald-300/60 hover:text-white hover:bg-[#153D32] rounded-full cursor-pointer transition-colors"
-                  title="সার্চ মুছে ফেলুন"
-                  aria-label="সার্চ মুছে ফেলুন"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-            <div className="flex items-center gap-1 bg-[#0A1915] border border-emerald-800/50 p-1 rounded-xl">
-              <button
-                type="button"
-                onClick={() => setDueFilter('ALL')}
-                className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition-colors cursor-pointer ${
-                  dueFilter === 'ALL'
-                    ? 'bg-[#24CFA4] text-[#042A21] shadow-xs'
-                    : 'text-emerald-200/70 hover:text-white'
-                }`}
-              >
-                সকল কাস্টমার ({customers.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setDueFilter('DUE_ONLY')}
-                className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition-colors cursor-pointer ${
-                  dueFilter === 'DUE_ONLY'
-                    ? 'bg-rose-600 text-white shadow-xs'
-                    : 'text-emerald-200/70 hover:text-white'
-                }`}
-              >
-                বকেয়া আছে ({totals.dueCustCount})
-              </button>
-            </div>
-          </div>
-
-          <div className="divide-y divide-emerald-800/40 max-h-[540px] overflow-y-auto">
-            {filteredCustomers.length === 0 ? (
-              <div className="py-12 px-4 text-center text-xs text-emerald-200/60">
-                কোনো কাস্টমার পাওয়া যায়নি।
+      {ledgerTab === 'supplier' ? (
+        <div className="space-y-5">
+          {/* Supplier Payable Summary Strip */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
+            <div className="bg-[#112620] border border-emerald-800/50 rounded-2xl p-4">
+              <div className="text-xs text-emerald-200/70">বাকি থাকা কোম্পানি / ফার্মেসী</div>
+              <div className="text-2xl font-bold font-mono tabular-nums text-white mt-1">
+                {supplierPayableTotals.supplierCount}টি প্রতিষ্ঠান
               </div>
-            ) : (
-              filteredCustomers.map((c) => {
-                const isSelected = activeCustomer?.id === c.id;
+            </div>
+            <div className="bg-[#112620] border border-emerald-800/50 rounded-2xl p-4">
+              <div className="text-xs text-emerald-200/70">অপরিশোধিত ক্রয় চালান</div>
+              <div className="text-2xl font-bold font-mono tabular-nums text-amber-300 mt-1">
+                {supplierPayableTotals.unpaidInvoiceCount}টি চালান
+              </div>
+            </div>
+            <div className="bg-[#112620] border border-emerald-800/50 rounded-2xl p-4">
+              <div className="text-xs text-emerald-200/70">মোট সাপ্লায়ার বাকি (Payable)</div>
+              <div className="text-2xl font-bold font-mono tabular-nums text-rose-400 mt-1">
+                ৳{supplierPayableTotals.totalPayable.toLocaleString('en-BD', { minimumFractionDigits: 2 })}
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            {/* Left 5 Cols: Supplier List */}
+            <div className="lg:col-span-5 bg-[#112620] border border-emerald-800/50 rounded-2xl overflow-hidden">
+              <div className="p-4 border-b border-emerald-800/50 bg-[#0E241E]">
+                <h2 className="text-sm font-bold text-white mb-2">সাপ্লায়ার ও কোম্পানি বাকি তালিকা</h2>
+                <div className="relative">
+                  <Search className="w-4 h-4 text-emerald-400/60 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={supSearch}
+                    onChange={(e) => setSupSearch(e.target.value)}
+                    placeholder="কোম্পানি বা ডিপোর নাম খুঁজুন..."
+                    className="w-full pl-9 pr-3 py-2 text-xs bg-[#0A1915] text-white border border-emerald-800/60 rounded-xl focus:border-[#24CFA4] focus:outline-none"
+                  />
+                </div>
+              </div>
+              <div className="divide-y divide-emerald-800/40 max-h-[500px] overflow-y-auto">
+                {filteredSuppliers.length === 0 ? (
+                  <div className="py-12 px-4 text-center text-xs text-emerald-200/60">
+                    কোনো অপরিশোধিত সাপ্লায়ার বাকি নেই।
+                  </div>
+                ) : (
+                  filteredSuppliers.map((sup) => {
+                    const isSel = activeSupplier?.normalizedKey === sup.normalizedKey;
+                    return (
+                      <div
+                        key={sup.normalizedKey}
+                        onClick={() => setSelectedSupplierKey(sup.normalizedKey)}
+                        className={`p-4 cursor-pointer transition-colors ${
+                          isSel ? 'bg-[#153D32] border-l-2 border-[#24CFA4]' : 'hover:bg-[#0E241E]'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="font-bold text-sm text-white truncate">{sup.displayName}</div>
+                            <div className="text-xs font-mono text-emerald-300/75 mt-0.5">
+                              {sup.phone || 'ফোন যুক্ত নেই'} · {sup.invoiceCount}টি চালান
+                            </div>
+                          </div>
+                          <div className="text-right font-mono tabular-nums shrink-0">
+                            <div className="text-[11px] text-emerald-200/60">প্রদেয় বাকি</div>
+                            <div className="text-sm font-bold text-rose-400">
+                              ৳{formatCleanMoney(sup.totalDue)}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+
+            {/* Right 7 Cols: Supplier Detail & Pay Due */}
+            <div className="lg:col-span-7 bg-[#112620] border border-emerald-800/50 rounded-2xl overflow-hidden">
+              {activeSupplier ? (() => {
+                const matchedSup = findMatchingSupplierPharmacy(
+                  supplierPharmacies,
+                  activeSupplier.displayName || activeSupplier.phone
+                );
+                const waPhone = matchedSup?.whatsappNumber || matchedSup?.phone || activeSupplier.phone;
+                const waDigits = formatWhatsAppPhoneDigits(waPhone);
+                const waMsg = [
+                  `*${shopName}* — সাপ্লায়ার বকেয়া বিবরণী`,
+                  `প্রতিষ্ঠান: ${activeSupplier.displayName}`,
+                  `বর্তমান বকেয়া: ৳${formatCleanMoney(activeSupplier.totalDue)} (${activeSupplier.invoiceCount}টি চালান)`,
+                ].join('\n');
+
                 return (
-                  <div
-                    key={c.id}
-                    onClick={() => {
-                      setSelectedCustomerId(c.id);
-                      if (typeof window !== 'undefined' && window.innerWidth < 1024) {
-                        window.setTimeout(() => {
-                          detailPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                        }, 60);
-                      }
-                    }}
-                    className={`p-4 transition-colors cursor-pointer ${
-                      isSelected ? 'bg-[#153D32] border-l-2 border-[#24CFA4]' : 'hover:bg-[#0E241E]'
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="font-bold text-sm text-white truncate">{c.name}</div>
-                        <div className="text-xs font-mono tabular-nums text-[#45EBBE] mt-0.5">{c.phone}</div>
-                        <div className="text-xs text-emerald-200/60 mt-0.5 truncate">{c.address}</div>
-                      </div>
-                      <div className="text-right font-mono tabular-nums shrink-0">
-                        <div className="text-[11px] text-emerald-200/60">বর্তমান বাকি</div>
-                        <div
-                          className={`text-sm font-bold ${
-                            c.totalDue > 0 ? 'text-rose-400' : 'text-[#45EBBE]'
-                          }`}
-                        >
-                          ৳{c.totalDue.toFixed(2)}
+                  <div>
+                    <div className="p-5 border-b border-emerald-800/50 bg-[#0E241E] space-y-4">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div>
+                          <div className="text-xs font-semibold text-[#45EBBE]">সাপ্লায়ার পেয়্যাবল (Payable) খাতা</div>
+                          <h2 className="text-xl font-bold text-white mt-0.5">{activeSupplier.displayName}</h2>
+                          <div className="text-xs text-emerald-200/75 mt-0.5 font-mono">
+                            {waPhone || 'ফোন নম্বর যুক্ত নেই'} · {activeSupplier.invoiceCount}টি বকেয়া চালান
+                          </div>
                         </div>
-                        <div
-                          className="flex items-center justify-end gap-1 mt-1.5"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => openEditCustomerModal(c)}
-                            className="p-1.5 text-emerald-200 hover:text-white bg-[#0E241E] hover:bg-[#1B4E40] border border-emerald-800/60 rounded-lg cursor-pointer transition-colors"
-                            title="কাস্টমার এডিট করুন"
-                          >
-                            <Edit3 className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onDeleteCustomer(c.id)}
-                            className="p-1.5 text-rose-300/70 hover:text-rose-200 bg-rose-950/30 hover:bg-rose-900/50 border border-rose-800/50 rounded-lg cursor-pointer transition-colors"
-                            title="কাস্টমার ডিলিট করুন"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <div className="px-3.5 py-2 bg-[#0A1915] border border-rose-800/60 rounded-xl text-right font-mono tabular-nums">
+                            <div className="text-[10px] font-sans text-rose-300">মোট প্রদেয় বাকি</div>
+                            <div className="text-base font-extrabold text-rose-400">
+                              ৳{formatCleanMoney(activeSupplier.totalDue)}
+                            </div>
+                          </div>
+                          {waDigits && (
+                            <a
+                              href={getWhatsAppChatHref(waDigits, waMsg)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="px-3 py-2 bg-[#25D366] hover:bg-[#1ebe5d] text-white text-xs font-bold rounded-xl flex items-center gap-1.5"
+                            >
+                              <MessageCircle className="w-3.5 h-3.5" />
+                              <span>WhatsApp</span>
+                            </a>
+                          )}
                         </div>
                       </div>
+
+                      {onPaySupplierDue && activeSupplier.totalDue > 0 && (
+                        <form onSubmit={handleSupplierPaySubmit} className="pt-3 border-t border-emerald-800/50 flex flex-col sm:flex-row items-stretch sm:items-end gap-2.5">
+                          <div className="flex-1">
+                            <label className="block text-xs font-semibold text-emerald-100 mb-1">
+                              পরিশোধের পরিমাণ (সর্বোচ্চ ৳{formatCleanMoney(activeSupplier.totalDue)})
+                            </label>
+                            <input
+                              type="number"
+                              step="any"
+                              min="1"
+                              max={activeSupplier.totalDue}
+                              required
+                              value={supPayAmountStr}
+                              onChange={(e) => setSupPayAmountStr(e.target.value)}
+                              placeholder="টাকার অংক লিখুন..."
+                              className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-[#0A1915] text-white border border-emerald-800/60 rounded-xl focus:border-[#24CFA4] focus:outline-none"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-xs font-medium text-emerald-100 mb-1">মাধ্যম</label>
+                            <select
+                              value={supPayMethod}
+                              onChange={(e) => setSupPayMethod(e.target.value as Transaction['paymentMethod'])}
+                              className="w-full px-3 py-2 text-xs bg-[#0A1915] text-white border border-emerald-800/60 rounded-xl focus:border-[#24CFA4] focus:outline-none"
+                            >
+                              <option value="cash">নগদ (Cash)</option>
+                              <option value="bkash">বিকাশ</option>
+                              <option value="nagad">নগদ MFS</option>
+                              <option value="card">ব্যাংক/কার্ড</option>
+                            </select>
+                          </div>
+                          <button
+                            type="submit"
+                            disabled={payingSupplier}
+                            className="px-4 py-2 text-xs font-extrabold text-white bg-rose-600 hover:bg-rose-500 rounded-xl flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                          >
+                            <CreditCard className="w-3.5 h-3.5" />
+                            <span>{payingSupplier ? 'পরিশোধ হচ্ছে...' : 'বকেয়া পরিশোধ করুন'}</span>
+                          </button>
+                        </form>
+                      )}
+                      {supPaySuccessMsg && (
+                        <div className="text-xs font-semibold text-[#45EBBE] flex items-center gap-1.5">
+                          <CheckCircle2 className="w-4 h-4" />
+                          <span>{supPaySuccessMsg}</span>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="p-4 space-y-4">
+                      <div>
+                        <h3 className="text-xs font-bold text-white mb-2">বকেয়া ক্রয় চালানসমূহ ({activeSupplier.invoices.length}টি)</h3>
+                        <div className="overflow-x-auto border border-emerald-800/50 rounded-xl">
+                          <table className="w-full text-left border-collapse text-xs">
+                            <thead className="bg-[#0A1915] text-emerald-300/80 border-b border-emerald-800/50">
+                              <tr>
+                                <th className="py-2 px-3">তারিখ ও চালান</th>
+                                <th className="py-2 px-3 text-right">মোট বিল</th>
+                                <th className="py-2 px-3 text-right">পরিশোধিত</th>
+                                <th className="py-2 px-3 text-right">বাকি</th>
+                                <th className="py-2 px-3 text-right">দ্রুত</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-emerald-800/40">
+                              {activeSupplier.invoices.map((inv) => (
+                                <tr key={inv.id} className="hover:bg-[#0E241E]">
+                                  <td className="py-2 px-3 font-mono tabular-nums">
+                                    <div className="font-bold text-white">{inv.invoiceNo}</div>
+                                    <div className="text-emerald-300/70">{inv.dateStr}</div>
+                                  </td>
+                                  <td className="py-2 px-3 text-right font-mono tabular-nums">৳{inv.grandTotal.toFixed(2)}</td>
+                                  <td className="py-2 px-3 text-right font-mono tabular-nums text-[#3BE5B9]">৳{inv.paidAmount.toFixed(2)}</td>
+                                  <td className="py-2 px-3 text-right font-mono tabular-nums font-bold text-rose-400">৳{inv.dueAmount.toFixed(2)}</td>
+                                  <td className="py-2 px-3 text-right">
+                                    <button
+                                      type="button"
+                                      onClick={() => setSupPayAmountStr(String(inv.dueAmount))}
+                                      className="px-2 py-1 text-[10.5px] font-bold bg-[#153D32] hover:bg-[#1B4E40] text-[#45EBBE] rounded cursor-pointer"
+                                    >
+                                      এই চালান দিন
+                                    </button>
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+
+                      {supplierPaymentHistory.length > 0 && (
+                        <div>
+                          <h3 className="text-xs font-bold text-emerald-200/85 mb-2">পূর্ববর্তী পরিশোধের ইতিহাস</h3>
+                          <div className="space-y-1.5 max-h-48 overflow-y-auto">
+                            {supplierPaymentHistory.map((p) => (
+                              <div key={p.id} className="p-2.5 bg-[#0E241E] border border-emerald-800/50 rounded-xl flex items-center justify-between text-xs">
+                                <div>
+                                  <span className="font-mono font-bold text-white">{p.invoiceNo}</span>
+                                  <span className="text-emerald-300/70 ml-2">{p.dateStr}</span>
+                                  <div className="text-[11px] text-emerald-200/75">{p.itemsSummary}</div>
+                                </div>
+                                <span className="font-mono tabular-nums font-bold text-[#45EBBE]">৳{p.paidAmount.toFixed(2)}</span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
                 );
-              })
-            )}
+              })() : (
+                <div className="p-12 text-center text-sm text-emerald-200/60">
+                  সব সাপ্লায়ার বকেয়া পরিশোধিত রয়েছে।
+                </div>
+              )}
+            </div>
           </div>
         </div>
+      ) : (
+        <>
+          {/* Summary Strip */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            <div className="bg-[#112620] border border-emerald-800/50 rounded-2xl p-4">
+              <div className="text-xs font-medium text-emerald-200/70">নিবন্ধিত লেজার কাস্টমার</div>
+              <div className="text-2xl font-bold font-mono tabular-nums text-white mt-1">
+                {customers.length} জন
+              </div>
+              <div className="text-xs text-emerald-200/60 mt-1">
+                বাকি আছে এমন কাস্টমার: <span className="font-mono tabular-nums text-amber-300 font-semibold">{totals.dueCustCount} জন</span>
+              </div>
+            </div>
 
-        {/* Right: Individual Customer Ledger Details & Transaction History */}
-        <div ref={detailPanelRef} className="scroll-mt-20 lg:col-span-7 bg-[#112620] border border-emerald-800/50 rounded-2xl overflow-hidden">
-          {activeCustomer ? (
-            <div>
-              {/* Customer Header */}
-              <div className="p-5 border-b border-emerald-800/50 bg-[#0E241E]">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                  <div>
-                    <div className="flex items-center gap-2 text-xs font-semibold text-[#45EBBE]">
-                      <BookOpen className="w-4 h-4" />
-                      কাস্টমারের ব্যক্তিগত লেজার খাতা ও ট্রানজেকশন হিস্ট্রি
-                    </div>
-                    <h2 className="text-xl font-bold text-white mt-1">
-                      {activeCustomer.name}
-                    </h2>
-                    <div className="text-xs text-emerald-200/75 mt-0.5">
-                      মোবাইল: <span className="font-mono tabular-nums text-white">{activeCustomer.phone}</span> · ঠিকানা:{' '}
-                      {activeCustomer.address}
-                    </div>
+            <div className="bg-[#112620] border border-emerald-800/50 rounded-2xl p-4">
+              <div className="text-xs font-medium text-emerald-200/70">কাস্টমারদের মোট ওষুধ ক্রয়</div>
+              <div className="text-2xl font-bold font-mono tabular-nums text-white mt-1">
+                ৳{totals.totalPurchasedAll.toLocaleString('en-BD', { minimumFractionDigits: 2 })}
+              </div>
+              <div className="text-xs text-emerald-200/60 mt-1">সকল লেজার খাতার সম্মিলিত হিসাব</div>
+            </div>
+
+            <div className="bg-[#112620] border border-emerald-800/50 rounded-2xl p-4">
+              <div className="text-xs font-medium text-emerald-200/70">মোট পরিশোধিত (Total Paid)</div>
+              <div className="text-2xl font-bold font-mono tabular-nums text-[#45EBBE] mt-1">
+                ৳{totals.totalPaidAll.toLocaleString('en-BD', { minimumFractionDigits: 2 })}
+              </div>
+              <div className="text-xs text-emerald-200/60 mt-1">নগদ ও বিকাশ/নগদ জমা</div>
+            </div>
+
+            <div className="bg-[#112620] border border-emerald-800/50 rounded-2xl p-4">
+              <div className="text-xs font-medium text-emerald-200/70">মোট বকেয়া পাওনা (Total Due)</div>
+              <div className="text-2xl font-bold font-mono tabular-nums text-rose-400 mt-1">
+                ৳{totals.totalDueAll.toLocaleString('en-BD', { minimumFractionDigits: 2 })}
+              </div>
+              <div className="text-xs text-emerald-200/60 mt-1">কাস্টমারদের নিকট বর্তমান পাওনা</div>
+            </div>
+          </div>
+
+          {/* Main Split: Left 5 Cols Customer List, Right 7 Cols Individual Customer Ledger & Transaction History */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            {/* Left: Customer Directory */}
+            <div className="lg:col-span-5 bg-[#112620] border border-emerald-800/50 rounded-2xl overflow-hidden">
+              <div className="p-4 border-b border-emerald-800/50 flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-bold text-white">কাস্টমার লেজার তালিকা</h2>
+                  <p className="text-xs text-emerald-200/70">
+                    কাস্টমার দেখা, এডিট ও ডিলিট করার পূর্ণ সুবিধা
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={openAddCustomerModal}
+                  className="px-3 py-2 text-xs font-extrabold text-[#042A21] bg-[#24CFA4] hover:bg-[#1EC097] rounded-xl flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                >
+                  <UserPlus className="w-3.5 h-3.5" /> নতুন কাস্টমার
+                </button>
+              </div>
+
+              <div className="p-3 bg-[#0E241E] border-b border-emerald-800/50 space-y-2.5">
+                <div className="relative">
+                  <Search className="w-4 h-4 text-emerald-400/60 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="নাম বা মোবাইল নম্বর দিয়ে খুঁজুন..."
+                    className="w-full pl-9 pr-8 py-2 text-xs bg-[#0A1915] text-white border border-emerald-800/60 rounded-xl placeholder-emerald-300/40 focus:border-[#24CFA4] focus:outline-none"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-emerald-300/60 hover:text-white hover:bg-[#153D32] rounded-full cursor-pointer transition-colors"
+                      title="সার্চ মুছে ফেলুন"
+                      aria-label="সার্চ মুছে ফেলুন"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+                <div className="flex items-center gap-1 bg-[#0A1915] border border-emerald-800/50 p-1 rounded-xl">
+                  <button
+                    type="button"
+                    onClick={() => setDueFilter('ALL')}
+                    className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition-colors cursor-pointer ${
+                      dueFilter === 'ALL'
+                        ? 'bg-[#24CFA4] text-[#042A21] shadow-xs'
+                        : 'text-emerald-200/70 hover:text-white'
+                    }`}
+                  >
+                    সকল কাস্টমার ({customers.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDueFilter('DUE_ONLY')}
+                    className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition-colors cursor-pointer ${
+                      dueFilter === 'DUE_ONLY'
+                        ? 'bg-rose-600 text-white shadow-xs'
+                        : 'text-emerald-200/70 hover:text-white'
+                    }`}
+                  >
+                    বকেয়া আছে ({totals.dueCustCount})
+                  </button>
+                </div>
+              </div>
+
+              <div className="divide-y divide-emerald-800/40 max-h-[540px] overflow-y-auto">
+                {filteredCustomers.length === 0 ? (
+                  <div className="py-12 px-4 text-center text-xs text-emerald-200/60">
+                    কোনো কাস্টমার পাওয়া যায়নি।
                   </div>
-
-                  <div className="grid grid-cols-3 gap-3 bg-[#0A1915] p-3 rounded-xl border border-emerald-800/60 font-mono tabular-nums text-right shrink-0">
-                    <div>
-                      <div className="text-[11px] font-sans text-emerald-200/60">মোট ক্রয়</div>
-                      <div className="text-sm font-bold text-white">
-                        ৳{activeCustomer.totalPurchased.toFixed(2)}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-[11px] font-sans text-emerald-200/60">মোট জমা</div>
-                      <div className="text-sm font-bold text-[#45EBBE]">
-                        ৳{activeCustomer.totalPaid.toFixed(2)}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-[11px] font-sans text-emerald-200/60">বকেয়া বাকি</div>
+                ) : (
+                  filteredCustomers.map((c) => {
+                    const isSelected = activeCustomer?.id === c.id;
+                    return (
                       <div
-                        className={`text-sm font-bold ${
-                          activeCustomer.totalDue > 0 ? 'text-rose-400' : 'text-white'
+                        key={c.id}
+                        onClick={() => {
+                          setSelectedCustomerId(c.id);
+                          if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+                            window.setTimeout(() => {
+                              detailPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                            }, 60);
+                          }
+                        }}
+                        className={`p-4 transition-colors cursor-pointer ${
+                          isSelected ? 'bg-[#153D32] border-l-2 border-[#24CFA4]' : 'hover:bg-[#0E241E]'
                         }`}
                       >
-                        ৳{activeCustomer.totalDue.toFixed(2)}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Collect Due Payment Form */}
-                {activeCustomer.totalDue > 0 && (
-                  <form
-                    onSubmit={handleDueCollectionSubmit}
-                    className="mt-4 pt-4 border-t border-emerald-800/50 flex flex-col sm:flex-row items-stretch sm:items-end gap-3"
-                  >
-                    <div className="flex-1">
-                      <label className="block text-xs font-semibold text-emerald-100 mb-1">
-                        বকেয়া আদায় এন্ট্রি (সর্বোচ্চ <span className="font-mono tabular-nums text-amber-300">৳{activeCustomer.totalDue.toFixed(2)}</span>)
-                      </label>
-                      <input
-                        type="number"
-                        step="any"
-                        min="0.00000001"
-                        max={activeCustomer.totalDue}
-                        required
-                        value={collectAmountStr}
-                        onChange={(e) => setCollectAmountStr(e.target.value)}
-                        placeholder="আদায়কৃত টাকার পরিমাণ লিখুন..."
-                        className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-[#0A1915] text-white border border-emerald-800/60 rounded-xl placeholder-emerald-300/40 focus:border-[#24CFA4] focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium text-emerald-100 mb-1">
-                        মাধ্যম
-                      </label>
-                      <select
-                        value={collectMethod}
-                        onChange={(e) =>
-                          setCollectMethod(e.target.value as Transaction['paymentMethod'])
-                        }
-                        className="w-full px-3 py-2 text-xs bg-[#0A1915] text-white border border-emerald-800/60 rounded-xl focus:border-[#24CFA4] focus:outline-none"
-                      >
-                        <option value="cash">নগদ (Cash)</option>
-                        <option value="bkash">বিকাশ (bKash)</option>
-                        <option value="nagad">নগদ (Nagad)</option>
-                      </select>
-                    </div>
-                    <button
-                      type="submit"
-                      disabled={collecting}
-                      className="px-4 py-2 text-xs font-extrabold text-[#042A21] bg-[#24CFA4] hover:bg-[#1EC097] rounded-xl flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 transition-colors"
-                    >
-                      <Wallet className="w-3.5 h-3.5" />
-                      {collecting ? 'জমা হচ্ছে...' : 'বকেয়া জমা নিন'}
-                    </button>
-                  </form>
-                )}
-
-                {collectSuccessMsg && (
-                  <div className="mt-2.5 text-xs text-[#45EBBE] font-semibold flex items-center gap-1.5">
-                    <CheckCircle2 className="w-4 h-4" />
-                    বকেয়া আদায় সফলভাবে লেজার খাতায় এবং দৈনিক ক্যাশবুকে লিপিবদ্ধ হয়েছে (
-                    {activeStaff.roleTitle === 'owner' ? 'Owner' : activeStaff.name})।
-                  </div>
-                )}
-              </div>
-
-              {/* Chronological Transaction Ledger Table */}
-              <div className="px-5 py-3 border-b border-emerald-800/50 flex items-center justify-between bg-[#112620]">
-                <h3 className="text-xs font-bold text-white">
-                  লেনদেন হিস্ট্রি ও ওষুধের মেমো বিবরণী (<span className="font-mono tabular-nums text-[#45EBBE]">{customerHistory.length}টি</span> লেনদেন)
-                </h3>
-              </div>
-
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse">
-                  <thead className="bg-[#0A1915] border-b border-emerald-800/60">
-                    <tr className="text-xs font-semibold text-emerald-300/80">
-                      <th className="py-2.5 px-4">তারিখ ও মেমো</th>
-                      <th className="py-2.5 px-3">ধরন</th>
-                      <th className="py-2.5 px-3">ওষুধ / নোট বিবরণ</th>
-                      <th className="py-2.5 px-3">অপারেটর</th>
-                      <th className="py-2.5 px-3 text-right">মোট বিল (৳)</th>
-                      <th className="py-2.5 px-3 text-right">জমা (৳)</th>
-                      <th className="py-2.5 px-3 text-right">বাকি (৳)</th>
-                      <th className="py-2.5 px-4 text-right">অ্যাকশন</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-emerald-800/40 text-sm">
-                    {customerHistory.length === 0 ? (
-                      <tr>
-                        <td colSpan={8} className="py-10 px-4 text-center text-xs text-emerald-200/60">
-                          এই কাস্টমারের নামে এখনো কোনো মেমো বা লেনদেন রেকর্ড করা হয়নি।
-                        </td>
-                      </tr>
-                    ) : (
-                      customerHistory.map((tx) => (
-                        <tr key={tx.id} className="hover:bg-[#0E241E]/80 transition-colors">
-                          <td className="py-2.5 px-4 font-mono tabular-nums text-xs">
-                            <div className="font-semibold text-white">{tx.dateStr}</div>
-                            <div className="text-emerald-200/60">{tx.invoiceNo}</div>
-                          </td>
-                          <td className="py-2.5 px-3 text-xs font-semibold">
-                            {tx.txType === 'sale' ? (
-                              <span className="text-[#45EBBE]">ওষুধ ক্রয় মেমো</span>
-                            ) : (
-                              <span className="text-emerald-300">
-                                বকেয়া আদায় ({tx.paymentMethod})
-                              </span>
-                            )}
-                          </td>
-                          <td className="py-2.5 px-3 text-xs text-emerald-100 font-mono">
-                            <div className="space-y-0.5">
-                              {formatTransactionItemsList(tx.itemsSummary).map((line, idx) => (
-                                <div key={idx} className="whitespace-nowrap">
-                                  {line}
-                                </div>
-                              ))}
-                            </div>
-                          </td>
-                          <td className="py-2.5 px-3 text-xs font-medium text-emerald-100">
-                            {tx.staffRole === 'owner' ? 'Owner' : tx.staffName}
-                          </td>
-                          <td className="py-2.5 px-3 text-right font-mono tabular-nums text-xs font-semibold text-white">
-                            {tx.txType === 'sale' ? `৳${tx.grandTotal.toFixed(2)}` : '—'}
-                          </td>
-                          <td className="py-2.5 px-3 text-right font-mono tabular-nums text-xs font-semibold text-[#45EBBE]">
-                            ৳{tx.paidAmount.toFixed(2)}
-                          </td>
-                          <td className="py-2.5 px-3 text-right font-mono tabular-nums text-xs font-semibold">
-                            <div className={tx.dueAmount > 0 ? 'text-rose-400' : 'text-emerald-200/50'}>
-                              {tx.dueAmount > 0 ? `৳${tx.dueAmount.toFixed(2)}` : '৳0.00'}
-                            </div>
-                            {tx.reconciledIntoInvoiceNo && (
-                              <div className="mt-1 flex justify-end">
-                                <span className="px-1.5 py-0.5 text-[9.5px] font-sans font-bold text-sky-200 bg-sky-950/60 border border-sky-700/60 rounded whitespace-nowrap">
-                                  সমন্বয় করা হয়েছে {tx.reconciledIntoInvoiceNo} নাম্বার ইনভয়েস এ
-                                </span>
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="font-bold text-sm text-white truncate">{c.name}</div>
+                            <div className="text-xs font-mono tabular-nums text-[#45EBBE] mt-0.5">{c.phone}</div>
+                            <div className="text-xs text-emerald-200/60 mt-0.5 truncate">{c.address}</div>
+                            {(c.creditLimit || c.loyaltyPoints) ? (
+                              <div className="flex flex-wrap gap-1.5 mt-1 text-[10px] font-mono">
+                                {c.creditLimit ? (
+                                  <span className="px-1.5 py-0.5 bg-[#0A1915] border border-emerald-800/60 rounded text-amber-300">
+                                    Limit: ৳{c.creditLimit}
+                                  </span>
+                                ) : null}
+                                {c.loyaltyPoints ? (
+                                  <span className="px-1.5 py-0.5 bg-[#0A1915] border border-emerald-800/60 rounded text-[#45EBBE]">
+                                    ★ {c.loyaltyPoints} pts
+                                  </span>
+                                ) : null}
                               </div>
-                            )}
-                            {tx.reconciledFromInvoices && tx.reconciledFromInvoices.length > 0 && (
-                              <div className="mt-1 flex justify-end">
-                                <span className="px-1.5 py-0.5 text-[9.5px] font-sans font-bold text-[#45EBBE] bg-[#153D32] border border-emerald-700/60 rounded whitespace-nowrap">
-                                  পূর্বের সমন্বয়: {tx.reconciledFromInvoices.map((r) => r.invoiceNo).join(', ')}
-                                </span>
-                              </div>
-                            )}
-                          </td>
-                          <td className="py-2.5 px-4 text-right">
-                            <div className="flex items-center justify-end gap-1.5">
-                              {tx.txType === 'sale' && onStartEditInvoice && (
-                                <button
-                                  type="button"
-                                  onClick={() => onStartEditInvoice(tx)}
-                                  className="px-2 py-1 text-xs font-bold text-amber-200 bg-amber-950/50 hover:bg-amber-900/60 border border-amber-700/60 rounded-lg flex items-center gap-1 cursor-pointer transition-colors"
-                                  title="ইনভয়েস বিল্ডারে এডিট করুন"
-                                >
-                                  <Edit3 className="w-3 h-3" />
-                                  এডিট
-                                </button>
-                              )}
+                            ) : null}
+                          </div>
+                          <div className="text-right font-mono tabular-nums shrink-0">
+                            <div className="text-[11px] text-emerald-200/60">বর্তমান বাকি</div>
+                            <div
+                              className={`text-sm font-bold ${
+                                c.totalDue > 0 ? 'text-rose-400' : 'text-[#45EBBE]'
+                              }`}
+                            >
+                              ৳{c.totalDue.toFixed(2)}
+                            </div>
+                            <div
+                              className="flex items-center justify-end gap-1 mt-1.5"
+                              onClick={(e) => e.stopPropagation()}
+                            >
                               <button
                                 type="button"
-                                onClick={() => onDeleteTransaction(tx)}
+                                onClick={() => openEditCustomerModal(c)}
+                                className="p-1.5 text-emerald-200 hover:text-white bg-[#0E241E] hover:bg-[#1B4E40] border border-emerald-800/60 rounded-lg cursor-pointer transition-colors"
+                                title="কাস্টমার এডিট করুন"
+                              >
+                                <Edit3 className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onDeleteCustomer(c.id)}
                                 className="p-1.5 text-rose-300/70 hover:text-rose-200 bg-rose-950/30 hover:bg-rose-900/50 border border-rose-800/50 rounded-lg cursor-pointer transition-colors"
-                                title="লেনদেন মুছে ফেলুন"
+                                title="কাস্টমার ডিলিট করুন"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
                             </div>
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
               </div>
             </div>
-          ) : (
-            <div className="p-12 text-center text-sm text-emerald-200/60">
-              বাম পাশ থেকে যেকোনো কাস্টমার নির্বাচন করুন অথবা নতুন কাস্টমার যুক্ত করুন।
+
+            {/* Right: Individual Customer Ledger Details & Transaction History */}
+            <div ref={detailPanelRef} className="scroll-mt-20 lg:col-span-7 bg-[#112620] border border-emerald-800/50 rounded-2xl overflow-hidden">
+              {activeCustomer ? (
+                <div>
+                  {/* Customer Header */}
+                  <div className="p-5 border-b border-emerald-800/50 bg-[#0E241E]">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                      <div>
+                        <div className="flex items-center gap-2 text-xs font-semibold text-[#45EBBE]">
+                          <BookOpen className="w-4 h-4" />
+                          কাস্টমারের ব্যক্তিগত লেজার খাতা ও ট্রানজেকশন হিস্ট্রি
+                        </div>
+                        <h2 className="text-xl font-bold text-white mt-1">
+                          {activeCustomer.name}
+                        </h2>
+                        <div className="text-xs text-emerald-200/75 mt-0.5">
+                          মোবাইল: <span className="font-mono tabular-nums text-white">{activeCustomer.phone}</span> · ঠিকানা:{' '}
+                          {activeCustomer.address}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 mt-2">
+                          <span className="px-2 py-0.5 bg-[#0A1915] border border-emerald-800/60 rounded text-[11px] font-mono text-[#45EBBE] inline-flex items-center gap-1">
+                            <Sparkles className="w-3 h-3" />
+                            লয়্যালটি পয়েন্ট: {activeCustomer.loyaltyPoints || 0}
+                          </span>
+                          {activeCustomer.creditLimit && activeCustomer.creditLimit > 0 ? (
+                            <span className="px-2 py-0.5 bg-[#0A1915] border border-amber-700/60 rounded text-[11px] font-mono text-amber-300">
+                              বাকির সীমা: ৳{activeCustomer.creditLimit}
+                            </span>
+                          ) : null}
+                          {activeCustomerDueWaHref && activeCustomer.totalDue > 0 && (
+                            <a
+                              href={activeCustomerDueWaHref}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="px-2.5 py-1 bg-[#25D366] hover:bg-[#1ebe5d] text-white text-[11px] font-bold rounded-lg inline-flex items-center gap-1"
+                            >
+                              <MessageCircle className="w-3 h-3" />
+                              <span>বকেয়া তাগাদা (WhatsApp)</span>
+                            </a>
+                          )}
+                          {activeCustomerRefillWaHref && (
+                            <a
+                              href={activeCustomerRefillWaHref}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="px-2.5 py-1 bg-[#153D32] hover:bg-[#1B4E40] text-[#45EBBE] border border-emerald-700/60 text-[11px] font-bold rounded-lg inline-flex items-center gap-1"
+                            >
+                              <MessageCircle className="w-3 h-3" />
+                              <span>রিফিল রিমাইন্ডার</span>
+                            </a>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-3 bg-[#0A1915] p-3 rounded-xl border border-emerald-800/60 font-mono tabular-nums text-right shrink-0">
+                        <div>
+                          <div className="text-[11px] font-sans text-emerald-200/60">মোট ক্রয়</div>
+                          <div className="text-sm font-bold text-white">
+                            ৳{activeCustomer.totalPurchased.toFixed(2)}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-[11px] font-sans text-emerald-200/60">মোট জমা</div>
+                          <div className="text-sm font-bold text-[#45EBBE]">
+                            ৳{activeCustomer.totalPaid.toFixed(2)}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-[11px] font-sans text-emerald-200/60">বকেয়া বাকি</div>
+                          <div
+                            className={`text-sm font-bold ${
+                              activeCustomer.totalDue > 0 ? 'text-rose-400' : 'text-white'
+                            }`}
+                          >
+                            ৳{activeCustomer.totalDue.toFixed(2)}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Collect Due Payment Form */}
+                    {activeCustomer.totalDue > 0 && (
+                      <form
+                        onSubmit={handleDueCollectionSubmit}
+                        className="mt-4 pt-4 border-t border-emerald-800/50 flex flex-col sm:flex-row items-stretch sm:items-end gap-3"
+                      >
+                        <div className="flex-1">
+                          <label className="block text-xs font-semibold text-emerald-100 mb-1">
+                            বকেয়া আদায় এন্ট্রি (সর্বোচ্চ <span className="font-mono tabular-nums text-amber-300">৳{activeCustomer.totalDue.toFixed(2)}</span>)
+                          </label>
+                          <input
+                            type="number"
+                            step="any"
+                            min="0.00000001"
+                            max={activeCustomer.totalDue}
+                            required
+                            value={collectAmountStr}
+                            onChange={(e) => setCollectAmountStr(e.target.value)}
+                            placeholder="আদায়কৃত টাকার পরিমাণ লিখুন..."
+                            className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-[#0A1915] text-white border border-emerald-800/60 rounded-xl placeholder-emerald-300/40 focus:border-[#24CFA4] focus:outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-medium text-emerald-100 mb-1">
+                            মাধ্যম
+                          </label>
+                          <select
+                            value={collectMethod}
+                            onChange={(e) =>
+                              setCollectMethod(e.target.value as Transaction['paymentMethod'])
+                            }
+                            className="w-full px-3 py-2 text-xs bg-[#0A1915] text-white border border-emerald-800/60 rounded-xl focus:border-[#24CFA4] focus:outline-none"
+                          >
+                            <option value="cash">নগদ (Cash)</option>
+                            <option value="bkash">বিকাশ (bKash)</option>
+                            <option value="nagad">নগদ (Nagad)</option>
+                          </select>
+                        </div>
+                        <button
+                          type="submit"
+                          disabled={collecting}
+                          className="px-4 py-2 text-xs font-extrabold text-[#042A21] bg-[#24CFA4] hover:bg-[#1EC097] rounded-xl flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 transition-colors"
+                        >
+                          <Wallet className="w-3.5 h-3.5" />
+                          {collecting ? 'জমা হচ্ছে...' : 'বকেয়া জমা নিন'}
+                        </button>
+                      </form>
+                    )}
+
+                    {collectSuccessMsg && (
+                      <div className="mt-2.5 text-xs text-[#45EBBE] font-semibold flex items-center gap-1.5">
+                        <CheckCircle2 className="w-4 h-4" />
+                        বকেয়া আদায় সফলভাবে লেজার খাতায় এবং দৈনিক ক্যাশবুকে লিপিবদ্ধ হয়েছে (
+                        {activeStaff.roleTitle === 'owner' ? 'Owner' : activeStaff.name})।
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Chronological Transaction Ledger Table */}
+                  <div className="px-5 py-3 border-b border-emerald-800/50 flex items-center justify-between bg-[#112620]">
+                    <h3 className="text-xs font-bold text-white">
+                      লেনদেন হিস্ট্রি ও ওষুধের মেমো বিবরণী (<span className="font-mono tabular-nums text-[#45EBBE]">{customerHistory.length}টি</span> লেনদেন)
+                    </h3>
+                  </div>
+
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse">
+                      <thead className="bg-[#0A1915] border-b border-emerald-800/60">
+                        <tr className="text-xs font-semibold text-emerald-300/80">
+                          <th className="py-2.5 px-4">তারিখ ও মেমো</th>
+                          <th className="py-2.5 px-3">ধরন</th>
+                          <th className="py-2.5 px-3">ওষুধ / নোট বিবরণ</th>
+                          <th className="py-2.5 px-3">অপারেটর</th>
+                          <th className="py-2.5 px-3 text-right">মোট বিল (৳)</th>
+                          <th className="py-2.5 px-3 text-right">জমা (৳)</th>
+                          <th className="py-2.5 px-3 text-right">বাকি (৳)</th>
+                          <th className="py-2.5 px-4 text-right">অ্যাকশন</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-emerald-800/40 text-sm">
+                        {customerHistory.length === 0 ? (
+                          <tr>
+                            <td colSpan={8} className="py-10 px-4 text-center text-xs text-emerald-200/60">
+                              এই কাস্টমারের নামে এখনো কোনো মেমো বা লেনদেন রেকর্ড করা হয়নি।
+                            </td>
+                          </tr>
+                        ) : (
+                          customerHistory.map((tx) => (
+                            <tr key={tx.id} className="hover:bg-[#0E241E]/80 transition-colors">
+                              <td className="py-2.5 px-4 font-mono tabular-nums text-xs">
+                                <div className="font-semibold text-white">{tx.dateStr}</div>
+                                <div className="text-emerald-200/60">{tx.invoiceNo}</div>
+                              </td>
+                              <td className="py-2.5 px-3 text-xs font-semibold">
+                                {tx.txType === 'sale' ? (
+                                  <span className="text-[#45EBBE]">ওষুধ ক্রয় মেমো</span>
+                                ) : tx.txType === 'sales_return' ? (
+                                  <span className="text-amber-300">সেলস রিটার্ন</span>
+                                ) : (
+                                  <span className="text-emerald-300">
+                                    বকেয়া আদায় ({tx.paymentMethod})
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-3 text-xs text-emerald-100 font-mono">
+                                <div className="space-y-0.5">
+                                  {formatTransactionItemsList(tx.itemsSummary).map((line, idx) => (
+                                    <div key={idx} className="whitespace-nowrap">
+                                      {line}
+                                    </div>
+                                  ))}
+                                </div>
+                              </td>
+                              <td className="py-2.5 px-3 text-xs font-medium text-emerald-100">
+                                {tx.staffRole === 'owner' ? 'Owner' : tx.staffName}
+                              </td>
+                              <td className="py-2.5 px-3 text-right font-mono tabular-nums text-xs font-semibold text-white">
+                                {tx.txType === 'sale' || tx.txType === 'sales_return' ? `৳${tx.grandTotal.toFixed(2)}` : '—'}
+                              </td>
+                              <td className="py-2.5 px-3 text-right font-mono tabular-nums text-xs font-semibold text-[#45EBBE]">
+                                ৳{tx.paidAmount.toFixed(2)}
+                              </td>
+                              <td className="py-2.5 px-3 text-right font-mono tabular-nums text-xs font-semibold">
+                                <div className={tx.dueAmount > 0 ? 'text-rose-400' : 'text-emerald-200/50'}>
+                                  {tx.dueAmount > 0 ? `৳${tx.dueAmount.toFixed(2)}` : '৳0.00'}
+                                </div>
+                                {tx.reconciledIntoInvoiceNo && (
+                                  <div className="mt-1 flex justify-end">
+                                    <span className="px-1.5 py-0.5 text-[9.5px] font-sans font-bold text-sky-200 bg-sky-950/60 border border-sky-700/60 rounded whitespace-nowrap">
+                                      সমন্বয় করা হয়েছে {tx.reconciledIntoInvoiceNo} নাম্বার ইনভয়েস এ
+                                    </span>
+                                  </div>
+                                )}
+                                {tx.reconciledFromInvoices && tx.reconciledFromInvoices.length > 0 && (
+                                  <div className="mt-1 flex justify-end">
+                                    <span className="px-1.5 py-0.5 text-[9.5px] font-sans font-bold text-[#45EBBE] bg-[#153D32] border border-emerald-700/60 rounded whitespace-nowrap">
+                                      পূর্বের সমন্বয়: {tx.reconciledFromInvoices.map((r) => r.invoiceNo).join(', ')}
+                                    </span>
+                                  </div>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-4 text-right">
+                                <div className="flex items-center justify-end gap-1.5">
+                                  {tx.txType === 'sale' && onRepeatCustomerOrder && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onRepeatCustomerOrder(tx)}
+                                      className="px-2 py-1 text-xs font-bold text-[#45EBBE] bg-[#153D32] hover:bg-[#1B4E40] border border-emerald-700/60 rounded-lg flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
+                                      title="এই ইনভয়েসের ওষুধগুলো কার্টে আবার দিন"
+                                    >
+                                      <RotateCcw className="w-3 h-3" />
+                                      আগের মতো
+                                    </button>
+                                  )}
+                                  {tx.txType === 'sale' && onStartEditInvoice && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onStartEditInvoice(tx)}
+                                      className="px-2 py-1 text-xs font-bold text-amber-200 bg-amber-950/50 hover:bg-amber-900/60 border border-amber-700/60 rounded-lg flex items-center gap-1 cursor-pointer transition-colors"
+                                      title="ইনভয়েস বিল্ডারে এডিট করুন"
+                                    >
+                                      <Edit3 className="w-3 h-3" />
+                                      এডিট
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => onDeleteTransaction(tx)}
+                                    className="p-1.5 text-rose-300/70 hover:text-rose-200 bg-rose-950/30 hover:bg-rose-900/50 border border-rose-800/50 rounded-lg cursor-pointer transition-colors"
+                                    title="লেনদেন মুছে ফেলুন"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              ) : (
+                <div className="p-12 text-center text-sm text-emerald-200/60">
+                  বাম পাশ থেকে যেকোনো কাস্টমার নির্বাচন করুন অথবা নতুন কাস্টমার যুক্ত করুন।
+                </div>
+              )}
             </div>
-          )}
-        </div>
-      </div>
+          </div>
+        </>
+      )}
 
       {/* Add / Edit Customer Modal */}
       {showCustModal && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-[#112620] border border-emerald-800/60 rounded-2xl max-w-md w-full p-6 shadow-2xl text-emerald-50">
+          <div className="bg-[#112620] border border-emerald-800/60 rounded-2xl max-w-md w-full p-6 shadow-2xl text-emerald-50 max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-emerald-800/50">
               <h3 className="text-base font-bold text-white">
                 {editingCustomer
@@ -720,6 +1222,36 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
                 </div>
               )}
 
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-xs font-medium text-emerald-200/80 mb-1">
+                    বাকির সীমা (Credit Limit ৳)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={custCreditLimit}
+                    onChange={(e) => setCustCreditLimit(e.target.value)}
+                    placeholder="যেমন: 5000 (ঐচ্ছিক)"
+                    className="w-full px-2.5 py-2 text-xs font-mono tabular-nums bg-[#0A1915] text-white border border-emerald-800/60 rounded-xl focus:border-[#24CFA4] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-emerald-200/80 mb-1">
+                    লয়্যালটি পয়েন্ট
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="1"
+                    value={custLoyaltyPoints}
+                    onChange={(e) => setCustLoyaltyPoints(e.target.value)}
+                    className="w-full px-2.5 py-2 text-xs font-mono tabular-nums bg-[#0A1915] text-white border border-emerald-800/60 rounded-xl focus:border-[#24CFA4] focus:outline-none"
+                  />
+                </div>
+              </div>
+
               <div className="flex items-center justify-end gap-2 pt-3 border-t border-emerald-800/50">
                 <button
                   type="button"
@@ -743,3 +1275,4 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
     </div>
   );
 };
+

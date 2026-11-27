@@ -107,6 +107,19 @@ export const translations = {
     // Language toggle
     langToggleLabel: 'English',
     currentLanguageName: 'বাংলা',
+
+    // Extended pharmacy modules
+    salesReturn: 'সেলস রিটার্ন / ক্রেডিট নোট',
+    supplierPayable: 'সাপ্লায়ার বাকি খাতা',
+    cashClosing: 'দৈনিক ক্যাশ ক্লোজিং',
+    analyticsReport: 'ব্যবসা বিশ্লেষণ ও P&L',
+    auditAndDgda: 'অডিট লগ ও DGDA রেজিস্টার',
+    expiryAndReorder: 'মেয়াদ সতর্কতা ও রি-অর্ডার',
+    deliveryOrders: 'হোম ডেলিভারি অর্ডার',
+    barcodeScan: 'বারকোড স্ক্যান (USB/ক্যামেরা)',
+    loyaltyPoints: 'লয়্যালটি পয়েন্ট',
+    creditLimit: 'বাকির সীমা (Credit Limit)',
+    repeatOrder: 'আগের মতো আবার দিন',
   },
   en: {
     // App header & brand
@@ -194,6 +207,19 @@ export const translations = {
     // Language toggle
     langToggleLabel: 'বাংলা',
     currentLanguageName: 'English',
+
+    // Extended pharmacy modules
+    salesReturn: 'Sales Return / Credit Note',
+    supplierPayable: 'Supplier Payable Ledger',
+    cashClosing: 'End-of-Day Cash Closing',
+    analyticsReport: 'Business Analytics & P&L',
+    auditAndDgda: 'Audit Log & DGDA Register',
+    expiryAndReorder: 'Expiry Alerts & Reorder',
+    deliveryOrders: 'Home Delivery Orders',
+    barcodeScan: 'Barcode Scan (USB/Camera)',
+    loyaltyPoints: 'Loyalty Points',
+    creditLimit: 'Credit Limit',
+    repeatOrder: 'Repeat Last Order',
   },
 } as const;
 

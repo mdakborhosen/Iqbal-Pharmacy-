@@ -5,14 +5,17 @@ import {
   ArrowDownRight,
   ArrowUpDown,
   ArrowUpRight,
+  BarChart3,
   Camera,
   Check,
+  ClipboardList,
   Copy,
   CreditCard,
   Edit3,
   FileText,
   Heart,
   Info,
+  Lock,
   MessageCircle,
   Minus,
   Package,
@@ -20,6 +23,7 @@ import {
   PackageMinus,
   Plus,
   Printer,
+  RotateCcw,
   Search,
   ShoppingCart,
   Stethoscope,
@@ -37,6 +41,7 @@ import {
   isDueEntryItem,
   orderCartItemsWithDueLast,
 } from '../utils/whatsappShare';
+import { exportTransactionsCsv } from '../utils/exportReports';
 import {
   BD_PHARMA_COMPANIES,
   computePurchaseCartTotals,
@@ -127,6 +132,9 @@ interface PosAndDailyAccountsViewProps {
     invoiceNo?: string;
     dateStr?: string;
     editingTxId?: string;
+    prescriptionImageDataUrl?: string;
+    loyaltyPointsRedeemed?: number;
+    loyaltyDiscountAmount?: number;
   }) => Promise<Transaction | null>;
   purchaseCart: PurchaseCartItem[];
   onAddToPurchaseCart: (
@@ -251,6 +259,22 @@ interface PosAndDailyAccountsViewProps {
     query: string,
     opts?: { limit?: number; refresh?: boolean; signal?: AbortSignal; silent?: boolean }
   ) => Promise<MedicineCatalogItem[]>;
+  onOpenAnalytics?: () => void;
+  onOpenCashClosing?: () => void;
+  onOpenAuditRegister?: () => void;
+  onOpenDeliveryOrders?: () => void;
+  onOpenExpiryReorder?: () => void;
+  pendingDeliveryCount?: number;
+  preselectedCustomerId?: string | null;
+  onClearPreselectedCustomer?: () => void;
+  onCreateSalesReturn?: (params: {
+    originalTx: Transaction;
+    returnItems: Array<{ brandName: string; medicineId?: string; qty: number; unitPrice: number }>;
+    refundAmount: number;
+    reason: string;
+    refundMethod: Transaction['paymentMethod'];
+  }) => Promise<Transaction | null>;
+  onRepeatCustomerOrder?: (tx: Transaction) => void;
 }
 
 const CUSTOM_PRODUCT_FORMS = [
@@ -393,6 +417,16 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
   onSaveMedicineCatalog,
   onOpenScanner,
   onSearchMedexLive,
+  onOpenAnalytics,
+  onOpenCashClosing,
+  onOpenAuditRegister,
+  onOpenDeliveryOrders,
+  onOpenExpiryReorder,
+  pendingDeliveryCount = 0,
+  preselectedCustomerId,
+  onClearPreselectedCustomer,
+  onCreateSalesReturn,
+  onRepeatCustomerOrder,
 }) => {
   const [isMonthlyReportOpen, setIsMonthlyReportOpen] = useState(false);
   const invoiceBuilderRef = useRef<HTMLDivElement | null>(null);
@@ -541,6 +575,17 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
   const [paymentNoteInput, setPaymentNoteInput] = useState<string>('');
   const [submittingPayment, setSubmittingPayment] = useState<boolean>(false);
 
+  // Safety, Rx Image, Loyalty & Sales Return Modal states
+  const [isPregnantOrLactating, setIsPregnantOrLactating] = useState<boolean>(false);
+  const [prescriptionImageDataUrl, setPrescriptionImageDataUrl] = useState<string>('');
+  const [loyaltyPointsToRedeem, setLoyaltyPointsToRedeem] = useState<number>(0);
+
+  const [returnTargetTx, setReturnTargetTx] = useState<Transaction | null>(null);
+  const [returnQtyMap, setReturnQtyMap] = useState<Record<number, number>>({});
+  const [returnReason, setReturnReason] = useState<string>('কাস্টমার ফেরত (পণ্য অক্ষত)');
+  const [returnMethod, setReturnMethod] = useState<Transaction['paymentMethod']>('cash');
+  const [submittingReturn, setSubmittingReturn] = useState<boolean>(false);
+
   // Daily Cashbook & Period Filter states
   const [dateFilter, setDateFilter] = useState<string>(getTodayDateStr());
   const [showAllDates, setShowAllDates] = useState<boolean>(true);
@@ -550,13 +595,21 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
   const [startDateFilter, setStartDateFilter] = useState<string>(getTodayDateStr());
   const [endDateFilter, setEndDateFilter] = useState<string>(getTodayDateStr());
   const [txTypeFilter, setTxTypeFilter] = useState<
-    'ALL' | 'sale' | 'purchase' | 'due_collection' | 'due_payment'
+    'ALL' | 'sale' | 'purchase' | 'sales_return' | 'due_collection' | 'due_payment'
   >('ALL');
   const [staffRoleFilter, setStaffRoleFilter] = useState<'ALL' | 'owner' | 'staff'>('ALL');
   const [dateSortOrder, setDateSortOrder] = useState<'desc' | 'asc'>('desc');
   const [visibleTxCount, setVisibleTxCount] = useState<number>(40);
   const [previewInvoice, setPreviewInvoice] = useState<Transaction | null>(null);
   const [invoicePrintWithPrice, setInvoicePrintWithPrice] = useState<boolean>(true);
+
+  useEffect(() => {
+    if (preselectedCustomerId) {
+      setSelectedCustomerId(preselectedCustomerId);
+      setEntryTab('sale_pos');
+      onClearPreselectedCustomer?.();
+    }
+  }, [preselectedCustomerId, onClearPreselectedCustomer]);
 
   useEffect(() => {
     if (previewInvoice?.selectedSeal) {
@@ -878,7 +931,18 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
   }, [posCart]);
 
   const discountVal = Math.max(0, parseFloat(discountStr) || 0);
-  const grandTotal = roundFinalBillAmount(Math.max(0, cartSubTotal - discountVal));
+  const selectedSaleCustomer = useMemo(
+    () => customers.find((c) => c.id === selectedCustomerId),
+    [customers, selectedCustomerId]
+  );
+  const loyaltyDiscountAmount = useMemo(() => {
+    if (!selectedSaleCustomer || selectedSaleCustomer.id === 'walk-in') return 0;
+    const availPts = Math.max(0, Math.floor(selectedSaleCustomer.loyaltyPoints || 0));
+    const maxRedeem = Math.max(0, Math.floor(cartSubTotal - discountVal));
+    return Math.min(Math.max(0, Math.floor(loyaltyPointsToRedeem || 0)), availPts, maxRedeem);
+  }, [selectedSaleCustomer, loyaltyPointsToRedeem, cartSubTotal, discountVal]);
+
+  const grandTotal = roundFinalBillAmount(Math.max(0, cartSubTotal - discountVal - loyaltyDiscountAmount));
 
   const effectivePaidAmount =
     paidAmountStr.trim() === ''
@@ -947,6 +1011,9 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
     setDiscountStr('0');
     setPaidAmountStr('');
     setPaymentMethod('cash');
+    setIsPregnantOrLactating(false);
+    setPrescriptionImageDataUrl('');
+    setLoyaltyPointsToRedeem(0);
     setSaleStep(1);
   };
 
@@ -970,7 +1037,7 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
       category: 'Medicine Sale',
       amount: grandTotal,
       subTotal: cartSubTotal,
-      discount: discountVal,
+      discount: discountVal + loyaltyDiscountAmount,
       grandTotal: grandTotal,
       paidAmount: effectivePaidAmount,
       dueAmount: dueAmount,
@@ -989,6 +1056,8 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
       patientSex,
       selectedSeal,
       dentalClinical: selectedSeal === 'iqbal_pharmacy' ? pharmacyFindings : dentalFindings,
+      prescriptionImageDataUrl: prescriptionImageDataUrl || undefined,
+      loyaltyPointsRedeemed: loyaltyDiscountAmount || undefined,
     };
     setPreviewInvoice(mockTx);
   };
@@ -1076,6 +1145,9 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
         invoiceNo: targetInvoiceNo,
         dateStr: saleDateStr.trim() || getTodayDateStr(),
         editingTxId: !asBrandNewInvoice && isEditingSale ? editingInvoiceTx?.id : undefined,
+        prescriptionImageDataUrl: prescriptionImageDataUrl || undefined,
+        loyaltyPointsRedeemed: loyaltyDiscountAmount,
+        loyaltyDiscountAmount,
       });
 
       // Store current patient info and clinical options before resetting the form
@@ -1357,6 +1429,10 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
         salesDueGiven += tx.dueAmount || 0;
         if (tx.staffRole === 'owner') ownerSales += tx.grandTotal || 0;
         else staffSales += tx.grandTotal || 0;
+      } else if (tx.txType === 'sales_return') {
+        totalSalesBill -= Math.abs(tx.grandTotal || 0);
+        totalSalesPurchaseCost -= computeSalePurchaseCost(tx);
+        salesCashCollected -= Math.abs(tx.paidAmount || 0);
       } else if (dueKind === 'due_collection') {
         dueCollectedLater += tx.paidAmount || 0;
       } else if (dueKind === 'due_payment') {
@@ -1371,10 +1447,15 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
     let todaySalesReconciledDue = 0;
     let todaySalesPurchaseCost = 0;
     for (const tx of transactions) {
-      if (tx.txType === 'sale' && (normalizeTxDateKey(tx.dateStr) || tx.dateStr) === todayStr) {
-        todaySalesRevenue += tx.grandTotal || 0;
-        todaySalesReconciledDue += tx.reconciledDueAmount || 0;
-        todaySalesPurchaseCost += computeSalePurchaseCost(tx);
+      if ((normalizeTxDateKey(tx.dateStr) || tx.dateStr) === todayStr) {
+        if (tx.txType === 'sale') {
+          todaySalesRevenue += tx.grandTotal || 0;
+          todaySalesReconciledDue += tx.reconciledDueAmount || 0;
+          todaySalesPurchaseCost += computeSalePurchaseCost(tx);
+        } else if (tx.txType === 'sales_return') {
+          todaySalesRevenue -= Math.abs(tx.grandTotal || 0);
+          todaySalesPurchaseCost -= computeSalePurchaseCost(tx);
+        }
       }
     }
 
@@ -1987,6 +2068,14 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
             activeStaff={activeStaff}
             transactions={transactions}
             editingTxId={editingInvoiceTx?.id}
+            inventory={inventory}
+            isPregnantOrLactating={isPregnantOrLactating}
+            setIsPregnantOrLactating={setIsPregnantOrLactating}
+            prescriptionImageDataUrl={prescriptionImageDataUrl}
+            setPrescriptionImageDataUrl={setPrescriptionImageDataUrl}
+            loyaltyPointsToRedeem={loyaltyPointsToRedeem}
+            setLoyaltyPointsToRedeem={setLoyaltyPointsToRedeem}
+            onRepeatCustomerOrder={onRepeatCustomerOrder}
           />
         ) : (
           <PurchaseStepWizard
@@ -2147,6 +2236,76 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
               <FileText className="w-3.5 h-3.5 text-[#3BE5B9]" />
               <span>রিপোর্ট (PDF / প্রিন্ট)</span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => exportTransactionsCsv(filteredTransactions)}
+              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-emerald-100 bg-[#0E241E] hover:bg-[#153D32] border border-emerald-800/60 rounded-lg transition-colors cursor-pointer shrink-0"
+              title="ফিল্টার করা লেনদেন CSV / Excel ফাইলে ডাউনলোড করুন"
+            >
+              <FileText className="w-3.5 h-3.5 text-[#45EBBE]" />
+              <span>CSV এক্সপোর্ট</span>
+            </button>
+
+            {onOpenAnalytics && (
+              <button
+                type="button"
+                onClick={onOpenAnalytics}
+                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-[#45EBBE] bg-[#0E241E] hover:bg-[#153D32] border border-emerald-800/60 rounded-lg transition-colors cursor-pointer shrink-0"
+              >
+                <BarChart3 className="w-3.5 h-3.5" />
+                <span>বিশ্লেষণ P&amp;L</span>
+              </button>
+            )}
+
+            {onOpenCashClosing && (
+              <button
+                type="button"
+                onClick={onOpenCashClosing}
+                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-amber-200 bg-amber-950/40 hover:bg-amber-900/50 border border-amber-700/50 rounded-lg transition-colors cursor-pointer shrink-0"
+              >
+                <Lock className="w-3.5 h-3.5 text-amber-300" />
+                <span>ক্যাশ ক্লোজিং</span>
+              </button>
+            )}
+
+            {onOpenExpiryReorder && (
+              <button
+                type="button"
+                onClick={onOpenExpiryReorder}
+                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-sky-200 bg-sky-950/40 hover:bg-sky-900/50 border border-sky-700/50 rounded-lg transition-colors cursor-pointer shrink-0"
+              >
+                <Package className="w-3.5 h-3.5 text-sky-300" />
+                <span>মেয়াদ ও রি-অর্ডার</span>
+              </button>
+            )}
+
+            {onOpenAuditRegister && (
+              <button
+                type="button"
+                onClick={onOpenAuditRegister}
+                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-emerald-100 bg-[#0E241E] hover:bg-[#153D32] border border-emerald-800/60 rounded-lg transition-colors cursor-pointer shrink-0"
+              >
+                <ClipboardList className="w-3.5 h-3.5 text-[#3BE5B9]" />
+                <span>অডিট / DGDA</span>
+              </button>
+            )}
+
+            {onOpenDeliveryOrders && (
+              <button
+                type="button"
+                onClick={onOpenDeliveryOrders}
+                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-emerald-100 bg-[#0E241E] hover:bg-[#153D32] border border-emerald-800/60 rounded-lg transition-colors cursor-pointer shrink-0"
+              >
+                <Truck className="w-3.5 h-3.5 text-[#24CFA4]" />
+                <span>হোম ডেলিভারি</span>
+                {pendingDeliveryCount > 0 && (
+                  <span className="px-1.5 py-0.5 text-[10px] font-mono tabular-nums font-extrabold bg-[#24CFA4] text-[#042A21] rounded">
+                    {pendingDeliveryCount}
+                  </span>
+                )}
+              </button>
+            )}
           </div>
         </div>
 
@@ -2231,6 +2390,7 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
               { id: 'ALL', label: 'সকল ইনভয়েস ও লেনদেন' },
               { id: 'sale', label: 'বিক্রয় ইনভয়েস (স্টক কমেছে)' },
               { id: 'purchase', label: 'ক্রয় ইনভয়েস (স্টক বেড়েছে)' },
+              { id: 'sales_return', label: 'সেলস রিটার্ন (ক্রেডিট নোট)' },
               { id: 'due_collection', label: 'বকেয়া আদায় (বিক্রয়)' },
               { id: 'due_payment', label: 'বকেয়া পরিশোধ (ক্রয়)' },
             ].map((tab) => (
@@ -2325,6 +2485,13 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                             <span className="font-bold text-[#45EBBE]">বিক্রয় ইনভয়েস</span>
                             <div className="text-[11px] font-mono text-amber-300">
                               স্টক হ্রাস (-{tx.totalCount} পিস)
+                            </div>
+                          </div>
+                        ) : tx.txType === 'sales_return' ? (
+                          <div>
+                            <span className="font-bold text-rose-300">সেলস রিটার্ন (ক্রেডিট নোট)</span>
+                            <div className="text-[11px] font-mono text-[#3BE5B9]">
+                              স্টক ফেরত (+{tx.totalCount} পিস)
                             </div>
                           </div>
                         ) : tx.txType === 'purchase' ? (
@@ -2450,8 +2617,36 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                               ? 'ক্রয় ইনভয়েস'
                               : tx.txType === 'sale'
                               ? 'বিক্রয় ইনভয়েস'
+                              : tx.txType === 'sales_return'
+                              ? 'ক্রেডিট নোট'
                               : 'রশিদ'}
                           </button>
+                          {tx.txType === 'sale' && onCreateSalesReturn && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const parsed = parseTransactionItemsDetailed(tx.itemsSummary || '', catalog);
+                                const initMap: Record<number, number> = {};
+                                parsed.forEach((p, idx) => {
+                                  if (
+                                    p.formPrefix !== 'due' &&
+                                    !isDueEntryItem({ brandName: p.cleanName || p.brandAndStrength, formPrefix: p.formPrefix })
+                                  ) {
+                                    initMap[idx] = 0;
+                                  }
+                                });
+                                setReturnQtyMap(initMap);
+                                setReturnReason('কাস্টমার ফেরত (পণ্য অক্ষত)');
+                                setReturnMethod('cash');
+                                setReturnTargetTx(tx);
+                              }}
+                              className="px-2 py-1 text-xs font-semibold text-rose-200 bg-rose-950/60 hover:bg-rose-900/70 border border-rose-700/60 rounded transition-colors inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                              title="ওষুধ ফেরত ও ক্রেডিট নোট (Sales Return)"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" />
+                              রিটার্ন
+                            </button>
+                          )}
                           {tx.txType === 'sale' && (
                             <button
                               type="button"
@@ -2756,7 +2951,7 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                         <span>A4 পেপার সাইজ (এক পেজে সম্পূর্ণ ইনভয়েস)</span>
                       </span>
 
-                      {previewInvoice.txType === 'sale' && (
+                      {(previewInvoice.txType === 'sale' || previewInvoice.txType === 'sales_return') && (
                         <div className="inline-flex rounded-md border border-slate-300 p-0.5 bg-white shadow-2xs">
                           <button
                             type="button"
@@ -2784,7 +2979,7 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                       )}
                     </div>
 
-                    {previewInvoice.txType === 'sale' && (
+                    {(previewInvoice.txType === 'sale' || previewInvoice.txType === 'sales_return') && (
                       <div className="flex flex-wrap items-center gap-1.5 text-xs">
                         <span className="font-bold text-slate-700">সিল / শাখা:</span>
                         <div className="inline-flex rounded-md border border-slate-300 p-0.5 bg-white shadow-2xs">
@@ -2918,61 +3113,65 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                       </div>
                     </div>
                   ) : (
-                    <div className={`border-b-2 border-slate-900 ${isDense ? 'pb-2 mb-2' : 'pb-3 mb-3'}`}>
-                      <div className="flex flex-col sm:flex-row sm:items-stretch justify-between gap-3 bg-white">
-                        {/* Left Doctor / Shop Info */}
-                        <div className="text-left space-y-0.5 sm:max-w-[48%] flex items-start gap-3">
+                    <div className={isDense ? 'mb-0' : 'mb-0'}>
+                      {/* Top Thin Teal Accent Rule */}
+                      <div className="h-1.5 bg-gradient-to-r from-[#1b6b57] via-[#2a6d70] to-[#1b6b57] rounded-t" />
+                      <div className="flex flex-col sm:flex-row sm:items-stretch justify-between gap-3 bg-white pt-2 pb-2.5">
+                        {/* Left Doctor / Shop Info (Crimson/Maroon Accent) */}
+                        <div className="text-left space-y-0.5 sm:w-[44%] flex items-start gap-2.5">
                           {customSettings?.logoImageDataUrl && (
                             <img
                               src={customSettings.logoImageDataUrl}
                               alt="Shop Logo"
-                              className="w-14 h-14 object-contain rounded border border-teal-200 bg-white p-0.5 shrink-0"
+                              className="w-12 h-12 object-contain rounded border border-teal-200 bg-white p-0.5 shrink-0"
                             />
                           )}
-                          <div>
-                            <h3 className={`font-black text-rose-900 tracking-tight ${isDense ? 'text-base sm:text-lg' : 'text-xl'}`}>
-                              {customSettings?.invoiceTitle || (currentSeal === 'iqbal_pharmacy' ? 'ডেন্টিস্ট:- ইকবাল মাহমুদ' : sealConfig.title)}
-                            </h3>
-                            <div className={`font-semibold text-slate-800 leading-snug space-y-0.5 ${isDense ? 'text-[9.5px]' : 'text-[11px]'}`}>
-                              <div className={`font-bold text-teal-900 ${isDense ? 'text-[10px]' : 'text-[11.5px]'}`}>
-                                {customSettings?.tagline || 'ডি.এম.টি.ডি (ডেন্টাল) · এল.এম.এ.এফ (ঢাকা) · আর.এম.পি (ঢাকা)'}
+                          <div className="flex-1">
+                            <div className="border-t-2 border-[#2a6d70] pt-1">
+                              <h3 className={`font-black text-[#8b1538] tracking-tight leading-tight ${isDense ? 'text-base sm:text-lg' : 'text-xl'}`}>
+                                {customSettings?.invoiceTitle || (currentSeal === 'iqbal_pharmacy' ? 'ডেন্টিস্ট: ইকবাল মাহমুদ' : 'ডেন্টিস্ট: ইকবাল মাহমুদ')}
+                              </h3>
+                            </div>
+                            <div className={`font-semibold text-slate-800 leading-snug space-y-0.5 ${isDense ? 'text-[9.5px]' : 'text-[10.5px]'}`}>
+                              <div className="font-bold text-slate-900">
+                                {customSettings?.tagline || 'ডি.এম.টি.ডি (ডেন্টাল) · এস.ডি.এম.এস (ঢাকা) · এস.ডি.এস.পি (ঢাকা)'}
                               </div>
-                              <div className="text-slate-700 font-medium">
-                                ফার্মাসিস্ট · ওরাল এন্ড ডেন্টাল টেকনোলজিষ্ট
+                              <div className="text-[#1b6b57] font-extrabold">
+                                ফার্মাসিস্ট: {sealConfig.title}
                               </div>
-                              <div className={`font-mono font-bold text-slate-900 ${isDense ? 'text-[10px] pt-0.5' : 'text-xs pt-0.5'}`}>
+                              <div className="text-slate-800 font-semibold">
+                                ওরাল এন্ড ডেন্টাল টেকনোলজিষ্ট
+                              </div>
+                              <div className={`font-mono font-black text-[#8b1538] ${isDense ? 'text-[10px]' : 'text-[11px] pt-0.5'}`}>
                                 মোবাইল: {customSettings?.phone || activeBranch?.phone || shopProfile.phone || '01812-358839, 01315645076'}
-                              </div>
-                              <div className={`font-bold text-teal-800 ${isDense ? 'text-[10px]' : 'text-[11px]'}`}>
-                                শাখা / ঠিকানা: {customSettings?.address || sealConfig.location || activeBranch?.address || shopProfile.address}
                               </div>
                             </div>
                           </div>
                         </div>
 
-                        {/* Right Chambers Box (Dark Teal Box - clean without visiting times) */}
-                        <div className={`bg-[#2a6d70] text-white rounded-md flex-1 space-y-1 shadow-xs ${isDense ? 'p-2 text-[10px]' : 'p-2.5 sm:p-3 text-xs'}`}>
-                          <div className="text-center font-bold text-xs text-amber-200 border-b border-teal-600/60 pb-0.5">
-                            শাখা ও চেম্বার:
+                        {/* Right Chambers Box (Dark Teal #2a6d70 2-Col Box) */}
+                        <div className={`bg-[#2a6d70] text-white rounded-md flex-1 space-y-1 shadow-xs ${isDense ? 'p-2 text-[10px]' : 'p-2.5 text-xs'}`}>
+                          <div className="text-center font-extrabold text-xs text-teal-100 border-b border-teal-400/40 pb-0.5">
+                            চেম্বার:
                           </div>
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[10px] leading-tight">
                             {/* Chamber 2 */}
-                            <div className="border-b sm:border-b-0 sm:border-r border-teal-500/50 pb-1 sm:pb-0 sm:pr-2">
-                              <div className="font-bold text-emerald-100">ইকবাল ডেন্টাল কেয়ার-২</div>
+                            <div className="border-b sm:border-b-0 sm:border-r border-teal-400/40 pb-1 sm:pb-0 sm:pr-2">
+                              <div className="font-bold text-white text-[11px]">ইকবাল ডেন্টাল কেয়ার-২</div>
                               <div className="text-[9.5px] text-teal-100">(ওদারহাট ডেন্টাল কেয়ার)</div>
-                              <div className="mt-0.5 text-teal-100 text-[9.5px] leading-snug">
-                                উদয় সাধুরহাট,পশ্চিম বাজার, পানা মিয়া স্কুল গেইট (ইউনিয়ন পরিষদ রোড), সদর,নোয়াখালী।
+                              <div className="mt-0.5 text-teal-50/90 text-[9px] leading-snug">
+                                উদয় সাধুরহাট, পশ্চিম বাজার, পানা মিয়া স্কুল গেইট (ইউনিয়ন পরিষদ রোড), সদর, নোয়াখালী।
                               </div>
                             </div>
 
                             {/* Chamber 1 */}
                             <div className="sm:pl-1">
-                              <div className="font-bold text-emerald-100">ইকবাল ডেন্টাল কেয়ার-১</div>
-                              <div className="mt-0.5 text-teal-100 text-[9.5px] leading-snug">
+                              <div className="font-bold text-white text-[11px]">ইকবাল ডেন্টাল কেয়ার-১</div>
+                              <div className="mt-0.5 text-teal-50/90 text-[9.5px] leading-snug">
                                 নতুনহাট, চন্দ্রগঞ্জ, লক্ষ্মীপুর।
                               </div>
-                              <div className="mt-0.5 text-[9.5px] text-teal-200 border-t border-teal-600/50 pt-0.5">
-                                ফার্মেসী শাখা: {customSettings?.invoiceTitle || activeBranch?.name || shopProfile.shopName || 'ইকবাল ফার্মেসী'}, {customSettings?.address || activeBranch?.address || shopProfile.address || 'নতুনহাট, চন্দ্রগঞ্জ, লক্ষ্মীপুর'}
+                              <div className="mt-1 text-[9px] text-teal-100 border-t border-teal-400/40 pt-0.5">
+                                {sealConfig.location}
                               </div>
                             </div>
                           </div>
@@ -3050,181 +3249,170 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                       </div>
                     </div>
                   ) : (
-                    <div className={`bg-pink-50/70 border border-pink-200 rounded-lg ${isDense ? 'p-1.5 mb-1.5' : 'p-2.5 mb-2.5'}`}>
-                      <div className={`grid grid-cols-2 sm:grid-cols-4 gap-2 ${isDense ? 'text-[10px]' : 'text-xs'}`}>
-                        <div className="space-y-0.5">
-                          <span className="text-slate-500 text-[9.5px] block">
-                            Name (রোগী / ক্রেতার নাম):
-                          </span>
-                          <span className="font-bold text-slate-900 block truncate text-xs sm:text-[13px]">
-                            {previewInvoice.partyName || 'সাধারণ ক্রেতা (Walk-in)'}
-                          </span>
-                          <span className="text-slate-500 text-[9.5px] block font-mono">
-                            ফোন: {previewInvoice.partyPhone || 'N/A'}
-                          </span>
-                        </div>
-
-                        <div className="space-y-0.5">
-                          <span className="text-slate-500 text-[9.5px] block">
-                            Age & Sex (বয়স ও লিঙ্গ):
-                          </span>
-                          <span className="font-bold text-slate-900 block text-xs sm:text-[13px]">
-                            {previewInvoice.patientAge ? `${previewInvoice.patientAge} বছর` : '—'} ·{' '}
+                    <div className={`bg-[#f4c6de] border-y border-[#df9ec0] px-3 py-1.5 mb-0 text-slate-900 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 ${isDense ? 'text-[10.5px]' : 'text-xs'}`}>
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                        <span>
+                          <strong className="italic">Name:</strong>{' '}
+                          <span className="font-bold">{previewInvoice.partyName || 'সাধারণ ক্রেতা'}</span>
+                          {previewInvoice.partyPhone && (
+                            <span className="ml-1 font-mono text-[10px] text-slate-700">({previewInvoice.partyPhone})</span>
+                          )}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-x-3.5 gap-y-0.5">
+                        <span>
+                          <strong className="italic">Age:</strong>{' '}
+                          <span className="font-semibold">{previewInvoice.patientAge ? `${previewInvoice.patientAge}` : '—'}</span>
+                        </span>
+                        <span>
+                          <strong className="italic">Sex:</strong>{' '}
+                          <span className="font-semibold">
                             {previewInvoice.patientSex === 'Female'
-                              ? 'মহিলা'
+                              ? 'Female'
                               : previewInvoice.patientSex === 'Other'
                               ? 'Other'
-                              : 'পুরুষ'}
+                              : 'Male'}
                           </span>
-                          <span className="text-slate-500 text-[9.5px] block">
-                            ঠিকানা: {previewInvoice.selectedSeal === 'dental_care_2' ? 'নোয়াখালী সদর' : 'চন্দ্রগঞ্জ, লক্ষ্মীপুর'}
-                          </span>
-                        </div>
-
-                        <div className="space-y-0.5">
-                          <span className="text-slate-500 text-[9.5px] block">
-                            Invoice No (চালান / মেমো নং):
-                          </span>
-                          <span className="font-mono font-bold text-slate-900 block text-xs sm:text-[13px]">
-                            {previewInvoice.invoiceNo}
-                          </span>
-                          <span className="text-slate-500 text-[9.5px] block font-mono">
-                            তারিখ: {previewInvoice.dateStr || getTodayDateStr()}
-                          </span>
-                        </div>
-
-                        <div className="space-y-0.5">
-                          <span className="text-slate-500 text-[9.5px] block">
-                            {previewInvoice.txType === 'sale' && !invoicePrintWithPrice
-                              ? 'Served By & Memo Type:'
-                              : 'Served By & Payment:'}
-                          </span>
-                          <span className="font-semibold text-slate-800 block text-[11px]">
-                            অপারেটর: {previewInvoice.staffRole === 'owner' ? 'Owner' : previewInvoice.staffName || 'Staff'}
-                          </span>
-                          {previewInvoice.txType === 'sale' && !invoicePrintWithPrice ? (
-                            <span className="font-bold text-amber-800 block text-[11px]">
-                              ডেলিভারি চালান (দাম ছাড়া)
-                            </span>
-                          ) : (
-                            <span className="font-mono font-bold text-emerald-800 block text-[11px]">
-                              {previewInvoice.paymentMethod.toUpperCase()} ·{' '}
-                              <span
-                                className={
-                                  previewInvoice.dueAmount > 0
-                                    ? 'text-red-600'
-                                    : previewInvoice.reconciledIntoInvoiceNo
-                                    ? 'text-indigo-700 font-sans'
-                                    : 'text-emerald-700'
-                                }
-                              >
-                                {previewInvoice.dueAmount > 0
-                                  ? 'বকেয়া (DUE)'
-                                  : previewInvoice.reconciledIntoInvoiceNo
-                                  ? `সমন্বয় করা হয়েছে ${previewInvoice.reconciledIntoInvoiceNo} নাম্বার ইনভয়েস এ (Due বাদ)`
-                                  : 'পরিশোধিত (PAID)'}
-                              </span>
-                            </span>
-                          )}
-                        </div>
+                        </span>
+                        <span>
+                          <strong className="italic">Date:</strong>{' '}
+                          <span className="font-mono font-bold">{previewInvoice.dateStr || getTodayDateStr()}</span>
+                        </span>
+                        <span className="font-mono text-[10px] px-1.5 py-0.2 bg-white/85 rounded border border-[#d082aa] font-bold">
+                          {previewInvoice.invoiceNo}
+                        </span>
+                        <span
+                          className={`font-mono text-[10px] px-1.5 py-0.2 rounded font-bold ${
+                            previewInvoice.txType === 'sales_return'
+                              ? 'bg-rose-700 text-white'
+                              : previewInvoice.txType === 'sale' && !invoicePrintWithPrice
+                              ? 'bg-amber-700 text-white'
+                              : previewInvoice.dueAmount > 0
+                              ? 'bg-rose-600 text-white'
+                              : previewInvoice.reconciledIntoInvoiceNo
+                              ? 'bg-indigo-700 text-white'
+                              : 'bg-[#1b6b57] text-white'
+                          }`}
+                        >
+                          {previewInvoice.txType === 'sales_return'
+                            ? 'CREDIT NOTE'
+                            : previewInvoice.txType === 'sale' && !invoicePrintWithPrice
+                            ? 'Rx PAD'
+                            : previewInvoice.dueAmount > 0
+                            ? 'DUE'
+                            : previewInvoice.reconciledIntoInvoiceNo
+                            ? 'সমন্বিত'
+                            : 'PAID'}
+                        </span>
                       </div>
                     </div>
                   )}
 
-                  {/* Two-Column Body: Clinical Findings & Vitals on Left, Medicines Table on Right */}
-                  <div className="flex flex-row gap-2.5 items-start mb-2">
-                    {/* Left Column: Clinical Findings & Vitals */}
-                    {previewInvoice.txType === 'sale' && (
-                      <div className={`w-[27%] shrink-0 border border-teal-300 rounded-md bg-teal-50/50 p-2 ${isDense ? 'text-[9px]' : 'text-[10px]'}`}>
-                        <div className="text-[10px] sm:text-[11px] font-bold text-teal-950 pb-1 border-b border-teal-300 mb-1.5 leading-snug">
-                          <div className="flex items-center gap-1 text-teal-900">
-                            <Stethoscope className="w-3.5 h-3.5 text-teal-700 shrink-0" />
-                            <span>ক্লিনিক্যাল পর্যবেক্ষণ</span>
-                          </div>
-                          <div className="text-[8.5px] text-teal-700 font-normal">
-                            ফার্মেসী ক্লিনিক্যাল পর্যবেক্ষণ ও ভাইটালস:
-                          </div>
-                          <div className="text-[7.5px] text-teal-800 font-normal mt-0.5">
-                            রক্তচাপ, সুগার, তাপমাত্রা ও পরামর্শ
-                          </div>
+                  {/* Two-Column Body: Pale-Yellow Clinical Sidebar on Left, Ice-Blue Rx / Items Table on Right */}
+                  <div className={`flex flex-row items-stretch ${previewInvoice.txType === 'purchase' ? 'gap-2.5 mb-2' : 'border-b border-slate-300'}`}>
+                    {/* Left Column: Clinical Findings & Vitals (Pale-Yellow #eef0aa matching reference pad) */}
+                    {(previewInvoice.txType === 'sale' || previewInvoice.txType === 'sales_return') && (
+                      <div className={`w-[26%] shrink-0 border-r-2 border-slate-500 bg-[#eef0aa] p-2.5 flex flex-col justify-between text-slate-900 ${isDense ? 'text-[9px]' : 'text-[10.5px]'}`}>
+                        <div>
+                          {currentSeal === 'iqbal_pharmacy' ? (
+                            <div className="space-y-1">
+                              <div className="font-extrabold text-[#1b6b57] border-b border-amber-700/20 pb-0.5 mb-1 text-[10px]">
+                                ফার্মেসী ভাইটালস:
+                              </div>
+                              {[
+                                'রক্তচাপ (BP)',
+                                'ডায়াবেটিস (RBS)',
+                                'তাপমাত্রা (Temp)',
+                                'ওজন (Weight)',
+                                'নাড়ির গতি (Pulse)',
+                                'প্রধান লক্ষণ (Symptoms)',
+                                'প্রাথমিক পরামর্শ (Advice)',
+                              ].map((key) => {
+                                const val = previewInvoice.dentalClinical?.[key];
+                                const hasVal = Boolean(val && val.trim().length > 0);
+                                return (
+                                  <div key={key} className="border-b border-amber-700/15 pb-0.5 leading-tight">
+                                    <div className="font-bold text-slate-900 flex items-center justify-between text-[9px] sm:text-[9.5px]">
+                                      <span>{key}:</span>
+                                      {hasVal && <span className="text-[#1b6b57] text-[8px] font-bold">✓</span>}
+                                    </div>
+                                    {hasVal && (
+                                      <div className="text-[9px] text-teal-950 font-mono font-semibold break-words">
+                                        {val}
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          ) : (
+                            <div className="space-y-1">
+                              {[
+                                'Pereocoronaties',
+                                'Pulpitis',
+                                'Calculus',
+                                'Gingivitis',
+                                'Caries',
+                                'Scaling',
+                                'Filling',
+                                'RCT',
+                                'Cap',
+                                'Bridge',
+                                'EXT',
+                                'Others',
+                              ].map((key) => {
+                                const val = previewInvoice.dentalClinical?.[key];
+                                const hasVal = Boolean(val && val.trim().length > 0);
+                                return (
+                                  <div key={key} className="border-b border-amber-700/15 pb-0.5 leading-tight">
+                                    <div className="font-bold text-slate-900 flex items-center justify-between text-[9.5px]">
+                                      <span>{key}:</span>
+                                      {hasVal && <span className="text-[#1b6b57] text-[8px] font-bold">✓</span>}
+                                    </div>
+                                    {hasVal && (
+                                      <div className="text-[8.5px] text-teal-950 font-mono font-semibold break-words">
+                                        {val}
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
                         </div>
 
-                        {currentSeal === 'iqbal_pharmacy' ? (
-                          <div className="space-y-1">
-                            {[
-                              'রক্তচাপ (BP)',
-                              'ডায়াবেটিস (RBS)',
-                              'তাপমাত্রা (Temp)',
-                              'ওজন (Weight)',
-                              'নাড়ির গতি (Pulse)',
-                              'প্রধান লক্ষণ (Symptoms)',
-                              'প্রাথমিক পরামর্শ (Advice)',
-                              'পরীক্ষা-নিরীক্ষা (Inv.)',
-                            ].map((key) => {
-                              const val = previewInvoice.dentalClinical?.[key];
-                              const hasVal = Boolean(val && val.trim().length > 0);
-                              return (
-                                <div key={key} className="border-b border-teal-100/70 pb-0.5 leading-tight">
-                                  <div className="font-bold text-slate-800 flex items-center justify-between text-[8.5px] sm:text-[9px]">
-                                    <span>{key}:</span>
-                                    {hasVal && <span className="text-teal-700 text-[8px] font-bold">✓</span>}
-                                  </div>
-                                  <div className="text-[8.5px] text-teal-950 font-mono mt-0.5 break-words">
-                                    {hasVal ? val : '...................'}
-                                  </div>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        ) : (
-                          <div className="space-y-0.5">
-                            <div className="text-[9px] font-bold text-amber-900 mb-1">
-                              🦷 ডেন্টাল ক্লিনিক্যাল পর্যবেক্ষণ:
+                        <div className="pt-4 mt-2 border-t border-amber-700/20">
+                          <div className="font-bold text-slate-900 text-[10px]">Inv.</div>
+                          {(previewInvoice.dentalClinical?.['Inv.'] ||
+                            previewInvoice.dentalClinical?.['পরীক্ষা-নিরীক্ষা (Inv.)']) && (
+                            <div className="text-[9px] font-mono text-teal-950 font-semibold break-words">
+                              {previewInvoice.dentalClinical?.['Inv.'] ||
+                                previewInvoice.dentalClinical?.['পরীক্ষা-নিরীক্ষা (Inv.)']}
                             </div>
-                            {[
-                              'Pereocoronaties',
-                              'Pulpitis',
-                              'Calculus',
-                              'Gingivitis',
-                              'Caries',
-                              'Scaling',
-                              'Filling',
-                              'RCT',
-                              'Cap',
-                              'Bridge',
-                              'EXT',
-                              'Others',
-                              'Inv.',
-                            ].map((key) => {
-                              const val = previewInvoice.dentalClinical?.[key];
-                              const hasVal = Boolean(val && val.trim().length > 0);
-                              return (
-                                <div key={key} className="border-b border-amber-100 pb-0.5 leading-tight">
-                                  <div className="font-bold text-slate-800 flex items-center justify-between text-[8px] sm:text-[8.5px]">
-                                    <span>{key}:</span>
-                                    {hasVal && <span className="text-emerald-700 text-[7.5px] font-bold">✓</span>}
-                                  </div>
-                                  <div className="text-[8px] text-amber-950 font-mono break-words">
-                                    {hasVal ? val : '...................'}
-                                  </div>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        )}
+                          )}
+                        </div>
                       </div>
                     )}
 
-                    {/* Right Column: Items Table (Full Width A4 Table with Clean Borders) */}
-                    <div className="flex-1 min-w-0">
-                      <div className="text-xs font-bold text-slate-800 mb-1">
-                        <span>
-                          {previewInvoice.txType === 'purchase'
-                            ? 'ক্রয়কৃত ওষুধের বিবরণ ও প্যাক হিসাব:'
-                            : previewInvoice.txType === 'sale' && !invoicePrintWithPrice
-                            ? 'বিতরণকৃত ওষুধের তালিকা (ডেলিভারি চালান):'
-                            : 'বিক্রয়কৃত ওষুধের তালিকা ও হিসাব:'}
-                        </span>
+                    {/* Right Column: Ice-Blue Rx & Items Table */}
+                    <div className={`flex-1 min-w-0 ${previewInvoice.txType === 'purchase' ? '' : 'bg-[#eef4f8] p-2.5 sm:p-3.5'}`}>
+                      <div className="flex items-center justify-between text-xs font-bold text-slate-800 mb-1.5">
+                        {previewInvoice.txType === 'purchase' ? (
+                          <span>ক্রয়কৃত ওষুধের বিবরণ ও প্যাক হিসাব:</span>
+                        ) : (
+                          <>
+                            <span className="text-2xl font-serif font-black italic text-slate-900 underline decoration-2 leading-none">
+                              R<sub>x</sub>
+                            </span>
+                            <span className="text-[10.5px] font-semibold text-slate-700">
+                              {previewInvoice.txType === 'sales_return'
+                                ? 'সেলস রিটার্ন / ক্রেডিট নোট'
+                                : !invoicePrintWithPrice
+                                ? 'ব্যবস্থাপত্র / ডেলিভারি চালান (দাম ছাড়া)'
+                                : `বিক্রয় মেমো · অপারেটর: ${previewInvoice.staffRole === 'owner' ? 'Owner' : previewInvoice.staffName || 'Staff'}`}
+                            </span>
+                          </>
+                        )}
                       </div>
 
                       {parsedPreviewItems.length > 0 ? (
@@ -3445,8 +3633,8 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                             ঔষধ প্রশাসন বিধিমালা অনুযায়ী সেন্ট্রাল ডাটাবেস ও ফার্মেসী স্টকে যথাযথভাবে তালিকাভুক্ত।
                           </div>
                         ) : (
-                          <div className={`bg-[#2e7d32] text-white text-center font-bold rounded tracking-wide shadow-2xs ${isDense ? 'py-1 px-2 text-[10px]' : 'py-1.5 px-3 text-xs'}`}>
-                            পরবর্তী সাক্ষাতের সময় ব্যবস্থাপত্র সঙ্গে আনবেন।
+                          <div className={`bg-[#1b6b57] text-white text-center font-bold rounded tracking-wide shadow-2xs ${isDense ? 'py-1 px-2 text-[10px]' : 'py-1.5 px-3 text-xs'}`}>
+                            পরবর্তী সাক্ষাতের সময় ব্যবস্থাপত্র সঙ্গে আনবেন।
                           </div>
                         )}
                       </div>
@@ -3846,7 +4034,7 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                     ইনভয়েস এডিট করুন
                   </button>
                 )}
-                {previewInvoice.txType === 'sale' ? (
+                {(previewInvoice.txType === 'sale' || previewInvoice.txType === 'sales_return') ? (
                   <>
                     <button
                       type="button"
@@ -4130,6 +4318,192 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
         inventory={inventory}
         shopProfile={shopProfile}
       />
+
+      {/* Sales Return / Credit Note Modal */}
+      {returnTargetTx && onCreateSalesReturn && (() => {
+        const parsedLines = parseTransactionItemsDetailed(returnTargetTx.itemsSummary || '', catalog);
+        const returnableLines = parsedLines
+          .map((p, idx) => ({ p, idx }))
+          .filter(
+            ({ p }) =>
+              p.formPrefix !== 'due' &&
+              !isDueEntryItem({
+                brandName: p.cleanName || p.brandAndStrength,
+                formPrefix: p.formPrefix,
+              })
+          );
+        const totalReturnValue = returnableLines.reduce((acc, { p, idx }) => {
+          const rq = Math.max(0, Math.min(p.qty, Number(returnQtyMap[idx] || 0)));
+          return acc + rq * (p.unitPrice || 0);
+        }, 0);
+        const roundedRefund = roundFinalBillAmount(totalReturnValue);
+
+        return (
+          <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4 no-print">
+            <div className="bg-[#112620] text-emerald-50 border border-emerald-800/60 rounded-xl max-w-xl w-full p-5 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+              <div className="flex items-center justify-between pb-3 border-b border-emerald-800/50">
+                <div>
+                  <h3 className="text-base font-bold text-white flex items-center gap-2">
+                    <RotateCcw className="w-4 h-4 text-rose-300" />
+                    সেলস রিটার্ন / ক্রেডিট নোট ({returnTargetTx.invoiceNo})
+                  </h3>
+                  <p className="text-xs text-emerald-300/75 mt-0.5">
+                    ক্রেতা: {returnTargetTx.partyName} · ফেরত দেওয়া ওষুধ সরাসরি স্টকে ফেরত যোগ হবে
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setReturnTargetTx(null)}
+                  className="p-1.5 rounded-lg bg-[#0E241E] text-emerald-300 hover:text-white cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {returnableLines.length === 0 ? (
+                <div className="p-4 text-xs text-amber-200 bg-amber-950/40 border border-amber-700/50 rounded-lg">
+                  এই ইনভয়েসে ফেরতযোগ্য কোনো ওষুধ পাওয়া যায়নি।
+                </div>
+              ) : (
+                <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                  {returnableLines.map(({ p, idx }) => {
+                    const rq = Math.max(0, Math.min(p.qty, Number(returnQtyMap[idx] || 0)));
+                    return (
+                      <div
+                        key={idx}
+                        className="flex items-center justify-between gap-2 p-2.5 bg-[#0E241E] border border-emerald-800/50 rounded-lg text-xs"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="font-bold text-white truncate">{p.cleanName || p.brandAndStrength}</div>
+                          <div className="text-[11px] text-emerald-300/75 font-mono tabular-nums">
+                            বিক্রিত: {p.qty} পিস · দর ৳{formatCleanMoney(p.unitPrice || 0)}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setReturnQtyMap((prev) => ({ ...prev, [idx]: Math.max(0, rq - 1) }))}
+                            className="w-6 h-6 rounded bg-[#0A1915] border border-emerald-800/60 text-white flex items-center justify-center cursor-pointer"
+                          >
+                            <Minus className="w-3 h-3" />
+                          </button>
+                          <input
+                            type="number"
+                            min={0}
+                            max={p.qty}
+                            value={rq}
+                            onChange={(e) => {
+                              const val = Math.max(0, Math.min(p.qty, parseInt(e.target.value, 10) || 0));
+                              setReturnQtyMap((prev) => ({ ...prev, [idx]: val }));
+                            }}
+                            className="w-12 py-1 text-center font-mono tabular-nums font-bold text-white bg-[#0A1915] border border-emerald-800/60 rounded"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setReturnQtyMap((prev) => ({ ...prev, [idx]: Math.min(p.qty, rq + 1) }))}
+                            className="w-6 h-6 rounded bg-[#0A1915] border border-emerald-800/60 text-white flex items-center justify-center cursor-pointer"
+                          >
+                            <Plus className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setReturnQtyMap((prev) => ({ ...prev, [idx]: p.qty }))}
+                            className="px-1.5 py-1 text-[10px] font-bold bg-[#153D32] text-[#45EBBE] rounded cursor-pointer"
+                          >
+                            সব
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <div>
+                  <label className="block text-emerald-200/80 mb-1">ফেরতের কারণ</label>
+                  <input
+                    type="text"
+                    value={returnReason}
+                    onChange={(e) => setReturnReason(e.target.value)}
+                    className="w-full px-3 py-2 bg-[#0A1915] text-white border border-emerald-800/60 rounded-lg focus:outline-none focus:border-[#24CFA4]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-emerald-200/80 mb-1">ফেরত মাধ্যম (Refund)</label>
+                  <select
+                    value={returnMethod}
+                    onChange={(e) => setReturnMethod(e.target.value as Transaction['paymentMethod'])}
+                    className="w-full px-3 py-2 bg-[#0A1915] text-white border border-emerald-800/60 rounded-lg focus:outline-none focus:border-[#24CFA4]"
+                  >
+                    <option value="cash">নগদ ফেরত (Cash)</option>
+                    <option value="bkash">bKash</option>
+                    <option value="nagad">Nagad</option>
+                    <option value="due">বকেয়া সমন্বয় (Due Adjust)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="p-3 bg-[#0E241E] border border-emerald-800/50 rounded-lg flex items-center justify-between">
+                <span className="text-xs font-bold text-emerald-200">মোট ক্রেডিট নোট / ফেরত মূল্য:</span>
+                <span className="text-lg font-extrabold font-mono tabular-nums text-rose-300">
+                  ৳{formatCleanMoney(roundedRefund)}
+                </span>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-emerald-800/50">
+                <button
+                  type="button"
+                  onClick={() => setReturnTargetTx(null)}
+                  className="px-4 py-2 text-xs font-semibold text-emerald-200 bg-[#0E241E] rounded-lg border border-emerald-800/60 cursor-pointer"
+                >
+                  বাতিল
+                </button>
+                <button
+                  type="button"
+                  disabled={submittingReturn || roundedRefund <= 0}
+                  onClick={async () => {
+                    const selectedItems = returnableLines
+                      .map(({ p, idx }) => {
+                        const rq = Math.max(0, Math.min(p.qty, Number(returnQtyMap[idx] || 0)));
+                        return rq > 0
+                          ? {
+                              brandName: p.cleanName || p.brandAndStrength,
+                              medicineId: p.matchedMedicine?.id,
+                              qty: rq,
+                              unitPrice: p.unitPrice || 0,
+                            }
+                          : null;
+                      })
+                      .filter(Boolean) as Array<{ brandName: string; medicineId?: string; qty: number; unitPrice: number }>;
+                    if (selectedItems.length === 0) return;
+                    setSubmittingReturn(true);
+                    try {
+                      const creditTx = await onCreateSalesReturn({
+                        originalTx: returnTargetTx,
+                        returnItems: selectedItems,
+                        refundAmount: roundedRefund,
+                        reason: returnReason.trim() || 'কাস্টমার ফেরত',
+                        refundMethod: returnMethod,
+                      });
+                      setReturnTargetTx(null);
+                      if (creditTx) {
+                        setInvoicePrintWithPrice(true);
+                        setPreviewInvoice(creditTx);
+                      }
+                    } finally {
+                      setSubmittingReturn(false);
+                    }
+                  }}
+                  className="px-4 py-2 text-xs font-extrabold bg-[#24CFA4] hover:bg-[#1EC097] text-[#042A21] rounded-lg cursor-pointer disabled:opacity-40"
+                >
+                  {submittingReturn ? 'প্রসেস হচ্ছে...' : 'রিটার্ন ও ক্রেডিট নোট নিশ্চিত করুন'}
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

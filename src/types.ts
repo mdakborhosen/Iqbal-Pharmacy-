@@ -53,6 +53,7 @@ export interface MedicineCatalogItem {
   medexUrl?: string;
   medexLastSyncedMs?: number;
   source?: 'medex' | 'custom' | 'catalog';
+  barcode?: string;
 }
 
 export interface ShopNotice {
@@ -145,6 +146,7 @@ export interface InventoryItem {
   batchNo: string;
   expiryDate: string;
   shelfLocation: string;
+  barcode?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
   updatedAtMs?: number;
@@ -160,6 +162,8 @@ export interface Customer {
   totalPurchased: number;
   totalPaid: number;
   totalDue: number;
+  creditLimit?: number;
+  loyaltyPoints?: number;
   createdAt?: unknown;
   updatedAt?: unknown;
   updatedAtMs?: number;
@@ -220,7 +224,7 @@ export interface Transaction {
   id: string;
   shopId?: string;
   ownerId: string;
-  txType: 'sale' | 'purchase' | 'due_payment' | 'due_collection';
+  txType: 'sale' | 'purchase' | 'due_payment' | 'due_collection' | 'sales_return';
   invoiceNo: string;
   dateStr: string;
   partyId: string;
@@ -252,6 +256,13 @@ export interface Transaction {
   reconciledFromInvoices?: ReconciledInvoiceRef[]; // নতুন বিলে কোন কোন পূর্বের ইনভয়েস সমন্বয় হয়েছে
   reconciledIntoInvoiceNo?: string; // যে নতুন ইনভয়েসে এই বকেয়া যুক্ত করে সমন্বয় করা হয়েছে
   reconciledIntoTxId?: string;
+  returnForInvoiceNo?: string;
+  returnForTxId?: string;
+  returnReason?: string;
+  prescriptionImageDataUrl?: string;
+  loyaltyPointsEarned?: number;
+  loyaltyPointsRedeemed?: number;
+  loyaltyDiscountAmount?: number;
   createdAt?: unknown;
   updatedAt?: unknown;
   updatedAtMs?: number;
@@ -406,7 +417,8 @@ export interface StaffMember {
   isMandatoryOwner?: boolean; // Exactly one mandatory owner (যাকে ডিলিট করা যাবে না)
   phone: string;
   email?: string; // Email / Gmail for staff login
-  password?: string; // Password for staff login
+  password?: string; // Transient password field only during creation/edit form submit (never persisted in plaintext)
+  hasPassword?: boolean;
   shift: string;
   counterName: string;
   active: boolean;
@@ -624,5 +636,84 @@ export interface PurchaseCartItem {
   customLineTotal?: number; // কাস্টম লাইন মোট মূল্য ৳ (Custom Price / Line Total)
   reconcilePreviousInvoices?: boolean; // যোগকৃত Due পূর্বের ইনভয়েসের সাথে সমন্বয় হবে কিনা
   reconcileInvoiceIds?: string[]; // কোন কোন পূর্বের ইনভয়েস সমন্বয় হবে
+}
+
+export interface AuditLogEntry {
+  id: string;
+  shopId?: string;
+  actorName: string;
+  actorRole: string;
+  actionType:
+    | 'auth_login'
+    | 'auth_register'
+    | 'sale_create'
+    | 'sale_edit'
+    | 'sale_delete'
+    | 'sales_return'
+    | 'purchase_create'
+    | 'due_settlement'
+    | 'price_change'
+    | 'stock_adjust'
+    | 'cash_closing'
+    | 'delivery_order'
+    | 'snapshot_restore';
+  targetId?: string;
+  targetLabel?: string;
+  summary: string;
+  amount?: number;
+  timestampMs: number;
+  dateStr: string;
+}
+
+export interface CashClosingRecord {
+  id: string;
+  shopId?: string;
+  dateStr: string;
+  closedAtMs: number;
+  closedBy: string;
+  openingCash: number;
+  cashSalesTotal: number;
+  cashDueCollected: number;
+  cashPurchasesPaid: number;
+  cashRefundsPaid: number;
+  expectedCash: number;
+  countedCash: number;
+  variance: number;
+  notes?: string;
+  denominationBreakdown?: Record<string, number>;
+}
+
+export type DeliveryOrderStatus =
+  | 'pending'
+  | 'confirmed'
+  | 'packing'
+  | 'out_for_delivery'
+  | 'delivered'
+  | 'cancelled';
+
+export interface HomeDeliveryOrder {
+  id: string;
+  shopId?: string;
+  orderNo: string;
+  customerName: string;
+  customerPhone: string;
+  deliveryAddress: string;
+  requestedItemsText: string;
+  estimatedTotal?: number;
+  prescriptionImageDataUrl?: string;
+  notes?: string;
+  status: DeliveryOrderStatus;
+  createdAtMs: number;
+  updatedAtMs: number;
+  convertedInvoiceNo?: string;
+}
+
+export interface SyncSnapshotRecord {
+  id: string;
+  createdAtMs: number;
+  reason: string;
+  inventoryCount: number;
+  transactionsCount: number;
+  customersCount: number;
 }
 

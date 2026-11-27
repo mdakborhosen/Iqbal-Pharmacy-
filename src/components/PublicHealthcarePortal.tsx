@@ -23,12 +23,16 @@ import {
   Check,
   QrCode,
   Bell,
-  Megaphone
+  Megaphone,
+  Truck,
+  Upload,
+  Package
 } from 'lucide-react';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase';
 import { Transaction, ShopProfile, ShopNotice } from '../types';
 import { InvoiceVerificationModal } from './InvoiceVerificationModal';
+import { submitPublicDeliveryOrder } from '../utils/persistentStorage';
 
 export interface DentalService {
   id: string;
@@ -1209,6 +1213,11 @@ export const PublicHealthcarePortal: React.FC<PublicHealthcarePortalProps> = ({
           </div>
         </section>
 
+        {/* 4B. Home Delivery & Online Prescription Medicine Order */}
+        <section id="home-delivery" className="scroll-mt-20">
+          <PublicHomeDeliveryCard />
+        </section>
+
         {/* 5. Online Appointment & Consultation Inquiry Form */}
         <section id="contact" className="scroll-mt-20">
           <div className="bg-[#112620] text-white rounded-2xl p-6 sm:p-10 shadow-lg border border-emerald-800/60">
@@ -1515,3 +1524,266 @@ export const PublicHealthcarePortal: React.FC<PublicHealthcarePortalProps> = ({
     </div>
   );
 };
+
+async function compressPrescriptionPhoto(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('ফাইল পড়তে ব্যর্থ হয়েছে'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('ছবিটি সঠিক ফরম্যাটে নেই'));
+      img.onload = () => {
+        const maxDim = 1024;
+        const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+        const w = Math.max(1, Math.round((img.width || 1) * scale));
+        const h = Math.max(1, Math.round((img.height || 1) * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('ছবি প্রসেস করা যায়নি'));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+        let quality = 0.78;
+        let dataUrl = canvas.toDataURL('image/jpeg', quality);
+        while (dataUrl.length > 390000 && quality > 0.35) {
+          quality -= 0.12;
+          dataUrl = canvas.toDataURL('image/jpeg', quality);
+        }
+        resolve(dataUrl);
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+const PublicHomeDeliveryCard: React.FC = () => {
+  const [customerName, setCustomerName] = useState('');
+  const [customerPhone, setCustomerPhone] = useState('');
+  const [deliveryAddress, setDeliveryAddress] = useState('');
+  const [requestedItemsText, setRequestedItemsText] = useState('');
+  const [notes, setNotes] = useState('');
+  const [prescriptionImageDataUrl, setPrescriptionImageDataUrl] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [createdOrderNo, setCreatedOrderNo] = useState<string | null>(null);
+
+  const handlePhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setErrorMsg(null);
+    try {
+      const compressed = await compressPrescriptionPhoto(file);
+      setPrescriptionImageDataUrl(compressed);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'ছবি আপলোড করা যায়নি');
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    if (!customerName.trim() || !customerPhone.trim() || !deliveryAddress.trim()) {
+      setErrorMsg('অনুগ্রহ করে নাম, মোবাইল নম্বর এবং ডেলিভারির ঠিকানা লিখুন।');
+      return;
+    }
+    if (!requestedItemsText.trim() && !prescriptionImageDataUrl) {
+      setErrorMsg('অনুগ্রহ করে ওষুধের নাম লিখুন অথবা প্রেসক্রিপশনের ছবি আপলোড করুন।');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const order = await submitPublicDeliveryOrder({
+        shopId: 'shop_iqbal_pharmacy',
+        customerName: customerName.trim(),
+        customerPhone: customerPhone.trim(),
+        deliveryAddress: deliveryAddress.trim(),
+        requestedItemsText: requestedItemsText.trim() || 'প্রেসক্রিপশন ছবি অনুযায়ী ওষুধ',
+        notes: notes.trim() || undefined,
+        prescriptionImageDataUrl: prescriptionImageDataUrl || undefined,
+      });
+      setCreatedOrderNo(order.orderNo);
+      setCustomerName('');
+      setCustomerPhone('');
+      setDeliveryAddress('');
+      setRequestedItemsText('');
+      setNotes('');
+      setPrescriptionImageDataUrl('');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'অর্ডার পাঠাতে সমস্যা হয়েছে, অনুগ্রহ করে সরাসরি কল করুন।');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="bg-[#112620] text-white rounded-2xl p-6 sm:p-10 shadow-lg border border-emerald-800/60">
+      <div className="max-w-3xl mx-auto space-y-6">
+        <div className="text-center space-y-2">
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#153D32] text-[#45EBBE] text-xs font-semibold border border-emerald-700/60">
+            <Truck className="w-3.5 h-3.5" />
+            <span>হোম ডেলিভারি ও অনলাইন প্রেসক্রিপশন অর্ডার</span>
+          </span>
+          <h3 className="text-xl sm:text-3xl font-black text-white">
+            ঘরে বসে আসল ওষুধ ডেলিভারি নিন
+          </h3>
+          <p className="text-xs sm:text-sm text-emerald-200/75">
+            প্রেসক্রিপশনের ছবি অথবা ওষুধের তালিকা পাঠান—আমাদের ফার্মাসিস্ট দ্রুত যাচাই করে আপনার ঠিকানায় পৌঁছে দেবে।
+          </p>
+        </div>
+
+        {createdOrderNo && (
+          <div className="p-4 bg-[#153D32] border border-[#24CFA4]/70 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5 text-xs text-emerald-100">
+              <CheckCircle2 className="w-5 h-5 text-[#24CFA4] shrink-0 mt-0.5" />
+              <div>
+                <p className="font-extrabold text-[#45EBBE] text-sm">
+                  অর্ডার সফলভাবে গ্রহণ করা হয়েছে!
+                </p>
+                <p className="mt-0.5">
+                  আপনার অর্ডার নম্বর: <span className="font-mono font-black text-white">{createdOrderNo}</span> (স্ট্যাটাস: যাচাইয়ের অপেক্ষায়)
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setCreatedOrderNo(null)}
+              className="px-3 py-1.5 bg-[#0A1915] border border-emerald-700/60 rounded-lg text-xs font-bold text-[#45EBBE] hover:bg-[#0E241E] cursor-pointer shrink-0"
+            >
+              নতুন অর্ডার করুন
+            </button>
+          </div>
+        )}
+
+        {errorMsg && (
+          <div className="p-3 bg-rose-950/50 border border-rose-700/60 rounded-xl text-xs text-rose-200 font-semibold">
+            {errorMsg}
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-emerald-100 mb-1">
+                গ্রাহকের নাম *
+              </label>
+              <input
+                type="text"
+                value={customerName}
+                onChange={(e) => setCustomerName(e.target.value)}
+                placeholder="আপনার পূর্ণ নাম লিখুন"
+                className="w-full px-3.5 py-2.5 bg-[#0A1915] border border-emerald-800/60 rounded-xl text-sm text-white placeholder-emerald-200/40 focus:outline-none focus:border-[#24CFA4]"
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-emerald-100 mb-1">
+                মোবাইল নম্বর *
+              </label>
+              <input
+                type="tel"
+                value={customerPhone}
+                onChange={(e) => setCustomerPhone(e.target.value)}
+                placeholder="01XXX-XXXXXX"
+                className="w-full px-3.5 py-2.5 bg-[#0A1915] border border-emerald-800/60 rounded-xl text-sm text-white placeholder-emerald-200/40 focus:outline-none focus:border-[#24CFA4] font-mono"
+                required
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-emerald-100 mb-1">
+              বিস্তারিত ডেলিভারি ঠিকানা *
+            </label>
+            <input
+              type="text"
+              value={deliveryAddress}
+              onChange={(e) => setDeliveryAddress(e.target.value)}
+              placeholder="গ্রাম/মহল্লা, ওয়ার্ড/বাড়ি নং, নিকটস্থ পরিচিত স্থান"
+              className="w-full px-3.5 py-2.5 bg-[#0A1915] border border-emerald-800/60 rounded-xl text-sm text-white placeholder-emerald-200/40 focus:outline-none focus:border-[#24CFA4]"
+              required
+            />
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-emerald-100 mb-1">
+                প্রয়োজনীয় ওষুধের তালিকা
+              </label>
+              <textarea
+                rows={4}
+                value={requestedItemsText}
+                onChange={(e) => setRequestedItemsText(e.target.value)}
+                placeholder="যেমন: Napa Extra 1 পাতা, Seclo 20mg 1 পাতা, Orsaline-N 5 টি..."
+                className="w-full px-3.5 py-2.5 bg-[#0A1915] border border-emerald-800/60 rounded-xl text-sm text-white placeholder-emerald-200/40 focus:outline-none focus:border-[#24CFA4]"
+              />
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-semibold text-emerald-100 mb-1">
+                  প্রেসক্রিপশনের ছবি আপলোড (ঐচ্ছিক)
+                </label>
+                <label className="flex items-center justify-center gap-2 w-full px-3.5 py-3 bg-[#0A1915] hover:bg-[#0E241E] border border-dashed border-emerald-700/70 rounded-xl text-xs font-bold text-[#45EBBE] cursor-pointer transition-colors">
+                  <Upload className="w-4 h-4" />
+                  <span>{prescriptionImageDataUrl ? 'অন্য ছবি নির্বাচন করুন' : 'প্রেসক্রিপশন ছবি বাছাই করুন'}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handlePhotoChange}
+                    className="hidden"
+                  />
+                </label>
+                {prescriptionImageDataUrl && (
+                  <div className="mt-2 flex items-center gap-2 bg-[#0A1915] p-2 rounded-xl border border-emerald-800/60">
+                    <img
+                      src={prescriptionImageDataUrl}
+                      alt="প্রেসক্রিপশন প্রিভিউ"
+                      className="w-12 h-12 object-cover rounded-lg border border-emerald-800/50"
+                    />
+                    <span className="text-[11px] text-emerald-200 flex-1">প্রেসক্রিপশন সংযুক্ত হয়েছে</span>
+                    <button
+                      type="button"
+                      onClick={() => setPrescriptionImageDataUrl('')}
+                      className="p-1 text-rose-300 hover:text-rose-200 cursor-pointer"
+                      aria-label="Remove prescription image"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-emerald-100 mb-1">
+                  অতিরিক্ত নির্দেশনা (ঐচ্ছিক)
+                </label>
+                <input
+                  type="text"
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="যেমন: সন্ধ্যার পর ডেলিভারি দেবেন"
+                  className="w-full px-3.5 py-2 bg-[#0A1915] border border-emerald-800/60 rounded-xl text-sm text-white placeholder-emerald-200/40 focus:outline-none focus:border-[#24CFA4]"
+                />
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            disabled={submitting}
+            className="w-full py-3 px-5 bg-[#24CFA4] hover:bg-[#1EC097] disabled:opacity-60 text-[#042A21] rounded-xl font-black text-sm flex items-center justify-center gap-2 shadow-lg transition-colors cursor-pointer"
+          >
+            <Package className="w-4 h-4" />
+            <span>{submitting ? 'অর্ডার পাঠানো হচ্ছে...' : 'হোম ডেলিভারি অর্ডার কনফার্ম করুন'}</span>
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+};
+

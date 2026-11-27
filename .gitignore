@@ -6,3 +6,8 @@ coverage/
 *.log
 .env*
 !.env.example
+pharmacy-persistent-db.json
+.pharmacy-persistent-db.backup.json
+*.backup.json
+firebase-applet-config.json
+firebase-applet-config.*.json
