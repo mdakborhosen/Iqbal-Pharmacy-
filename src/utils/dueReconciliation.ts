@@ -1,5 +1,5 @@
 import { computePurchaseItemMetrics } from '../data/bdMedicines';
-import { parseTxDateMs, ReconciledInvoiceRef, Transaction } from '../types';
+import { parseTxDateMs, PurchaseCartItem, ReconciledInvoiceRef, Transaction } from '../types';
 import { isDueEntryItem } from './whatsappShare';
 
 export interface SupplierDueSummary {
@@ -285,7 +285,7 @@ export function reconcilePreviousInvoicesForOrder(params: {
     if (item.reconcilePreviousInvoices === false) continue;
     const itemAmount =
       targetType === 'purchase'
-        ? computePurchaseItemMetrics(item as any).lineTotal
+        ? computePurchaseItemMetrics(item as PurchaseCartItem).lineTotal
         : Number(((Number(item.unitPrice) || 0) * Math.max(1, Number(item.qty) || 1)).toFixed(2));
     if (itemAmount > 0) {
       remainingBudget = Number((remainingBudget + itemAmount).toFixed(2));

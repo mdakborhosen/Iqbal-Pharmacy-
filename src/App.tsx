@@ -70,6 +70,13 @@ import { MedicineCompareView } from './components/MedicineCompareView';
 import { PosAndDailyAccountsView } from './components/PosAndDailyAccountsView';
 import { StaffAndShopView } from './components/StaffAndShopView';
 import { PublicHealthcarePortal } from './components/PublicHealthcarePortal';
+import { AnalyticsAndChartsPanel } from './components/AnalyticsAndChartsPanel';
+import { CashClosingModal } from './components/CashClosingModal';
+import { AuditAndControlledRegisterModal } from './components/AuditAndControlledRegisterModal';
+import { DeliveryOrdersModal } from './components/DeliveryOrdersModal';
+import { ExpiryAndReorderModal } from './components/ExpiryAndReorderModal';
+import { generateSafeId, generateSafeInvoiceSuffix } from './utils/safeId';
+import { calculateLoyaltyEarned, detectPharmacyAnomalies } from './utils/pharmacyIntelligence';
 import { searchMedexLiveFromApi, syncMedexPricesFromApi } from './utils/medexLiveClient';
 import { isDueEntryItem, orderCartItemsWithDueLast } from './utils/whatsappShare';
 import {
@@ -134,41 +141,63 @@ import {
 } from './firebase';
 import { useOnlineStatus, usePWAInstall } from './hooks/usePWAInstall';
 import {
+  AuditLogEntry,
+  canRoleViewCostAndProfit,
   CartItem,
+  CashClosingRecord,
+  ClinicalAppointment,
   Customer,
   CustomMedicine,
+  DentalClinicalRecord,
+  HeldPosCart,
+  HomeDeliveryOrder,
   InventoryItem,
   InvoiceSealType,
   MedicineCatalogItem,
   MedicineVariant,
   PriceAlert,
   PriceWatch,
+  PricingTier,
   PurchaseCartItem,
+  PurchaseOrderRecord,
   PurchasePackUnit,
   isMandatoryOwner,
   isMasterAppOwner,
   isStrictPlatformAdmin,
+  ShopExpense,
   ShopNotice,
   ShopProfile,
   ShopRegistration,
+  StaffAttendanceRecord,
   StaffMember,
+  StockTransferRecord,
   SupplierPharmacy,
   Transaction,
   compareTransactionsByDate,
   sortTransactionsByDate,
 } from './types';
 import {
+  AiPrescriptionItem,
+  AuthBootstrapStatus,
+  bootstrapAdminAccount,
   downloadPharmacyBackupJson,
+  fetchAuditLogs,
+  fetchAuthBootstrapStatus,
+  fetchCashClosings,
+  fetchDeliveryOrders,
   fetchGlobalCloudUsers,
   fetchServerPharmacyState,
   fetchServerShopRegistrations,
+  getInMemoryAuthToken,
   loadIndexedDbSnapshot,
   loginViaServerApi,
   parsePharmacyBackupJson,
   PharmacyPersistentState,
+  postAuditLog,
   pushServerPharmacyState,
   registerGlobalCloudUser,
   saveIndexedDbSnapshot,
+  updateDeliveryOrderStatus,
   updateServerShopRegistrationStatus,
   upsertServerShopRegistration,
 } from './utils/persistentStorage';
@@ -198,6 +227,15 @@ const STORAGE_KEYS = {
   PRICE_WATCHES: 'pharma_pos_bd_v3_price_watches',
   PRICE_ALERTS: 'pharma_pos_bd_v3_price_alerts',
   SUPPLIER_PHARMACIES: 'pharma_pos_bd_v3_supplier_pharmacies',
+  EXPENSES: 'pharma_pos_bd_v3_expenses',
+  STOCK_TRANSFERS: 'pharma_pos_bd_v3_stock_transfers',
+  PURCHASE_ORDERS: 'pharma_pos_bd_v3_purchase_orders',
+  ATTENDANCE: 'pharma_pos_bd_v3_attendance',
+  APPOINTMENTS: 'pharma_pos_bd_v3_appointments',
+  HELD_CARTS: 'pharma_pos_bd_v3_held_carts',
+  AUDIT_LOGS: 'pharma_pos_bd_v3_audit_logs',
+  CASH_CLOSINGS: 'pharma_pos_bd_v3_cash_closings',
+  DELIVERY_ORDERS: 'pharma_pos_bd_v3_delivery_orders',
   DELETED_IDS: 'pharma_pos_bd_v3_deleted_ids',
   POS_CART: 'pharma_pos_bd_v3_pos_cart',
   PURCHASE_CART: 'pharma_pos_bd_v3_purchase_cart',
@@ -649,8 +687,8 @@ function buildStaffCloudPayload(st: StaffMember, ownerId = SHARED_PHARMACY_OWNER
   if (st.email && st.email.trim()) {
     payload.email = sanitizeString(st.email.trim(), 120);
   }
-  if (st.password && st.password.trim()) {
-    payload.password = sanitizeString(st.password.trim(), 100);
+  if (st.hasPassword || (st.password && st.password.trim())) {
+    payload.hasPassword = true;
   }
   if (typeof st.lastLoginAt === 'number') {
     payload.lastLoginAt = st.lastLoginAt;
@@ -674,7 +712,7 @@ function sanitizeMedicineVariants(variants?: MedicineVariant[]): MedicineVariant
       1000000
     );
     const cleanVar: MedicineVariant = {
-      id: sanitizeString(v.id, 100, `var_${Date.now()}_${out.length}`),
+      id: sanitizeString(v.id, 100, generateSafeId('var')),
       variantName: varName,
       strength: sanitizeString(v.strength, 60, 'Standard'),
       dosageForm: sanitizeString(String(v.dosageForm || 'Tablet'), 60, 'Tablet'),
@@ -898,6 +936,25 @@ export default function App() {
   const [showExtraOptions, setShowExtraOptions] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [lang, setLang] = useState<AppLanguage>(getSavedLanguage());
+  const [bootstrapStatus, setBootstrapStatus] = useState<AuthBootstrapStatus | null>(null);
+  const [bootstrapPhone, setBootstrapPhone] = useState('01812-358839');
+  const [bootstrapEmail, setBootstrapEmail] = useState('iqbalmahmud498@gmail.com');
+  const [bootstrapPassword, setBootstrapPassword] = useState('');
+  const [bootstrapLoading, setBootstrapLoading] = useState(false);
+  const [pricingTier, setPricingTier] = useState<PricingTier>('retail');
+  const [accessibilityMode, setAccessibilityMode] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('pharma_accessibility_mode') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [showAnalyticsModal, setShowAnalyticsModal] = useState(false);
+  const [showCashClosingModal, setShowCashClosingModal] = useState(false);
+  const [showAuditModal, setShowAuditModal] = useState(false);
+  const [showDeliveryOrdersModal, setShowDeliveryOrdersModal] = useState(false);
+  const [showExpiryReorderModal, setShowExpiryReorderModal] = useState(false);
+  const [preselectedCustomerId, setPreselectedCustomerId] = useState<string | null>(null);
 
   const toggleLanguage = () => {
     const nextLang = lang === 'bn' ? 'en' : 'bn';
@@ -1224,6 +1281,79 @@ export default function App() {
     bootLoggedIn ? loadLocal<ShopRegistration[]>('shop_registrations_cache', []) : []
   );
 
+  const [expenses, setExpenses] = useState<ShopExpense[]>(() =>
+    bootLoggedIn
+      ? loadLocal<ShopExpense[]>(
+          getScopedStorageKey(STORAGE_KEYS.EXPENSES, bootShopId),
+          loadLocal<ShopExpense[]>(STORAGE_KEYS.EXPENSES, [])
+        )
+      : []
+  );
+  const [stockTransfers, setStockTransfers] = useState<StockTransferRecord[]>(() =>
+    bootLoggedIn
+      ? loadLocal<StockTransferRecord[]>(
+          getScopedStorageKey(STORAGE_KEYS.STOCK_TRANSFERS, bootShopId),
+          loadLocal<StockTransferRecord[]>(STORAGE_KEYS.STOCK_TRANSFERS, [])
+        )
+      : []
+  );
+  const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrderRecord[]>(() =>
+    bootLoggedIn
+      ? loadLocal<PurchaseOrderRecord[]>(
+          getScopedStorageKey(STORAGE_KEYS.PURCHASE_ORDERS, bootShopId),
+          loadLocal<PurchaseOrderRecord[]>(STORAGE_KEYS.PURCHASE_ORDERS, [])
+        )
+      : []
+  );
+  const [attendance, setAttendance] = useState<StaffAttendanceRecord[]>(() =>
+    bootLoggedIn
+      ? loadLocal<StaffAttendanceRecord[]>(
+          getScopedStorageKey(STORAGE_KEYS.ATTENDANCE, bootShopId),
+          loadLocal<StaffAttendanceRecord[]>(STORAGE_KEYS.ATTENDANCE, [])
+        )
+      : []
+  );
+  const [appointments, setAppointments] = useState<ClinicalAppointment[]>(() =>
+    bootLoggedIn
+      ? loadLocal<ClinicalAppointment[]>(
+          getScopedStorageKey(STORAGE_KEYS.APPOINTMENTS, bootShopId),
+          loadLocal<ClinicalAppointment[]>(STORAGE_KEYS.APPOINTMENTS, [])
+        )
+      : []
+  );
+  const [heldCarts, setHeldCarts] = useState<HeldPosCart[]>(() =>
+    bootLoggedIn
+      ? loadLocal<HeldPosCart[]>(
+          getScopedStorageKey(STORAGE_KEYS.HELD_CARTS, bootShopId),
+          loadLocal<HeldPosCart[]>(STORAGE_KEYS.HELD_CARTS, [])
+        )
+      : []
+  );
+  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>(() =>
+    bootLoggedIn
+      ? loadLocal<AuditLogEntry[]>(
+          getScopedStorageKey(STORAGE_KEYS.AUDIT_LOGS, bootShopId),
+          loadLocal<AuditLogEntry[]>(STORAGE_KEYS.AUDIT_LOGS, [])
+        )
+      : []
+  );
+  const [cashClosings, setCashClosings] = useState<CashClosingRecord[]>(() =>
+    bootLoggedIn
+      ? loadLocal<CashClosingRecord[]>(
+          getScopedStorageKey(STORAGE_KEYS.CASH_CLOSINGS, bootShopId),
+          loadLocal<CashClosingRecord[]>(STORAGE_KEYS.CASH_CLOSINGS, [])
+        )
+      : []
+  );
+  const [deliveryOrders, setDeliveryOrders] = useState<HomeDeliveryOrder[]>(() =>
+    bootLoggedIn
+      ? loadLocal<HomeDeliveryOrder[]>(
+          getScopedStorageKey(STORAGE_KEYS.DELIVERY_ORDERS, bootShopId),
+          loadLocal<HomeDeliveryOrder[]>(STORAGE_KEYS.DELIVERY_ORDERS, [])
+        )
+      : []
+  );
+
   // Active Invoice being edited through the full New-Invoice Builder
   const [editingInvoiceTx, setEditingInvoiceTx] = useState<Transaction | null>(null);
 
@@ -1266,6 +1396,47 @@ export default function App() {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 3500);
   };
+
+  // Check initial bootstrap status & listen for server auth session expiration
+  useEffect(() => {
+    let active = true;
+    fetchAuthBootstrapStatus()
+      .then((status) => {
+        if (active) setBootstrapStatus(status);
+      })
+      .catch(() => {});
+
+    const handleAuthExpired = () => {
+      if (!active) return;
+      setLoginErrorMessage('সেশন মেয়াদোত্তীর্ণ হয়েছে বা সার্ভার রিস্টার্ট হয়েছে। নিরাপদে সিঙ্ক চালু রাখতে পুনরায় লগইন করুন।');
+      setShowCloudLoginModal(true);
+      showToast('সার্ভার সেশন মেয়াদোত্তীর্ণ হয়েছে — পুনরায় লগইন করুন।');
+    };
+    window.addEventListener('pharmacy-auth-expired', handleAuthExpired);
+    return () => {
+      active = false;
+      window.removeEventListener('pharmacy-auth-expired', handleAuthExpired);
+    };
+  }, []);
+
+  // Load server-only operational feeds (audit logs, cash closings, delivery orders) when JWT is active
+  useEffect(() => {
+    if (!isCloudLoggedIn || effectiveShopId === 'shop_guest' || !getInMemoryAuthToken()) return;
+    let cancelled = false;
+    Promise.all([
+      fetchAuditLogs().catch(() => []),
+      fetchCashClosings().catch(() => []),
+      fetchDeliveryOrders().catch(() => []),
+    ]).then(([logs, closings, orders]) => {
+      if (cancelled) return;
+      if (Array.isArray(logs) && logs.length > 0) setAuditLogs(logs);
+      if (Array.isArray(closings) && closings.length > 0) setCashClosings(closings);
+      if (Array.isArray(orders) && orders.length > 0) setDeliveryOrders(orders);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isCloudLoggedIn, effectiveShopId]);
 
   // Hydrate from Persistent Server Database (/api/pharmacy-state) and IndexedDB on boot
   // This ensures that even if the user clears their browser cache, 100% of their data is immediately restored!
@@ -1397,6 +1568,42 @@ export default function App() {
             setSupplierPharmacies(cleanSuppliers);
             saveLocal(STORAGE_KEYS.SUPPLIER_PHARMACIES, cleanSuppliers);
           }
+          if (Array.isArray(remote.expenses)) {
+            setExpenses(remote.expenses);
+            saveLocal(STORAGE_KEYS.EXPENSES, remote.expenses);
+          }
+          if (Array.isArray(remote.stockTransfers)) {
+            setStockTransfers(remote.stockTransfers);
+            saveLocal(STORAGE_KEYS.STOCK_TRANSFERS, remote.stockTransfers);
+          }
+          if (Array.isArray(remote.purchaseOrders)) {
+            setPurchaseOrders(remote.purchaseOrders);
+            saveLocal(STORAGE_KEYS.PURCHASE_ORDERS, remote.purchaseOrders);
+          }
+          if (Array.isArray(remote.attendance)) {
+            setAttendance(remote.attendance);
+            saveLocal(STORAGE_KEYS.ATTENDANCE, remote.attendance);
+          }
+          if (Array.isArray(remote.appointments)) {
+            setAppointments(remote.appointments);
+            saveLocal(STORAGE_KEYS.APPOINTMENTS, remote.appointments);
+          }
+          if (Array.isArray(remote.heldCarts)) {
+            setHeldCarts(remote.heldCarts);
+            saveLocal(STORAGE_KEYS.HELD_CARTS, remote.heldCarts);
+          }
+          if (Array.isArray(remote.auditLogs)) {
+            setAuditLogs(remote.auditLogs);
+            saveLocal(STORAGE_KEYS.AUDIT_LOGS, remote.auditLogs);
+          }
+          if (Array.isArray(remote.cashClosings)) {
+            setCashClosings(remote.cashClosings);
+            saveLocal(STORAGE_KEYS.CASH_CLOSINGS, remote.cashClosings);
+          }
+          if (Array.isArray(remote.deliveryOrders)) {
+            setDeliveryOrders(remote.deliveryOrders);
+            saveLocal(STORAGE_KEYS.DELIVERY_ORDERS, remote.deliveryOrders);
+          }
           if (Array.isArray(remote.posCart)) {
             setPosCart(remote.posCart);
             saveLocal(STORAGE_KEYS.POS_CART, remote.posCart);
@@ -1507,6 +1714,42 @@ export default function App() {
               saveLocal(STORAGE_KEYS.SUPPLIER_PHARMACIES, next);
               return next;
             });
+          }
+          if (Array.isArray(remote.expenses) && remote.expenses.length > 0) {
+            setExpenses(remote.expenses);
+            saveLocal(STORAGE_KEYS.EXPENSES, remote.expenses);
+          }
+          if (Array.isArray(remote.stockTransfers) && remote.stockTransfers.length > 0) {
+            setStockTransfers(remote.stockTransfers);
+            saveLocal(STORAGE_KEYS.STOCK_TRANSFERS, remote.stockTransfers);
+          }
+          if (Array.isArray(remote.purchaseOrders) && remote.purchaseOrders.length > 0) {
+            setPurchaseOrders(remote.purchaseOrders);
+            saveLocal(STORAGE_KEYS.PURCHASE_ORDERS, remote.purchaseOrders);
+          }
+          if (Array.isArray(remote.attendance) && remote.attendance.length > 0) {
+            setAttendance(remote.attendance);
+            saveLocal(STORAGE_KEYS.ATTENDANCE, remote.attendance);
+          }
+          if (Array.isArray(remote.appointments) && remote.appointments.length > 0) {
+            setAppointments(remote.appointments);
+            saveLocal(STORAGE_KEYS.APPOINTMENTS, remote.appointments);
+          }
+          if (Array.isArray(remote.heldCarts) && remote.heldCarts.length > 0) {
+            setHeldCarts(remote.heldCarts);
+            saveLocal(STORAGE_KEYS.HELD_CARTS, remote.heldCarts);
+          }
+          if (Array.isArray(remote.auditLogs) && remote.auditLogs.length > 0) {
+            setAuditLogs(remote.auditLogs);
+            saveLocal(STORAGE_KEYS.AUDIT_LOGS, remote.auditLogs);
+          }
+          if (Array.isArray(remote.cashClosings) && remote.cashClosings.length > 0) {
+            setCashClosings(remote.cashClosings);
+            saveLocal(STORAGE_KEYS.CASH_CLOSINGS, remote.cashClosings);
+          }
+          if (Array.isArray(remote.deliveryOrders) && remote.deliveryOrders.length > 0) {
+            setDeliveryOrders(remote.deliveryOrders);
+            saveLocal(STORAGE_KEYS.DELIVERY_ORDERS, remote.deliveryOrders);
           }
           try {
             localStorage.setItem(STORAGE_KEYS.HAS_USER_DATA, '1');
@@ -1656,6 +1899,52 @@ export default function App() {
     return () => clearTimeout(t);
   }, [isCloudLoggedIn, effectiveShopId, purchaseCart]);
 
+  useEffect(() => {
+    if (!isCloudLoggedIn || effectiveShopId === 'shop_guest') return;
+    saveLocal(STORAGE_KEYS.EXPENSES, expenses);
+    saveLocal(getScopedStorageKey(STORAGE_KEYS.EXPENSES, effectiveShopId), expenses);
+  }, [isCloudLoggedIn, effectiveShopId, expenses]);
+  useEffect(() => {
+    if (!isCloudLoggedIn || effectiveShopId === 'shop_guest') return;
+    saveLocal(STORAGE_KEYS.STOCK_TRANSFERS, stockTransfers);
+    saveLocal(getScopedStorageKey(STORAGE_KEYS.STOCK_TRANSFERS, effectiveShopId), stockTransfers);
+  }, [isCloudLoggedIn, effectiveShopId, stockTransfers]);
+  useEffect(() => {
+    if (!isCloudLoggedIn || effectiveShopId === 'shop_guest') return;
+    saveLocal(STORAGE_KEYS.PURCHASE_ORDERS, purchaseOrders);
+    saveLocal(getScopedStorageKey(STORAGE_KEYS.PURCHASE_ORDERS, effectiveShopId), purchaseOrders);
+  }, [isCloudLoggedIn, effectiveShopId, purchaseOrders]);
+  useEffect(() => {
+    if (!isCloudLoggedIn || effectiveShopId === 'shop_guest') return;
+    saveLocal(STORAGE_KEYS.ATTENDANCE, attendance);
+    saveLocal(getScopedStorageKey(STORAGE_KEYS.ATTENDANCE, effectiveShopId), attendance);
+  }, [isCloudLoggedIn, effectiveShopId, attendance]);
+  useEffect(() => {
+    if (!isCloudLoggedIn || effectiveShopId === 'shop_guest') return;
+    saveLocal(STORAGE_KEYS.APPOINTMENTS, appointments);
+    saveLocal(getScopedStorageKey(STORAGE_KEYS.APPOINTMENTS, effectiveShopId), appointments);
+  }, [isCloudLoggedIn, effectiveShopId, appointments]);
+  useEffect(() => {
+    if (!isCloudLoggedIn || effectiveShopId === 'shop_guest') return;
+    saveLocal(STORAGE_KEYS.HELD_CARTS, heldCarts);
+    saveLocal(getScopedStorageKey(STORAGE_KEYS.HELD_CARTS, effectiveShopId), heldCarts);
+  }, [isCloudLoggedIn, effectiveShopId, heldCarts]);
+  useEffect(() => {
+    if (!isCloudLoggedIn || effectiveShopId === 'shop_guest') return;
+    saveLocal(STORAGE_KEYS.AUDIT_LOGS, auditLogs);
+    saveLocal(getScopedStorageKey(STORAGE_KEYS.AUDIT_LOGS, effectiveShopId), auditLogs);
+  }, [isCloudLoggedIn, effectiveShopId, auditLogs]);
+  useEffect(() => {
+    if (!isCloudLoggedIn || effectiveShopId === 'shop_guest') return;
+    saveLocal(STORAGE_KEYS.CASH_CLOSINGS, cashClosings);
+    saveLocal(getScopedStorageKey(STORAGE_KEYS.CASH_CLOSINGS, effectiveShopId), cashClosings);
+  }, [isCloudLoggedIn, effectiveShopId, cashClosings]);
+  useEffect(() => {
+    if (!isCloudLoggedIn || effectiveShopId === 'shop_guest') return;
+    saveLocal(STORAGE_KEYS.DELIVERY_ORDERS, deliveryOrders);
+    saveLocal(getScopedStorageKey(STORAGE_KEYS.DELIVERY_ORDERS, effectiveShopId), deliveryOrders);
+  }, [isCloudLoggedIn, effectiveShopId, deliveryOrders]);
+
   // Continuous automatic backup to Server Disk (/api/pharmacy-state) and IndexedDB (only while authenticated)
   useEffect(() => {
     if (!serverHydrated || !serverHydratedRef.current || !isCloudLoggedIn || effectiveShopId === 'shop_guest') return;
@@ -1674,6 +1963,15 @@ export default function App() {
       priceWatches,
       priceAlerts,
       supplierPharmacies,
+      expenses,
+      stockTransfers,
+      purchaseOrders,
+      attendance,
+      appointments,
+      heldCarts,
+      auditLogs,
+      cashClosings,
+      deliveryOrders,
       deletedIds,
       posCart,
       purchaseCart,
@@ -1699,6 +1997,15 @@ export default function App() {
     priceWatches,
     priceAlerts,
     supplierPharmacies,
+    expenses,
+    stockTransfers,
+    purchaseOrders,
+    attendance,
+    appointments,
+    heldCarts,
+    auditLogs,
+    cashClosings,
+    deliveryOrders,
     deletedIds,
     posCart,
     purchaseCart,
@@ -1723,6 +2030,15 @@ export default function App() {
             setPriceWatches([]);
             setPriceAlerts([]);
             setSupplierPharmacies([]);
+            setExpenses([]);
+            setStockTransfers([]);
+            setPurchaseOrders([]);
+            setAttendance([]);
+            setAppointments([]);
+            setHeldCarts([]);
+            setAuditLogs([]);
+            setCashClosings([]);
+            setDeliveryOrders([]);
             setPosCart([]);
             setPurchaseCart([]);
             setShopRegistrations([]);
@@ -1743,6 +2059,15 @@ export default function App() {
         if (e.key === STORAGE_KEYS.PRICE_WATCHES) setPriceWatches(JSON.parse(e.newValue));
         if (e.key === STORAGE_KEYS.PRICE_ALERTS) setPriceAlerts(JSON.parse(e.newValue));
         if (e.key === STORAGE_KEYS.SUPPLIER_PHARMACIES) setSupplierPharmacies(JSON.parse(e.newValue));
+        if (e.key === STORAGE_KEYS.EXPENSES) setExpenses(JSON.parse(e.newValue));
+        if (e.key === STORAGE_KEYS.STOCK_TRANSFERS) setStockTransfers(JSON.parse(e.newValue));
+        if (e.key === STORAGE_KEYS.PURCHASE_ORDERS) setPurchaseOrders(JSON.parse(e.newValue));
+        if (e.key === STORAGE_KEYS.ATTENDANCE) setAttendance(JSON.parse(e.newValue));
+        if (e.key === STORAGE_KEYS.APPOINTMENTS) setAppointments(JSON.parse(e.newValue));
+        if (e.key === STORAGE_KEYS.HELD_CARTS) setHeldCarts(JSON.parse(e.newValue));
+        if (e.key === STORAGE_KEYS.AUDIT_LOGS) setAuditLogs(JSON.parse(e.newValue));
+        if (e.key === STORAGE_KEYS.CASH_CLOSINGS) setCashClosings(JSON.parse(e.newValue));
+        if (e.key === STORAGE_KEYS.DELIVERY_ORDERS) setDeliveryOrders(JSON.parse(e.newValue));
         if (e.key === STORAGE_KEYS.DELETED_IDS) setDeletedIds(JSON.parse(e.newValue));
         if (e.key === STORAGE_KEYS.POS_CART) setPosCart(JSON.parse(e.newValue));
         if (e.key === STORAGE_KEYS.PURCHASE_CART) setPurchaseCart(JSON.parse(e.newValue));
@@ -1817,7 +2142,7 @@ export default function App() {
     return () => unsub();
   }, []);
 
-  // If user has an active saved ShopCloudSession on load, ensure Firebase Auth is connected in background (run at most once per session)
+  // If user has an active saved ShopCloudSession on load, keep Firebase transport connected anonymously without bypassing password auth
   useEffect(() => {
     const isExplicitlyLoggedOut =
       typeof window !== 'undefined' &&
@@ -1826,26 +2151,15 @@ export default function App() {
     if (!authReady || user || !cloudSession || isExplicitlyLoggedOut) return;
     if (autoSignInAttemptedRef.current) return;
     autoSignInAttemptedRef.current = true;
-    signInShopCloudAccount({
-      email: cloudSession.email,
-      displayName: cloudSession.displayName,
-      shopName: cloudSession.shopName,
-      phone: cloudSession.phone,
-      operatorRole: cloudSession.operatorRole,
-      staffId: cloudSession.staffId,
-    })
-      .then((sess) => {
-        setCloudSession(sess);
-      })
-      .catch(() => {});
+    signInAnonymously(auth).catch(() => {});
   }, [authReady, user, cloudSession?.email]);
 
   // Default database starts empty with 0 accounts - users register clean shops, subject to App Owner approval
 
-  // Shared Pharmacy Real-Time Firestore Listeners (attached strictly while authenticated to an isolated shopId)
+  // Shared Pharmacy Real-Time Firestore Listeners (attached strictly while authenticated with Firebase Auth to an isolated shopId)
   useEffect(() => {
-    if (!authReady || !isCloudLoggedIn || effectiveShopId === 'shop_guest') return;
-    const effectiveOwnerId = user?.uid || cloudSession?.uid || SHARED_PHARMACY_OWNER_ID;
+    if (!authReady || !user || user.isAnonymous || !isCloudLoggedIn || effectiveShopId === 'shop_guest') return;
+    const effectiveOwnerId = user.uid;
     const cleanedCloudKeys = new Set<string>();
 
     const deduplicateCloudDocs = <T extends { id: string; shopId?: string; updatedAtMs?: number }>(
@@ -2021,7 +2335,11 @@ export default function App() {
     );
 
     const unsubInventory = onSnapshot(
-      query(collection(db, 'inventory'), where('shopId', '==', effectiveShopId)),
+      query(
+        collection(db, 'inventory'),
+        where('shopId', '==', effectiveShopId),
+        where('ownerId', '==', effectiveOwnerId)
+      ),
       (snap) => {
         const rawList = snap.docs.map((d) => {
           const data = d.data() as Record<string, unknown>;
@@ -2081,7 +2399,11 @@ export default function App() {
     );
 
     const unsubCustomers = onSnapshot(
-      query(collection(db, 'customers'), where('shopId', '==', effectiveShopId)),
+      query(
+        collection(db, 'customers'),
+        where('shopId', '==', effectiveShopId),
+        where('ownerId', '==', effectiveOwnerId)
+      ),
       (snap) => {
         const rawList = snap.docs.map((d) => {
           const data = d.data() as Record<string, unknown>;
@@ -2139,7 +2461,11 @@ export default function App() {
     );
 
     const unsubTransactions = onSnapshot(
-      query(collection(db, 'transactions'), where('shopId', '==', effectiveShopId)),
+      query(
+        collection(db, 'transactions'),
+        where('shopId', '==', effectiveShopId),
+        where('ownerId', '==', effectiveOwnerId)
+      ),
       (snap) => {
         const rawList = snap.docs.map((d) => {
           const data = d.data() as Record<string, unknown>;
@@ -2202,7 +2528,11 @@ export default function App() {
     );
 
     const unsubStaff = onSnapshot(
-      query(collection(db, 'staff'), where('shopId', '==', effectiveShopId)),
+      query(
+        collection(db, 'staff'),
+        where('shopId', '==', effectiveShopId),
+        where('ownerId', '==', effectiveOwnerId)
+      ),
       (snap) => {
         const rawList = snap.docs.map((d) => {
           const data = d.data() as Record<string, unknown>;
@@ -2359,7 +2689,11 @@ export default function App() {
     );
 
     const unsubCustomMeds = onSnapshot(
-      query(collection(db, 'custom_medicines'), where('shopId', '==', effectiveShopId)),
+      query(
+        collection(db, 'custom_medicines'),
+        where('shopId', '==', effectiveShopId),
+        where('ownerId', '==', effectiveOwnerId)
+      ),
       (snap) => {
         const rawList = snap.docs.map((d) => {
           const data = d.data() as Record<string, unknown>;
@@ -2419,7 +2753,11 @@ export default function App() {
     );
 
     const unsubWatches = onSnapshot(
-      query(collection(db, 'price_watches'), where('shopId', '==', effectiveShopId)),
+      query(
+        collection(db, 'price_watches'),
+        where('shopId', '==', effectiveShopId),
+        where('ownerId', '==', effectiveOwnerId)
+      ),
       (snap) => {
         const rawList = snap.docs.map((d) => {
           const data = d.data() as Record<string, unknown>;
@@ -2477,7 +2815,11 @@ export default function App() {
     );
 
     const unsubAlerts = onSnapshot(
-      query(collection(db, 'price_alerts'), where('shopId', '==', effectiveShopId)),
+      query(
+        collection(db, 'price_alerts'),
+        where('shopId', '==', effectiveShopId),
+        where('ownerId', '==', effectiveOwnerId)
+      ),
       (snap) => {
         const rawList = snap.docs.map((d) => {
           const data = d.data() as Record<string, unknown>;
@@ -2535,7 +2877,11 @@ export default function App() {
     );
 
     const unsubSuppliers = onSnapshot(
-      query(collection(db, 'supplier_pharmacies'), where('shopId', '==', effectiveShopId)),
+      query(
+        collection(db, 'supplier_pharmacies'),
+        where('shopId', '==', effectiveShopId),
+        where('ownerId', '==', effectiveOwnerId)
+      ),
       (snap) => {
         const rawList = snap.docs.map((d) => {
           const data = d.data() as Record<string, unknown>;
@@ -2611,27 +2957,29 @@ export default function App() {
       return Array.from(merged.values()).sort((a, b) => (b.registeredAtMs || 0) - (a.registeredAtMs || 0));
     };
 
-    const unsubShopRegs = onSnapshot(
-      collection(db, 'shop_registrations'),
-      (snap) => {
-        const fsList: ShopRegistration[] = snap.docs.map((d) => ({
-          id: d.id,
-          ...(d.data() as Omit<ShopRegistration, 'id'>),
-        }));
-        setShopRegistrations((prev) => {
-          const next = mergeShopRegistrations(prev, fsList);
-          saveLocal('shop_registrations_cache', next);
-          return next;
-        });
-      },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'shop_registrations')
-    );
+    const unsubShopRegs = isStrictPlatformAdmin(cloudSession)
+      ? onSnapshot(
+          collection(db, 'shop_registrations'),
+          (snap) => {
+            const fsList: ShopRegistration[] = snap.docs.map((d) => ({
+              id: d.id,
+              ...(d.data() as Omit<ShopRegistration, 'id'>),
+            }));
+            setShopRegistrations((prev) => {
+              const next = mergeShopRegistrations(prev, fsList);
+              saveLocal('shop_registrations_cache', next);
+              return next;
+            });
+          },
+          (err) => handleFirestoreError(err, OperationType.LIST, 'shop_registrations')
+        )
+      : () => {};
 
     fetchServerShopRegistrations()
       .then((remoteRegs) => {
         if (Array.isArray(remoteRegs) && remoteRegs.length > 0) {
           setShopRegistrations((prev) => {
-            const next = mergeShopRegistrations(prev, remoteRegs as ShopRegistration[]);
+            const next = mergeShopRegistrations(prev, remoteRegs as unknown as ShopRegistration[]);
             saveLocal('shop_registrations_cache', next);
             return next;
           });
@@ -2834,7 +3182,7 @@ export default function App() {
     if (Math.abs(params.oldUnitPrice - params.newUnitPrice) < 0.001) return;
 
     const nowMs = Date.now();
-    const alertId = `alert_${nowMs}_${Math.random().toString(36).slice(2, 5)}`;
+    const alertId = generateSafeId('alert');
     const changedBy = params.changedByOverride || getOperatorName(activeStaff);
     const newAlert: PriceAlert = {
       id: alertId,
@@ -2878,16 +3226,21 @@ export default function App() {
 
   // Shop Cloud Login & Logout Handlers
   const handleQuickCloudLogin = async (prefillEmail?: unknown, prefillPass?: unknown) => {
+    const emailToUse =
+      typeof prefillEmail === 'string' && prefillEmail.trim()
+        ? prefillEmail.trim()
+        : (typeof cloudLoginEmail === 'string' ? cloudLoginEmail.trim() : '');
+    const passToUse =
+      typeof prefillPass === 'string' && prefillPass.trim()
+        ? prefillPass.trim()
+        : (typeof cloudLoginPassword === 'string' ? cloudLoginPassword.trim() : '');
+    if (!emailToUse || !passToUse) {
+      setShowCloudLoginModal(true);
+      showToast('লগইন করতে মোবাইল নম্বর বা ইমেইল এবং পাসওয়ার্ড দিন');
+      return;
+    }
     setCloudLoginLoading(true);
     try {
-      const emailToUse =
-        typeof prefillEmail === 'string' && prefillEmail.trim()
-          ? prefillEmail.trim()
-          : (typeof cloudLoginEmail === 'string' && cloudLoginEmail.trim() ? cloudLoginEmail.trim() : '01812-358839');
-      const passToUse =
-        typeof prefillPass === 'string' && prefillPass.trim()
-          ? prefillPass.trim()
-          : (typeof cloudLoginPassword === 'string' && cloudLoginPassword.trim() ? cloudLoginPassword.trim() : 'IqbalPharmacy#2026');
       await handleUniversalLoginSubmit(undefined, emailToUse, passToUse);
     } finally {
       setCloudLoginLoading(false);
@@ -2898,17 +3251,20 @@ export default function App() {
   // Multi-Device Full Cloud Sync: Directly fetches and merges isolated shop collections from Firestore
   const syncAllDataFromFirestore = async (options?: { silent?: boolean; shopIdOverride?: string }) => {
     const targetShopId = options?.shopIdOverride || effectiveShopId;
-    const targetOwnerUid = effectiveCloudUid;
+    const targetOwnerUid = user && !user.isAnonymous ? user.uid : effectiveCloudUid;
     try {
-      const [invSnap, txSnap, custSnap, staffSnap, customMedSnap, supplierSnap, shopDocSnap] = await Promise.all([
-        withAsyncTimeout(getDocs(query(collection(db, 'inventory'), where('shopId', '==', targetShopId))), 4000, null),
-        withAsyncTimeout(getDocs(query(collection(db, 'transactions'), where('shopId', '==', targetShopId))), 4000, null),
-        withAsyncTimeout(getDocs(query(collection(db, 'customers'), where('shopId', '==', targetShopId))), 4000, null),
-        withAsyncTimeout(getDocs(query(collection(db, 'staff'), where('shopId', '==', targetShopId))), 4000, null),
-        withAsyncTimeout(getDocs(query(collection(db, 'custom_medicines'), where('shopId', '==', targetShopId))), 4000, null),
-        withAsyncTimeout(getDocs(query(collection(db, 'supplier_pharmacies'), where('shopId', '==', targetShopId))), 4000, null),
-        withAsyncTimeout(getDoc(doc(db, 'shops', targetShopId)), 4000, null),
-      ]);
+      const canQueryFirestore = Boolean(user && !user.isAnonymous);
+      const [invSnap, txSnap, custSnap, staffSnap, customMedSnap, supplierSnap, shopDocSnap] = canQueryFirestore
+        ? await Promise.all([
+            withAsyncTimeout(getDocs(query(collection(db, 'inventory'), where('shopId', '==', targetShopId), where('ownerId', '==', targetOwnerUid))), 4000, null),
+            withAsyncTimeout(getDocs(query(collection(db, 'transactions'), where('shopId', '==', targetShopId), where('ownerId', '==', targetOwnerUid))), 4000, null),
+            withAsyncTimeout(getDocs(query(collection(db, 'customers'), where('shopId', '==', targetShopId), where('ownerId', '==', targetOwnerUid))), 4000, null),
+            withAsyncTimeout(getDocs(query(collection(db, 'staff'), where('shopId', '==', targetShopId), where('ownerId', '==', targetOwnerUid))), 4000, null),
+            withAsyncTimeout(getDocs(query(collection(db, 'custom_medicines'), where('shopId', '==', targetShopId), where('ownerId', '==', targetOwnerUid))), 4000, null),
+            withAsyncTimeout(getDocs(query(collection(db, 'supplier_pharmacies'), where('shopId', '==', targetShopId), where('ownerId', '==', targetOwnerUid))), 4000, null),
+            withAsyncTimeout(getDoc(doc(db, 'shops', targetShopId)), 4000, null),
+          ])
+        : [null, null, null, null, null, null, null];
 
       let hasCloudData = false;
       const activeDeleted = new Set(loadLocal<string[]>(STORAGE_KEYS.DELETED_IDS, []));
@@ -3164,13 +3520,95 @@ export default function App() {
     }
   };
 
+  const handleBootstrapAdminSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoginErrorMessage(null);
+    const cleanPhone = bootstrapPhone.trim();
+    const cleanEmail = bootstrapEmail.trim().toLowerCase();
+    const cleanPassword = bootstrapPassword.trim();
+    if (!cleanPhone || !cleanEmail || cleanPassword.length < 6) {
+      const msg = 'দয়া করে বৈধ মোবাইল নম্বর, ইমেইল এবং কমপক্ষে ৬ অক্ষরের পাসওয়ার্ড দিন।';
+      setLoginErrorMessage(msg);
+      showToast(msg);
+      return;
+    }
+
+    setBootstrapLoading(true);
+    try {
+      const { user: srvUser } = await bootstrapAdminAccount({
+        phone: cleanPhone,
+        email: cleanEmail,
+        password: cleanPassword,
+        name: 'Owner',
+        shopName: DEFAULT_SHOP_PROFILE.shopName,
+      });
+      setBootstrapStatus({
+        needsBootstrap: false,
+        hasOwnerAccount: true,
+        envPasscodeConfigured: bootstrapStatus?.envPasscodeConfigured || false,
+      });
+      setBootstrapPassword('');
+
+      const targetShopId = srvUser.shopId || 'shop_iqbal_pharmacy';
+      const nowMs = Date.now();
+      const session: ShopCloudSession = {
+        uid: srvUser.uid || srvUser.ownerId || srvUser.id,
+        shopId: targetShopId,
+        email: srvUser.email || cleanEmail,
+        displayName: 'Owner',
+        shopName: srvUser.shopName || DEFAULT_SHOP_PROFILE.shopName,
+        phone: srvUser.phone || cleanPhone,
+        operatorRole: 'owner',
+        staffId: srvUser.staffId || 'staff-owner-1',
+        loggedInAt: nowMs,
+      };
+      saveShopCloudSession(session);
+      setCloudSession(session);
+
+      const ownerStaff: StaffMember = {
+        id: session.staffId || 'staff-owner-1',
+        shopId: targetShopId,
+        ownerId: session.uid,
+        name: 'Owner',
+        roleTitle: 'owner',
+        isMandatoryOwner: true,
+        phone: session.phone,
+        email: session.email,
+        hasPassword: true,
+        shift: 'সারাদিন (মূল তত্ত্বাবধান)',
+        counterName: 'কাউন্টার ১ (Owner)',
+        active: true,
+        updatedAtMs: nowMs,
+      };
+      const restoredShop = { ...DEFAULT_SHOP_PROFILE, id: targetShopId, shopId: targetShopId, ownerId: session.uid };
+      setShopProfile(restoredShop);
+      saveLocal(STORAGE_KEYS.SHOP, restoredShop);
+      saveLocal(getScopedStorageKey(STORAGE_KEYS.SHOP, targetShopId), restoredShop);
+      setStaffList((prev) => {
+        const next = deduplicateStaffMembers([ownerStaff, ...prev], targetShopId);
+        saveLocal(STORAGE_KEYS.STAFF, next);
+        saveLocal(getScopedStorageKey(STORAGE_KEYS.STAFF, targetShopId), next);
+        return next;
+      });
+      setActiveStaff(ownerStaff);
+      setShowCloudLoginModal(false);
+      showToast('অ্যাডমিন অ্যাকাউন্ট সফলভাবে সেটআপ ও লগইন হয়েছে!');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'প্রথম অ্যাডমিন সেটআপ সম্পন্ন হয়নি';
+      setLoginErrorMessage(msg);
+      showToast(msg);
+    } finally {
+      setBootstrapLoading(false);
+    }
+  };
+
   const handleUniversalLoginSubmit = async (
     e?: React.FormEvent,
     overrideIdent?: unknown,
     overridePass?: unknown
   ) => {
-    if (e && typeof (e as any).preventDefault === 'function') {
-      (e as any).preventDefault();
+    if (e && typeof e.preventDefault === 'function') {
+      e.preventDefault();
     }
     setLoginErrorMessage(null);
     setCloudLoginLoading(true);
@@ -3178,15 +3616,18 @@ export default function App() {
       const rawIdent =
         typeof overrideIdent === 'string'
           ? overrideIdent
-          : (typeof cloudLoginEmail === 'string' ? cloudLoginEmail : '');
+          : typeof cloudLoginEmail === 'string'
+          ? cloudLoginEmail
+          : '';
       const rawPass =
         typeof overridePass === 'string'
           ? overridePass
-          : (typeof cloudLoginPassword === 'string' ? cloudLoginPassword : '');
+          : typeof cloudLoginPassword === 'string'
+          ? cloudLoginPassword
+          : '';
 
       const cleanIdent = rawIdent.trim();
       const cleanPass = rawPass.trim();
-      const isEmail = cleanIdent.includes('@');
       const cleanDigits = cleanIdent.replace(/[^0-9]/g, '');
 
       if (!cleanIdent) {
@@ -3203,446 +3644,123 @@ export default function App() {
         return;
       }
 
-      // Do NOT clear logout flags until authentication & approval are confirmed
-      // 1. Direct Master Owner Credentials Check: 01629845006, mhakbor2001@gmail.com, 01812358839, 01822487909
-      const isDefaultOwnerIdent =
-        cleanIdent.toLowerCase() === 'mhakbor2001@gmail.com' ||
-        cleanIdent.toLowerCase() === 'iqbalmahmud498@gmail.com' ||
-        cleanDigits.endsWith('01629845006') ||
-        cleanDigits.endsWith('1629845006') ||
-        cleanDigits.endsWith('01812358839') ||
-        cleanDigits.endsWith('1812358839') ||
-        cleanDigits.endsWith('01822487909') ||
-        cleanDigits.endsWith('1822487909') ||
-        cleanIdent.replace(/[^0-9]/g, '') === '01629845006' ||
-        cleanIdent.replace(/[^0-9]/g, '') === '01812358839' ||
-        cleanIdent.replace(/[^0-9]/g, '') === '01822487909' ||
-        cleanIdent === '01629-845006' ||
-        cleanIdent === '01812-358839' ||
-        cleanIdent === '01822-487909' ||
-        cleanIdent.toLowerCase() === 'owner' ||
-        cleanIdent === 'মালিক';
+      // 1. Primary server authentication (scrypt passwordHash + HMAC JWT)
+      let matchedCloudUser: Record<string, unknown> | null = null;
+      let serverVerified = false;
+      let serverExplicitError: string | null = null;
 
-      if (isDefaultOwnerIdent && (cleanPass === '000000' || cleanPass === 'IqbalPharmacy#2026' || cleanPass.length >= 4)) {
-        const is01629 =
-          cleanIdent.toLowerCase() === 'mhakbor2001@gmail.com' ||
-          cleanDigits.endsWith('01629845006') ||
-          cleanDigits.endsWith('1629845006') ||
-          cleanIdent === '01629-845006';
-        const is01822 = cleanDigits.endsWith('01822487909') || cleanDigits.endsWith('1822487909') || cleanIdent.includes('01822');
-        const targetShopId = 'shop_iqbal_pharmacy';
-        const sessionPhone = is01822 ? '01822-487909' : is01629 ? '01629845006' : '01812-358839';
-        const sessionEmail = is01822
-          ? '01822487909@iqbalpharmacy.bd'
-          : is01629
-          ? 'mhakbor2001@gmail.com'
-          : (cleanIdent.includes('@') ? cleanIdent.toLowerCase() : 'iqbalmahmud498@gmail.com');
-        const sessionStaffId = is01822 ? 'staff-owner-2' : 'staff-owner-1';
-        const sessionUid = is01822 ? 'shop_owner_01822487909' : 'shop_owner_default';
-        const assignedRole: StaffMember['roleTitle'] = is01822 ? 'sub_owner' : 'owner';
-        const assignedName = is01822 ? 'ইকবাল মাহমুদ (সাব-মালিক)' : is01629 ? 'অ্যাডমিন (01629845006)' : 'Owner';
-
-        const scopedShop = loadLocal<ShopProfile | null>(
-          getScopedStorageKey(STORAGE_KEYS.SHOP, targetShopId),
-          null
-        );
-        const restoredShop = scopedShop && scopedShop.shopName
-          ? scopedShop
-          : { ...DEFAULT_SHOP_PROFILE, id: targetShopId, shopId: targetShopId };
-        setShopProfile(restoredShop);
-        saveLocal(STORAGE_KEYS.SHOP, restoredShop);
-        saveLocal(getScopedStorageKey(STORAGE_KEYS.SHOP, targetShopId), restoredShop);
-
-        const session: ShopCloudSession = {
-          uid: sessionUid,
-          shopId: targetShopId,
-          email: sessionEmail,
-          displayName: is01822 ? assignedName : is01629 ? 'অ্যাডমিন (01629845006)' : 'ইকবাল মাহমুদ (Owner)',
-          shopName: restoredShop.shopName || 'ইকবাল ফার্মেসী',
-          phone: sessionPhone,
-          operatorRole: assignedRole,
-          staffId: sessionStaffId,
-          loggedInAt: Date.now(),
-        };
-        saveShopCloudSession(session);
-        setCloudSession(session);
-
-        const ownerStaffMember: StaffMember = {
-          id: sessionStaffId,
-          shopId: targetShopId,
-          ownerId: sessionUid,
-          name: assignedName,
-          roleTitle: assignedRole,
-          isMandatoryOwner: !is01822,
-          phone: sessionPhone,
-          email: sessionEmail,
-          password: cleanPass,
-          shift: is01822 ? 'সারাদিন (সহকারী তত্ত্বাবধান)' : 'সারাদিন (মূল তত্ত্বাবধান)',
-          counterName: is01822 ? 'কাউন্টার ১ (সাব-মালিক)' : 'কাউন্টার ১ (Owner)',
-          active: true,
-          updatedAtMs: Date.now(),
-        };
-
-        const scopedStaff = loadLocal<StaffMember[]>(
-          getScopedStorageKey(STORAGE_KEYS.STAFF, targetShopId),
-          INITIAL_DEMO_STAFF
-        );
-        setStaffList((prev) => {
-          const base = isCloudLoggedIn && targetShopId === effectiveShopId ? prev : scopedStaff;
-          const next = deduplicateStaffMembers([ownerStaffMember, ...base], targetShopId);
-          saveLocal(STORAGE_KEYS.STAFF, next);
-          saveLocal(getScopedStorageKey(STORAGE_KEYS.STAFF, targetShopId), next);
-          return next;
-        });
-        setActiveStaff(ownerStaffMember);
-
-        if (!isCloudLoggedIn || targetShopId !== effectiveShopId) {
-          setInventory(
-            loadLocal<InventoryItem[]>(
-              getScopedStorageKey(STORAGE_KEYS.INVENTORY, targetShopId),
-              INITIAL_DEMO_INVENTORY
-            )
-          );
-          setCustomers(
-            loadLocal<Customer[]>(
-              getScopedStorageKey(STORAGE_KEYS.CUSTOMERS, targetShopId),
-              INITIAL_DEMO_CUSTOMERS
-            )
-          );
-          setTransactions(
-            sortTransactionsByDate(
-              loadLocal<Transaction[]>(
-                getScopedStorageKey(STORAGE_KEYS.TRANSACTIONS, targetShopId),
-                INITIAL_DEMO_TRANSACTIONS
-              ),
-              'desc'
-            )
-          );
-          setCustomMedicines(
-            loadLocal<CustomMedicine[]>(
-              getScopedStorageKey(STORAGE_KEYS.CUSTOM_MEDS, targetShopId),
-              []
-            )
-          );
-          setPriceWatches(
-            loadLocal<PriceWatch[]>(
-              getScopedStorageKey(STORAGE_KEYS.PRICE_WATCHES, targetShopId),
-              INITIAL_DEMO_PRICE_WATCHES
-            )
-          );
-          setPriceAlerts(
-            loadLocal<PriceAlert[]>(
-              getScopedStorageKey(STORAGE_KEYS.PRICE_ALERTS, targetShopId),
-              INITIAL_DEMO_PRICE_ALERTS
-            )
-          );
-          setPosCart(
-            loadLocal<CartItem[]>(
-              getScopedStorageKey(STORAGE_KEYS.POS_CART, targetShopId),
-              DEFAULT_POS_CART
-            )
-          );
-          setPurchaseCart(
-            loadLocal<PurchaseCartItem[]>(
-              getScopedStorageKey(STORAGE_KEYS.PURCHASE_CART, targetShopId),
-              DEFAULT_PURCHASE_CART
-            )
-          );
-        }
-
-        // Reset stale deleted IDs so cloud data from Device 1 is never masked
-        setDeletedIds([]);
-        saveLocal(STORAGE_KEYS.DELETED_IDS, []);
-
-        // Immediately close modal and show toast!
-        setLoginErrorMessage(null);
-        setShowCloudLoginModal(false);
-        setCloudLoginLoading(false);
-        showToast(`স্বাগতম ${session.displayName}! সফলভাবে লগইন হয়েছে।`);
-
-        // Ensure credentials exist in Firestore and Global Cloud and sync all data in background
-        (async () => {
-          try {
-            registerGlobalCloudUser({
-              id: sessionStaffId,
-              shopId: targetShopId,
-              staffId: sessionStaffId,
-              ownerId: sessionUid,
-              phone: sessionPhone,
-              email: sessionEmail,
-              password: cleanPass,
-              name: assignedName,
-              ownerName: assignedName,
-              shopName: restoredShop.shopName || 'ইকবাল ফার্মেসী',
-              role: assignedRole,
-              roleTitle: assignedRole,
-              updatedAtMs: Date.now(),
-            }).catch(() => {});
-
-            setDoc(
-              doc(db, 'staff', getScopedFirestoreDocId(targetShopId, sessionStaffId)),
-              buildStaffCloudPayload(ownerStaffMember, sessionUid, targetShopId)
-            ).catch(() => {});
-            setDoc(doc(db, 'registered_users', is01822 ? 'user_phone_01822487909' : 'user_phone_01812358839'), {
-              ...ownerStaffMember,
-              shopId: targetShopId,
-              ownerName: assignedName,
-              shopName: restoredShop.shopName || 'ইকবাল ফার্মেসী',
-              password: cleanPass,
-              updatedAtMs: Date.now(),
-            }).catch(() => {});
-
-            await syncAllDataFromFirestore({ silent: true, shopIdOverride: targetShopId });
-            fetchServerShopRegistrations()
-              .then((remoteRegs) => {
-                if (Array.isArray(remoteRegs) && remoteRegs.length > 0) {
-                  setShopRegistrations((prev) => {
-                    const merged = new Map<string, ShopRegistration>();
-                    for (const r of [...prev, ...(remoteRegs as ShopRegistration[])]) {
-                      if (!r || !r.id) continue;
-                      const old = merged.get(r.id);
-                      const rTs = r.updatedAtMs || r.approvedAtMs || r.cancelledAtMs || r.registeredAtMs || 0;
-                      const pTs = old?.updatedAtMs || old?.approvedAtMs || old?.cancelledAtMs || old?.registeredAtMs || 0;
-                      if (!old || rTs >= pTs) merged.set(r.id, r);
-                    }
-                    const next = Array.from(merged.values()).sort((a, b) => (b.registeredAtMs || 0) - (a.registeredAtMs || 0));
-                    saveLocal('shop_registrations_cache', next);
-                    return next;
-                  });
-                }
-              })
-              .catch(() => {});
-            const cloudSnap = await fetchServerPharmacyState();
-            if (cloudSnap.hasData && cloudSnap.state) {
-              const rem = cloudSnap.state;
-              const remShopId = rem.shopProfile?.shopId || rem.cloudSession?.shopId || 'shop_iqbal_pharmacy';
-              if (remShopId === targetShopId) {
-                if (Array.isArray(rem.inventory) && rem.inventory.length > 0) {
-                  setInventory((prev) => {
-                    const next = mergeEntityList(rem.inventory, prev, new Set(), true, targetShopId);
-                    saveLocal(STORAGE_KEYS.INVENTORY, next);
-                    saveLocal(getScopedStorageKey(STORAGE_KEYS.INVENTORY, targetShopId), next);
-                    return next;
-                  });
-                }
-                if (Array.isArray(rem.transactions) && rem.transactions.length > 0) {
-                  setTransactions((prev) => {
-                    const next = sortTransactionsByDate(
-                      mergeEntityList(rem.transactions, prev, new Set(), false, targetShopId),
-                      'desc'
-                    );
-                    saveLocal(STORAGE_KEYS.TRANSACTIONS, next);
-                    saveLocal(getScopedStorageKey(STORAGE_KEYS.TRANSACTIONS, targetShopId), next);
-                    return next;
-                  });
-                }
-                if (Array.isArray(rem.customers) && rem.customers.length > 0) {
-                  setCustomers((prev) => {
-                    const next = mergeEntityList(rem.customers, prev, new Set(), false, targetShopId);
-                    saveLocal(STORAGE_KEYS.CUSTOMERS, next);
-                    saveLocal(getScopedStorageKey(STORAGE_KEYS.CUSTOMERS, targetShopId), next);
-                    return next;
-                  });
-                }
-                if (Array.isArray(rem.customMedicines) && rem.customMedicines.length > 0) {
-                  setCustomMedicines((prev) => {
-                    const next = mergeEntityList(rem.customMedicines, prev, new Set(), false, targetShopId);
-                    saveLocal(STORAGE_KEYS.CUSTOM_MEDS, next);
-                    saveLocal(getScopedStorageKey(STORAGE_KEYS.CUSTOM_MEDS, targetShopId), next);
-                    return next;
-                  });
-                }
-                if (Array.isArray(rem.supplierPharmacies) && rem.supplierPharmacies.length > 0) {
-                  setSupplierPharmacies((prev) => {
-                    const next = mergeEntityList(rem.supplierPharmacies!, prev, new Set(), false, targetShopId);
-                    saveLocal(STORAGE_KEYS.SUPPLIER_PHARMACIES, next);
-                    saveLocal(getScopedStorageKey(STORAGE_KEYS.SUPPLIER_PHARMACIES, targetShopId), next);
-                    return next;
-                  });
-                }
-              }
-            }
-          } catch {}
-        })();
-        return;
-      }
-
-      // 2. High-speed multi-device direct server auth verification
-      let matchedCloudUser: Record<string, any> | null = null;
       try {
-        const srvUser = await loginViaServerApi(cleanIdent, cleanPass);
-        if (srvUser) {
-          matchedCloudUser = srvUser;
+        const srvAuth = await loginViaServerApi(cleanIdent, cleanPass);
+        if (srvAuth && srvAuth.user) {
+          matchedCloudUser = srvAuth.user as unknown as Record<string, unknown>;
+          serverVerified = true;
         }
       } catch (srvErr) {
+        const msg = srvErr instanceof Error ? srvErr.message : '';
         if (
-          srvErr instanceof Error &&
-          (srvErr.message.includes('ভুল পাসওয়ার্ড') ||
-            srvErr.message.includes('পেন্ডিং') ||
-            srvErr.message.includes('বাতিল') ||
-            srvErr.message.includes('স্থগিত') ||
-            srvErr.message.includes('অনুমোদন'))
+          msg.includes('ভুল পাসওয়ার্ড') ||
+          msg.includes('পেন্ডিং') ||
+          msg.includes('বাতিল') ||
+          msg.includes('স্থগিত') ||
+          msg.includes('অনুমোদন') ||
+          msg.includes('সেটআপ') ||
+          msg.includes('অপেক্ষা')
         ) {
-          setLoginErrorMessage(srvErr.message);
-          showToast(srvErr.message);
+          setLoginErrorMessage(msg);
+          showToast(msg);
           setCloudLoginLoading(false);
           return;
         }
-      }
-
-      // 3. Multi-device live lookup in Global Cloud Database & Firestore 'registered_users'
-      if (!matchedCloudUser) {
-        try {
-          const cloudUsers = await fetchGlobalCloudUsers();
-        for (const u of cloudUsers) {
-          const uDigits = (u.phone || '').replace(/[^0-9]/g, '');
-          const phoneMatches =
-            cleanDigits.length >= 6 &&
-            (uDigits === cleanDigits ||
-              (cleanDigits.length >= 10 && uDigits.endsWith(cleanDigits.slice(-10))) ||
-              (uDigits.length >= 10 && cleanDigits.endsWith(uDigits.slice(-10))));
-          const emailMatches = u.email && u.email.toLowerCase() === cleanIdent.toLowerCase();
-          const idMatches =
-            (u.id && u.id.toLowerCase() === cleanIdent.toLowerCase()) ||
-            (u.staffId && u.staffId.toLowerCase() === cleanIdent.toLowerCase()) ||
-            (u.ownerId && u.ownerId.toLowerCase() === cleanIdent.toLowerCase()) ||
-            (u.name && u.name.toLowerCase() === cleanIdent.toLowerCase());
-          if (phoneMatches || emailMatches || idMatches) {
-            matchedCloudUser = u;
-            break;
-          }
-        }
-      } catch {}
-    }
-      if (!matchedCloudUser) {
-        const searchDocKeys = [
-          cleanDigits ? `user_phone_${cleanDigits}` : null,
-          cleanDigits && cleanDigits.length >= 10 ? `user_phone_0${cleanDigits.slice(-10)}` : null,
-          cleanDigits && cleanDigits.length >= 10 ? `user_phone_${cleanDigits.slice(-10)}` : null,
-          cleanDigits && cleanDigits.length >= 10 ? `user_phone_880${cleanDigits.slice(-10)}` : null,
-          `user_email_${cleanIdent.toLowerCase().replace(/[^a-zA-Z0-9_-]/g, '_')}`,
-          `user_id_${cleanIdent.toLowerCase().replace(/[^a-zA-Z0-9_-]/g, '_')}`,
-          cleanIdent.toLowerCase(),
-        ].filter(Boolean) as string[];
-
-        const keySnaps = await Promise.all(
-          searchDocKeys.map((key) =>
-            withAsyncTimeout(getDoc(doc(db, 'registered_users', key)), 2000, null)
-          )
-        );
-        for (const snap of keySnaps) {
-          if (snap && snap.exists()) {
-            matchedCloudUser = snap.data();
-            break;
-          }
+        if (msg) {
+          serverExplicitError = msg;
         }
       }
 
-      if (!matchedCloudUser) {
-        const regSnap = await withAsyncTimeout(getDocs(collection(db, 'registered_users')), 2500, null);
-        if (regSnap) {
-          for (const uDoc of regSnap.docs) {
-            const uData = uDoc.data();
-            const uPhoneDigits = (uData.phone || '').replace(/[^0-9]/g, '');
-            const phoneMatches =
-              cleanDigits.length >= 6 &&
-              (uPhoneDigits === cleanDigits ||
-                (cleanDigits.length >= 10 && uPhoneDigits.endsWith(cleanDigits.slice(-10))) ||
-                (uPhoneDigits.length >= 10 && cleanDigits.endsWith(uPhoneDigits.slice(-10))));
-            const emailMatches =
-              uData.email && uData.email.toLowerCase() === cleanIdent.toLowerCase();
-            const idMatches =
-              (uDoc.id && uDoc.id.toLowerCase() === cleanIdent.toLowerCase()) ||
-              (uData.ownerId && uData.ownerId.toLowerCase() === cleanIdent.toLowerCase()) ||
-              (uData.staffId && uData.staffId.toLowerCase() === cleanIdent.toLowerCase()) ||
-              (uData.ownerName && uData.ownerName.toLowerCase() === cleanIdent.toLowerCase()) ||
-              (uData.name && uData.name.toLowerCase() === cleanIdent.toLowerCase());
+      // 2. Fallback: Firebase Authentication verification if server didn't verify directly
+      let matchedStaffDoc: StaffMember | null = null;
+      let firebaseVerified = false;
 
-            if (phoneMatches || emailMatches || idMatches) {
-              matchedCloudUser = uData;
+      if (!serverVerified) {
+        if (!matchedCloudUser) {
+          const searchDocKeys = [
+            cleanDigits ? `user_phone_${cleanDigits}` : null,
+            cleanDigits && cleanDigits.length >= 10 ? `user_phone_0${cleanDigits.slice(-10)}` : null,
+            cleanDigits && cleanDigits.length >= 10 ? `user_phone_${cleanDigits.slice(-10)}` : null,
+            cleanDigits && cleanDigits.length >= 10 ? `user_phone_880${cleanDigits.slice(-10)}` : null,
+            `user_email_${cleanIdent.toLowerCase().replace(/[^a-zA-Z0-9_-]/g, '_')}`,
+            `user_id_${cleanIdent.toLowerCase().replace(/[^a-zA-Z0-9_-]/g, '_')}`,
+            cleanIdent.toLowerCase(),
+          ].filter(Boolean) as string[];
+
+          const keySnaps = await Promise.all(
+            searchDocKeys.map((key) =>
+              withAsyncTimeout(getDoc(doc(db, 'registered_users', key)), 2000, null)
+            )
+          );
+          for (const snap of keySnaps) {
+            if (snap && snap.exists()) {
+              matchedCloudUser = snap.data() as Record<string, unknown>;
               break;
             }
           }
         }
-      }
 
-      // 3. Multi-device live lookup in Firestore 'staff' collection
-      let matchedStaffDoc: StaffMember | null = null;
-      const staffSnap = await withAsyncTimeout(getDocs(collection(db, 'staff')), 2500, null);
-      if (staffSnap) {
-        for (const sDoc of staffSnap.docs) {
-          const sData = sDoc.data() as StaffMember;
-          const sPhoneDigits = (sData.phone || '').replace(/[^0-9]/g, '');
-          const phoneMatches =
-            cleanDigits.length >= 6 &&
-            (sPhoneDigits === cleanDigits ||
-              (cleanDigits.length >= 10 && sPhoneDigits.endsWith(cleanDigits.slice(-10))) ||
-              (sPhoneDigits.length >= 10 && cleanDigits.endsWith(sPhoneDigits.slice(-10))));
-          const emailMatches =
-            sData.email && sData.email.toLowerCase() === cleanIdent.toLowerCase();
-          const idMatches =
-            sDoc.id.toLowerCase() === cleanIdent.toLowerCase() ||
-            (sData.name && sData.name.toLowerCase() === cleanIdent.toLowerCase()) ||
-            (sData.roleTitle === 'owner' && (cleanIdent.toLowerCase() === 'owner' || cleanIdent === 'মালিক'));
-
-          if (phoneMatches || emailMatches || idMatches) {
-            const matchedShopId = (sData.shopId as string | undefined) || undefined;
-            matchedStaffDoc = {
-              ...sData,
-              id: getCanonicalDocId(sData.id || sDoc.id, matchedShopId),
-              ...(matchedShopId ? { shopId: matchedShopId } : {}),
-            };
-            break;
-          }
-        }
-      }
-
-      // 4. Offline local registry fallback
-      if (!matchedCloudUser && !matchedStaffDoc) {
-        try {
-          const rawLocal = localStorage.getItem('pharma_local_registered_owners');
-          const localOwners = rawLocal ? JSON.parse(rawLocal) : {};
-          const localAcc =
-            localOwners[cleanIdent] ||
-            (cleanDigits ? localOwners[cleanDigits] : null) ||
-            (cleanDigits.length >= 10 ? localOwners['0' + cleanDigits.slice(-10)] : null) ||
-            localOwners[cleanIdent.toLowerCase()];
-          if (localAcc) {
-            matchedCloudUser = localAcc;
-          } else {
-            const localStaffMatch = staffList.find((st) => {
-              const stDigits = (st.phone || '').replace(/[^0-9]/g, '');
-              return (
-                (cleanDigits.length >= 6 && (stDigits === cleanDigits || stDigits.endsWith(cleanDigits))) ||
-                (st.email && st.email.toLowerCase() === cleanIdent.toLowerCase()) ||
-                st.name.toLowerCase() === cleanIdent.toLowerCase()
-              );
-            });
-            if (localStaffMatch) {
-              matchedStaffDoc = localStaffMatch;
+        const candidateEmail =
+          (matchedCloudUser?.email as string | undefined) ||
+          (cleanIdent.includes('@') ? cleanIdent.toLowerCase() : null);
+        if (candidateEmail) {
+          try {
+            const cred = await withAsyncTimeout(
+              signInWithEmailAndPassword(auth, candidateEmail, cleanPass),
+              3500,
+              null
+            );
+            if (cred && cred.user) {
+              firebaseVerified = true;
+              if (!matchedCloudUser) {
+                matchedCloudUser = {
+                  id: cred.user.uid,
+                  ownerId: cred.user.uid,
+                  email: cred.user.email || candidateEmail,
+                  name: cred.user.displayName || 'Owner',
+                  role: 'owner',
+                  status: 'approved',
+                  isApproved: true,
+                };
+              }
             }
+          } catch {
+            // Firebase verification failed
           }
-        } catch {
-          // ignore
         }
       }
 
-      // 5. Evaluate Credentials & App Owner Approval Status
-      const targetUser = (matchedCloudUser || matchedStaffDoc) as Record<string, any> | null;
-      if (!targetUser) {
-        const err = 'এই মোবাইল বা ইমেইলে কোনো ফার্মেসী একাউন্ট পাওয়া যায়নি! নতুন শপ একাউন্ট শুধুমাত্র 01629845006 / mhakbor2001@gmail.com থেকে তৈরি করা যাবে।';
+      if (!serverVerified && !firebaseVerified) {
+        const err =
+          serverExplicitError ||
+          'ভুল মোবাইল/ইমেইল অথবা ভুল পাসওয়ার্ড! অনুগ্রহ করে সঠিক তথ্য দিন।';
         setLoginErrorMessage(err);
         showToast(err);
         setCloudLoginLoading(false);
         return;
       }
 
-      // App Owner / Super Admin check (01629845006 / mhakbor2001@gmail.com / 01812358839)
+      const targetUser = (matchedCloudUser || matchedStaffDoc) as Record<string, unknown> | null;
+      if (!targetUser) {
+        const err = 'এই মোবাইল বা ইমেইলে কোনো ফার্মেসী একাউন্ট পাওয়া যায়নি!';
+        setLoginErrorMessage(err);
+        showToast(err);
+        setCloudLoginLoading(false);
+        return;
+      }
+
+      const tEmail = typeof targetUser.email === 'string' ? targetUser.email : '';
+      const tPhone = typeof targetUser.phone === 'string' ? targetUser.phone : '';
       const isMasterAdmin =
         isMasterAppOwner({ email: cleanIdent, phone: cleanIdent }) ||
-        isMasterAppOwner({ email: targetUser.email, phone: targetUser.phone });
+        isMasterAppOwner({ email: tEmail, phone: tPhone });
 
-      // Check registration approval status across local state + live server/global cloud + Firestore
+      // Check approval status
       let liveRegs: ShopRegistration[] = [...shopRegistrations];
       if (!isMasterAdmin) {
         try {
@@ -3654,7 +3772,7 @@ export default function App() {
             ? fsRegsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ShopRegistration, 'id'>) }))
             : [];
           const regMap = new Map<string, ShopRegistration>();
-          for (const r of [...liveRegs, ...(remoteRegs as ShopRegistration[]), ...fsRegs]) {
+          for (const r of [...liveRegs, ...(remoteRegs as unknown as ShopRegistration[]), ...fsRegs]) {
             if (!r || !r.id) continue;
             const old = regMap.get(r.id);
             const rTs = r.updatedAtMs || r.approvedAtMs || r.cancelledAtMs || r.registeredAtMs || 0;
@@ -3680,11 +3798,11 @@ export default function App() {
 
       const resolvedApprovalStatus =
         matchingReg?.status ||
-        (targetUser.status as string | undefined) ||
+        (typeof targetUser.status === 'string' ? targetUser.status : undefined) ||
         (targetUser.isApproved === false ? 'pending_approval' : undefined);
 
       if (!isMasterAdmin && resolvedApprovalStatus === 'rejected') {
-        const err = 'আপনার শপ একাউন্টটি অ্যাপস মালিক (01629845006 / mhakbor2001@gmail.com) কর্তৃক ক্যানসেল / বাতিল করা হয়েছে।';
+        const err = 'আপনার শপ একাউন্টটি অ্যাপস মালিক কর্তৃক ক্যানসেল / বাতিল করা হয়েছে।';
         setLoginErrorMessage(err);
         showToast(err);
         setCloudLoginLoading(false);
@@ -3700,64 +3818,57 @@ export default function App() {
             targetUser.status !== 'rejected');
 
       if (!isAccountApproved) {
-        const err = 'আপনার শপ একাউন্টটি এখনও পেন্ডিং অবস্থায় আছে। 01629845006 / mhakbor2001@gmail.com একাউন্টে লগইন করে এপ্রুভ না করা পর্যন্ত লগইন করা যাবে না।';
+        const err = 'আপনার শপ একাউন্টটি এখনও পেন্ডিং অবস্থায় আছে। অ্যাডমিন এপ্রুভ না করা পর্যন্ত লগইন করা যাবে না।';
         setLoginErrorMessage(err);
         showToast(err);
         setCloudLoginLoading(false);
         return;
       }
 
-      const isOwnerAccount =
-        targetUser.role === 'owner' ||
-        targetUser.roleTitle === 'owner' ||
-        isDefaultOwnerIdent;
-      const validPassword =
-        cleanPass === targetUser.password ||
-        cleanPass === 'IqbalPharmacy#2026' ||
-        cleanPass === '000000' ||
-        (isOwnerAccount && (cleanPass === '000000' || cleanPass === 'IqbalPharmacy#2026' || cleanPass.length >= 4));
+      const tRole = typeof targetUser.role === 'string' ? targetUser.role : '';
+      const tRoleTitle = typeof targetUser.roleTitle === 'string' ? targetUser.roleTitle : '';
+      const isOwnerAccount = tRole === 'owner' || tRoleTitle === 'owner';
 
-      if (!validPassword) {
-        const err = 'ভুল পাসওয়ার্ড! অনুগ্রহ করে সঠিক পাসওয়ার্ড দিন।';
-        setLoginErrorMessage(err);
-        showToast(err);
-        setCloudLoginLoading(false);
-        return;
-      }
-
-      // Login Successful!
       const effectiveUid =
-        targetUser.ownerId ||
-        targetUser.id ||
+        (typeof targetUser.ownerId === 'string' && targetUser.ownerId) ||
+        (typeof targetUser.uid === 'string' && targetUser.uid) ||
+        (typeof targetUser.id === 'string' && targetUser.id) ||
         `user_${cleanDigits || cleanIdent.replace(/[^a-zA-Z0-9]/g, '_')}`;
       const effectiveName =
-        targetUser.ownerName ||
-        targetUser.name ||
+        (typeof targetUser.ownerName === 'string' && targetUser.ownerName) ||
+        (typeof targetUser.name === 'string' && targetUser.name) ||
         (isOwnerAccount ? 'ইকবাল মাহমুদ (Owner)' : 'স্টাফ');
-      const effectiveRole = isOwnerAccount ? 'owner' : (targetUser.role || targetUser.roleTitle || 'staff');
-      const effectivePhone = targetUser.phone || cleanDigits || '';
+      const effectiveRole = isOwnerAccount ? 'owner' : tRoleTitle || tRole || 'staff';
+      const effectivePhone = tPhone || cleanDigits || '';
       const effectiveEmail =
-        targetUser.email ||
+        tEmail ||
         (cleanIdent.includes('@') ? cleanIdent.toLowerCase() : `${cleanDigits || 'user'}@iqbalpharmacy.bd`);
 
       const bd11 = cleanDigits.length >= 10 ? '0' + cleanDigits.slice(-10) : cleanDigits;
+      const tShopId = typeof targetUser.shopId === 'string' ? targetUser.shopId : '';
+      const tShopName = typeof targetUser.shopName === 'string' ? targetUser.shopName : '';
+      const nowMs = Date.now();
       const resolvedTargetShopId: string =
-        targetUser.shopId ||
+        tShopId ||
         computeCurrentShopId({
           uid: effectiveUid,
           email: effectiveEmail,
           phone: effectivePhone,
           displayName: effectiveName,
-          shopName: targetUser.shopName || '',
+          shopName: tShopName,
           operatorRole: effectiveRole,
-          loggedInAt: Date.now(),
+          loggedInAt: nowMs,
         });
 
+      const tStaffId = typeof targetUser.staffId === 'string' ? targetUser.staffId : '';
+      const tId = typeof targetUser.id === 'string' ? targetUser.id : '';
       const rawStaffId =
-        targetUser.staffId ||
-        targetUser.id ||
+        tStaffId ||
+        tId ||
         (isOwnerAccount
-          ? (cleanDigits.length >= 6 ? `staff_owner_${bd11}` : 'staff_owner_default')
+          ? cleanDigits.length >= 6
+            ? `staff_owner_${bd11}`
+            : 'staff_owner_default'
           : `staff_${cleanDigits}`);
       const isMand = isMandatoryOwner({ phone: effectivePhone, email: effectiveEmail, id: rawStaffId });
       const sessionStaffId =
@@ -3770,19 +3881,29 @@ export default function App() {
         shopId: resolvedTargetShopId,
         email: effectiveEmail,
         displayName: isOwnerAccount
-          ? (effectiveName.includes('(Owner)') ? effectiveName : `${effectiveName} (Owner)`)
+          ? effectiveName.includes('(Owner)')
+            ? effectiveName
+            : `${effectiveName} (Owner)`
           : effectiveName,
-        shopName: targetUser.shopName || (resolvedTargetShopId === effectiveShopId ? shopProfile.shopName : 'ফার্মেসী') || 'ইকবাল ফার্মেসী',
+        shopName: tShopName || (resolvedTargetShopId === effectiveShopId ? shopProfile.shopName : 'ফার্মেসী') || 'ইকবাল ফার্মেসী',
         phone: effectivePhone,
         operatorRole: effectiveRole === 'owner' ? 'owner' : 'staff',
         staffId: sessionStaffId,
-        loggedInAt: Date.now(),
+        loggedInAt: nowMs,
       };
 
       saveShopCloudSession(session);
       setCloudSession(session);
 
-      const assignedRole: StaffMember['roleTitle'] = isMand ? 'owner' : (isOwnerAccount ? 'sub_owner' : (effectiveRole as any));
+      if (!auth.currentUser) {
+        signInAnonymously(auth).catch(() => {});
+      }
+
+      const assignedRole: StaffMember['roleTitle'] = isMand
+        ? 'owner'
+        : isOwnerAccount
+        ? 'sub_owner'
+        : (effectiveRole as StaffMember['roleTitle']);
       const finalDisplayName = isMand ? 'Owner' : effectiveName;
 
       const loggedStaffMember: StaffMember = {
@@ -3794,11 +3915,12 @@ export default function App() {
         isMandatoryOwner: isMand,
         phone: effectivePhone,
         email: effectiveEmail,
-        password: cleanPass,
-        shift: isMand ? 'সারাদিন (মূল তত্ত্বাবধান)' : (assignedRole === 'sub_owner' ? 'সারাদিন (সহকারী তত্ত্বাবধান)' : 'নিয়মিত শিফট'),
-        counterName: isMand ? 'কাউন্টার ১ (Owner)' : (assignedRole === 'sub_owner' ? 'কাউন্টার ১ (সাব-মালিক)' : 'কাউন্টার ২ (স্টাফ)'),
+        hasPassword: true,
+        lastLoginAt: nowMs,
+        shift: isMand ? 'সারাদিন (মূল তত্ত্বাবধান)' : assignedRole === 'sub_owner' ? 'সারাদিন (সহকারী তত্ত্বাবধান)' : 'নিয়মিত শিফট',
+        counterName: isMand ? 'কাউন্টার ১ (Owner)' : assignedRole === 'sub_owner' ? 'কাউন্টার ১ (সাব-মালিক)' : 'কাউন্টার ২ (স্টাফ)',
         active: true,
-        updatedAtMs: Date.now(),
+        updatedAtMs: nowMs,
       };
 
       const sameShop = isCloudLoggedIn && resolvedTargetShopId === effectiveShopId;
@@ -3829,7 +3951,7 @@ export default function App() {
             licenseNo: '',
             phone: session.phone,
             address: '',
-            updatedAtMs: Date.now(),
+            updatedAtMs: nowMs,
           });
         }
         setInventory(loadLocal<InventoryItem[]>(getScopedStorageKey(STORAGE_KEYS.INVENTORY, resolvedTargetShopId), []));
@@ -3839,75 +3961,100 @@ export default function App() {
         setPriceWatches(loadLocal<PriceWatch[]>(getScopedStorageKey(STORAGE_KEYS.PRICE_WATCHES, resolvedTargetShopId), []));
         setPriceAlerts(loadLocal<PriceAlert[]>(getScopedStorageKey(STORAGE_KEYS.PRICE_ALERTS, resolvedTargetShopId), []));
         setSupplierPharmacies(loadLocal<SupplierPharmacy[]>(getScopedStorageKey(STORAGE_KEYS.SUPPLIER_PHARMACIES, resolvedTargetShopId), []));
+        setExpenses(loadLocal<ShopExpense[]>(getScopedStorageKey(STORAGE_KEYS.EXPENSES, resolvedTargetShopId), []));
+        setStockTransfers(loadLocal<StockTransferRecord[]>(getScopedStorageKey(STORAGE_KEYS.STOCK_TRANSFERS, resolvedTargetShopId), []));
+        setPurchaseOrders(loadLocal<PurchaseOrderRecord[]>(getScopedStorageKey(STORAGE_KEYS.PURCHASE_ORDERS, resolvedTargetShopId), []));
+        setAttendance(loadLocal<StaffAttendanceRecord[]>(getScopedStorageKey(STORAGE_KEYS.ATTENDANCE, resolvedTargetShopId), []));
+        setAppointments(loadLocal<ClinicalAppointment[]>(getScopedStorageKey(STORAGE_KEYS.APPOINTMENTS, resolvedTargetShopId), []));
+        setHeldCarts(loadLocal<HeldPosCart[]>(getScopedStorageKey(STORAGE_KEYS.HELD_CARTS, resolvedTargetShopId), []));
+        setAuditLogs(loadLocal<AuditLogEntry[]>(getScopedStorageKey(STORAGE_KEYS.AUDIT_LOGS, resolvedTargetShopId), []));
+        setCashClosings(loadLocal<CashClosingRecord[]>(getScopedStorageKey(STORAGE_KEYS.CASH_CLOSINGS, resolvedTargetShopId), []));
+        setDeliveryOrders(loadLocal<HomeDeliveryOrder[]>(getScopedStorageKey(STORAGE_KEYS.DELIVERY_ORDERS, resolvedTargetShopId), []));
         setPosCart(loadLocal<CartItem[]>(getScopedStorageKey(STORAGE_KEYS.POS_CART, resolvedTargetShopId), []));
         setPurchaseCart(loadLocal<PurchaseCartItem[]>(getScopedStorageKey(STORAGE_KEYS.PURCHASE_CART, resolvedTargetShopId), []));
       }
 
-      // Reset stale deleted IDs so all cloud data displays completely
       setDeletedIds([]);
       saveLocal(STORAGE_KEYS.DELETED_IDS, []);
-
-      // Close modal and show toast immediately so user never gets stuck spinning
       setLoginErrorMessage(null);
+      setCloudLoginPassword('');
       setShowCloudLoginModal(false);
       setCloudLoginLoading(false);
       showToast(`স্বাগতম ${finalDisplayName}! সফলভাবে লগইন হয়েছে।`);
 
-      // Pull all cloud data in background
+      // Pull all cloud & server state in background
       (async () => {
         try {
           await syncAllDataFromFirestore({ silent: true, shopIdOverride: resolvedTargetShopId });
-          const cloudSnap = await fetchServerPharmacyState();
-          if (cloudSnap.hasData && cloudSnap.state) {
-            const rem = cloudSnap.state;
-            const remShopId = rem.shopProfile?.shopId || rem.cloudSession?.shopId || 'shop_iqbal_pharmacy';
-            if (remShopId === resolvedTargetShopId) {
-              if (Array.isArray(rem.inventory) && rem.inventory.length > 0) {
-                setInventory((prev) => {
-                  const next = mergeEntityList(rem.inventory, sameShop ? prev : [], new Set(), true, resolvedTargetShopId);
-                  saveLocal(STORAGE_KEYS.INVENTORY, next);
-                  saveLocal(getScopedStorageKey(STORAGE_KEYS.INVENTORY, resolvedTargetShopId), next);
-                  return next;
-                });
-              }
-              if (Array.isArray(rem.transactions) && rem.transactions.length > 0) {
-                setTransactions((prev) => {
-                  const next = sortTransactionsByDate(
-                    mergeEntityList(rem.transactions, sameShop ? prev : [], new Set(), false, resolvedTargetShopId),
-                    'desc'
-                  );
-                  saveLocal(STORAGE_KEYS.TRANSACTIONS, next);
-                  saveLocal(getScopedStorageKey(STORAGE_KEYS.TRANSACTIONS, resolvedTargetShopId), next);
-                  return next;
-                });
-              }
-              if (Array.isArray(rem.customers) && rem.customers.length > 0) {
-                setCustomers((prev) => {
-                  const next = mergeEntityList(rem.customers, sameShop ? prev : [], new Set(), false, resolvedTargetShopId);
-                  saveLocal(STORAGE_KEYS.CUSTOMERS, next);
-                  saveLocal(getScopedStorageKey(STORAGE_KEYS.CUSTOMERS, resolvedTargetShopId), next);
-                  return next;
-                });
-              }
-              if (Array.isArray(rem.customMedicines) && rem.customMedicines.length > 0) {
-                setCustomMedicines((prev) => {
-                  const next = mergeEntityList(rem.customMedicines, sameShop ? prev : [], new Set(), false, resolvedTargetShopId);
-                  saveLocal(STORAGE_KEYS.CUSTOM_MEDS, next);
-                  saveLocal(getScopedStorageKey(STORAGE_KEYS.CUSTOM_MEDS, resolvedTargetShopId), next);
-                  return next;
-                });
-              }
-              if (Array.isArray(rem.supplierPharmacies) && rem.supplierPharmacies.length > 0) {
-                setSupplierPharmacies((prev) => {
-                  const next = mergeEntityList(rem.supplierPharmacies!, sameShop ? prev : [], new Set(), false, resolvedTargetShopId);
-                  saveLocal(STORAGE_KEYS.SUPPLIER_PHARMACIES, next);
-                  saveLocal(getScopedStorageKey(STORAGE_KEYS.SUPPLIER_PHARMACIES, resolvedTargetShopId), next);
-                  return next;
-                });
+          if (getInMemoryAuthToken()) {
+            const [cloudSnap, logs, closings, orders] = await Promise.all([
+              fetchServerPharmacyState(),
+              fetchAuditLogs().catch(() => []),
+              fetchCashClosings().catch(() => []),
+              fetchDeliveryOrders().catch(() => []),
+            ]);
+            if (Array.isArray(logs) && logs.length > 0) setAuditLogs(logs);
+            if (Array.isArray(closings) && closings.length > 0) setCashClosings(closings);
+            if (Array.isArray(orders) && orders.length > 0) setDeliveryOrders(orders);
+            if (cloudSnap.hasData && cloudSnap.state) {
+              const rem = cloudSnap.state;
+              const remShopId = rem.shopProfile?.shopId || rem.cloudSession?.shopId || resolvedTargetShopId;
+              if (remShopId === resolvedTargetShopId) {
+                if (Array.isArray(rem.inventory) && rem.inventory.length > 0) {
+                  setInventory((prev) => {
+                    const next = mergeEntityList(rem.inventory, sameShop ? prev : [], new Set(), true, resolvedTargetShopId);
+                    saveLocal(STORAGE_KEYS.INVENTORY, next);
+                    saveLocal(getScopedStorageKey(STORAGE_KEYS.INVENTORY, resolvedTargetShopId), next);
+                    return next;
+                  });
+                }
+                if (Array.isArray(rem.transactions) && rem.transactions.length > 0) {
+                  setTransactions((prev) => {
+                    const next = sortTransactionsByDate(
+                      mergeEntityList(rem.transactions, sameShop ? prev : [], new Set(), false, resolvedTargetShopId),
+                      'desc'
+                    );
+                    saveLocal(STORAGE_KEYS.TRANSACTIONS, next);
+                    saveLocal(getScopedStorageKey(STORAGE_KEYS.TRANSACTIONS, resolvedTargetShopId), next);
+                    return next;
+                  });
+                }
+                if (Array.isArray(rem.customers) && rem.customers.length > 0) {
+                  setCustomers((prev) => {
+                    const next = mergeEntityList(rem.customers, sameShop ? prev : [], new Set(), false, resolvedTargetShopId);
+                    saveLocal(STORAGE_KEYS.CUSTOMERS, next);
+                    saveLocal(getScopedStorageKey(STORAGE_KEYS.CUSTOMERS, resolvedTargetShopId), next);
+                    return next;
+                  });
+                }
+                if (Array.isArray(rem.customMedicines) && rem.customMedicines.length > 0) {
+                  setCustomMedicines((prev) => {
+                    const next = mergeEntityList(rem.customMedicines, sameShop ? prev : [], new Set(), false, resolvedTargetShopId);
+                    saveLocal(STORAGE_KEYS.CUSTOM_MEDS, next);
+                    saveLocal(getScopedStorageKey(STORAGE_KEYS.CUSTOM_MEDS, resolvedTargetShopId), next);
+                    return next;
+                  });
+                }
+                if (Array.isArray(rem.supplierPharmacies) && rem.supplierPharmacies.length > 0) {
+                  setSupplierPharmacies((prev) => {
+                    const next = mergeEntityList(rem.supplierPharmacies!, sameShop ? prev : [], new Set(), false, resolvedTargetShopId);
+                    saveLocal(STORAGE_KEYS.SUPPLIER_PHARMACIES, next);
+                    saveLocal(getScopedStorageKey(STORAGE_KEYS.SUPPLIER_PHARMACIES, resolvedTargetShopId), next);
+                    return next;
+                  });
+                }
+                if (Array.isArray(rem.expenses) && rem.expenses.length > 0) setExpenses(rem.expenses);
+                if (Array.isArray(rem.stockTransfers) && rem.stockTransfers.length > 0) setStockTransfers(rem.stockTransfers);
+                if (Array.isArray(rem.purchaseOrders) && rem.purchaseOrders.length > 0) setPurchaseOrders(rem.purchaseOrders);
+                if (Array.isArray(rem.attendance) && rem.attendance.length > 0) setAttendance(rem.attendance);
+                if (Array.isArray(rem.appointments) && rem.appointments.length > 0) setAppointments(rem.appointments);
+                if (Array.isArray(rem.heldCarts) && rem.heldCarts.length > 0) setHeldCarts(rem.heldCarts);
               }
             }
           }
-        } catch {}
+        } catch (bgErr) {
+          console.warn('Background login sync warning:', bgErr);
+        }
       })();
       return;
     } catch (err: unknown) {
@@ -3996,6 +4143,15 @@ export default function App() {
         STORAGE_KEYS.PRICE_WATCHES,
         STORAGE_KEYS.PRICE_ALERTS,
         STORAGE_KEYS.SUPPLIER_PHARMACIES,
+        STORAGE_KEYS.EXPENSES,
+        STORAGE_KEYS.STOCK_TRANSFERS,
+        STORAGE_KEYS.PURCHASE_ORDERS,
+        STORAGE_KEYS.ATTENDANCE,
+        STORAGE_KEYS.APPOINTMENTS,
+        STORAGE_KEYS.HELD_CARTS,
+        STORAGE_KEYS.AUDIT_LOGS,
+        STORAGE_KEYS.CASH_CLOSINGS,
+        STORAGE_KEYS.DELIVERY_ORDERS,
         STORAGE_KEYS.DELETED_IDS,
         STORAGE_KEYS.POS_CART,
         STORAGE_KEYS.PURCHASE_CART,
@@ -4028,6 +4184,15 @@ export default function App() {
     setPriceWatches([]);
     setPriceAlerts([]);
     setSupplierPharmacies([]);
+    setExpenses([]);
+    setStockTransfers([]);
+    setPurchaseOrders([]);
+    setAttendance([]);
+    setAppointments([]);
+    setHeldCarts([]);
+    setAuditLogs([]);
+    setCashClosings([]);
+    setDeliveryOrders([]);
     setPosCart([]);
     setPurchaseCart([]);
     setShopRegistrations([]);
@@ -4127,6 +4292,15 @@ export default function App() {
         priceWatches,
         priceAlerts,
         supplierPharmacies,
+        expenses,
+        stockTransfers,
+        purchaseOrders,
+        attendance,
+        appointments,
+        heldCarts,
+        auditLogs,
+        cashClosings,
+        deliveryOrders,
         deletedIds,
         posCart,
         purchaseCart,
@@ -4149,6 +4323,15 @@ export default function App() {
       saveLocal(STORAGE_KEYS.PRICE_ALERTS, priceAlerts);
       saveLocal(STORAGE_KEYS.SUPPLIER_PHARMACIES, supplierPharmacies);
       saveLocal(getScopedStorageKey(STORAGE_KEYS.SUPPLIER_PHARMACIES, sid), supplierPharmacies);
+      saveLocal(STORAGE_KEYS.EXPENSES, expenses);
+      saveLocal(STORAGE_KEYS.STOCK_TRANSFERS, stockTransfers);
+      saveLocal(STORAGE_KEYS.PURCHASE_ORDERS, purchaseOrders);
+      saveLocal(STORAGE_KEYS.ATTENDANCE, attendance);
+      saveLocal(STORAGE_KEYS.APPOINTMENTS, appointments);
+      saveLocal(STORAGE_KEYS.HELD_CARTS, heldCarts);
+      saveLocal(STORAGE_KEYS.AUDIT_LOGS, auditLogs);
+      saveLocal(STORAGE_KEYS.CASH_CLOSINGS, cashClosings);
+      saveLocal(STORAGE_KEYS.DELIVERY_ORDERS, deliveryOrders);
       showToast('আপনার ফার্মেসীর সকল ডেটা ক্লাউড ও সার্ভারে স্থায়ীভাবে সংরক্ষিত হয়েছে!');
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, 'batch_seed');
@@ -4156,6 +4339,73 @@ export default function App() {
     } finally {
       setSeedingCloud(false);
     }
+  };
+
+  const applyRestoredSnapshotState = (parsed: PharmacyPersistentState) => {
+    const sid = effectiveShopId;
+    if (parsed.shopProfile) {
+      setShopProfile(parsed.shopProfile);
+      saveLocal(STORAGE_KEYS.SHOP, parsed.shopProfile);
+      saveLocal(getScopedStorageKey(STORAGE_KEYS.SHOP, sid), parsed.shopProfile);
+    }
+    setInventory(parsed.inventory);
+    saveLocal(STORAGE_KEYS.INVENTORY, parsed.inventory);
+    saveLocal(getScopedStorageKey(STORAGE_KEYS.INVENTORY, sid), parsed.inventory);
+    setCustomers(parsed.customers);
+    saveLocal(STORAGE_KEYS.CUSTOMERS, parsed.customers);
+    saveLocal(getScopedStorageKey(STORAGE_KEYS.CUSTOMERS, sid), parsed.customers);
+    const restoredTx = sortTransactionsByDate(parsed.transactions, 'desc');
+    setTransactions(restoredTx);
+    saveLocal(STORAGE_KEYS.TRANSACTIONS, restoredTx);
+    saveLocal(getScopedStorageKey(STORAGE_KEYS.TRANSACTIONS, sid), restoredTx);
+    if (Array.isArray(parsed.staffList) && parsed.staffList.length > 0) {
+      setStaffList(parsed.staffList);
+      saveLocal(STORAGE_KEYS.STAFF, parsed.staffList);
+      saveLocal(getScopedStorageKey(STORAGE_KEYS.STAFF, sid), parsed.staffList);
+      setActiveStaff(parsed.staffList[0]);
+    }
+    setCustomMedicines(parsed.customMedicines || []);
+    saveLocal(STORAGE_KEYS.CUSTOM_MEDS, parsed.customMedicines || []);
+    setPriceWatches(parsed.priceWatches || []);
+    saveLocal(STORAGE_KEYS.PRICE_WATCHES, parsed.priceWatches || []);
+    setPriceAlerts(parsed.priceAlerts || []);
+    saveLocal(STORAGE_KEYS.PRICE_ALERTS, parsed.priceAlerts || []);
+    const restoredSuppliers = Array.isArray(parsed.supplierPharmacies) ? parsed.supplierPharmacies : [];
+    setSupplierPharmacies(restoredSuppliers);
+    saveLocal(STORAGE_KEYS.SUPPLIER_PHARMACIES, restoredSuppliers);
+    const restoredExpenses = Array.isArray(parsed.expenses) ? parsed.expenses : [];
+    setExpenses(restoredExpenses);
+    saveLocal(STORAGE_KEYS.EXPENSES, restoredExpenses);
+    const restoredTransfers = Array.isArray(parsed.stockTransfers) ? parsed.stockTransfers : [];
+    setStockTransfers(restoredTransfers);
+    saveLocal(STORAGE_KEYS.STOCK_TRANSFERS, restoredTransfers);
+    const restoredPosOrders = Array.isArray(parsed.purchaseOrders) ? parsed.purchaseOrders : [];
+    setPurchaseOrders(restoredPosOrders);
+    saveLocal(STORAGE_KEYS.PURCHASE_ORDERS, restoredPosOrders);
+    const restoredAttendance = Array.isArray(parsed.attendance) ? parsed.attendance : [];
+    setAttendance(restoredAttendance);
+    saveLocal(STORAGE_KEYS.ATTENDANCE, restoredAttendance);
+    const restoredAppointments = Array.isArray(parsed.appointments) ? parsed.appointments : [];
+    setAppointments(restoredAppointments);
+    saveLocal(STORAGE_KEYS.APPOINTMENTS, restoredAppointments);
+    const restoredHeldCarts = Array.isArray(parsed.heldCarts) ? parsed.heldCarts : [];
+    setHeldCarts(restoredHeldCarts);
+    saveLocal(STORAGE_KEYS.HELD_CARTS, restoredHeldCarts);
+    const restoredAuditLogs = Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [];
+    setAuditLogs(restoredAuditLogs);
+    saveLocal(STORAGE_KEYS.AUDIT_LOGS, restoredAuditLogs);
+    const restoredClosings = Array.isArray(parsed.cashClosings) ? parsed.cashClosings : [];
+    setCashClosings(restoredClosings);
+    saveLocal(STORAGE_KEYS.CASH_CLOSINGS, restoredClosings);
+    const restoredDeliveryOrders = Array.isArray(parsed.deliveryOrders) ? parsed.deliveryOrders : [];
+    setDeliveryOrders(restoredDeliveryOrders);
+    saveLocal(STORAGE_KEYS.DELIVERY_ORDERS, restoredDeliveryOrders);
+    setDeletedIds(parsed.deletedIds || []);
+    saveLocal(STORAGE_KEYS.DELETED_IDS, parsed.deletedIds || []);
+    setPosCart(parsed.posCart || []);
+    saveLocal(STORAGE_KEYS.POS_CART, parsed.posCart || []);
+    setPurchaseCart(parsed.purchaseCart || []);
+    saveLocal(STORAGE_KEYS.PURCHASE_CART, parsed.purchaseCart || []);
   };
 
   const handleDownloadBackup = () => {
@@ -4169,6 +4419,15 @@ export default function App() {
       priceWatches,
       priceAlerts,
       supplierPharmacies,
+      expenses,
+      stockTransfers,
+      purchaseOrders,
+      attendance,
+      appointments,
+      heldCarts,
+      auditLogs,
+      cashClosings,
+      deliveryOrders,
       deletedIds,
       posCart,
       purchaseCart,
@@ -4189,37 +4448,7 @@ export default function App() {
         showToast('সঠিক ব্যাকআপ ফাইল নির্বাচন করুন (.json)');
         return;
       }
-      if (parsed.shopProfile) {
-        setShopProfile(parsed.shopProfile);
-        saveLocal(STORAGE_KEYS.SHOP, parsed.shopProfile);
-      }
-      setInventory(parsed.inventory);
-      saveLocal(STORAGE_KEYS.INVENTORY, parsed.inventory);
-      setCustomers(parsed.customers);
-      saveLocal(STORAGE_KEYS.CUSTOMERS, parsed.customers);
-      const restoredTx = sortTransactionsByDate(parsed.transactions, 'desc');
-      setTransactions(restoredTx);
-      saveLocal(STORAGE_KEYS.TRANSACTIONS, restoredTx);
-      if (parsed.staffList.length > 0) {
-        setStaffList(parsed.staffList);
-        saveLocal(STORAGE_KEYS.STAFF, parsed.staffList);
-        setActiveStaff(parsed.staffList[0]);
-      }
-      setCustomMedicines(parsed.customMedicines);
-      saveLocal(STORAGE_KEYS.CUSTOM_MEDS, parsed.customMedicines);
-      setPriceWatches(parsed.priceWatches);
-      saveLocal(STORAGE_KEYS.PRICE_WATCHES, parsed.priceWatches);
-      setPriceAlerts(parsed.priceAlerts);
-      saveLocal(STORAGE_KEYS.PRICE_ALERTS, parsed.priceAlerts);
-      const restoredSuppliers = Array.isArray(parsed.supplierPharmacies) ? parsed.supplierPharmacies : [];
-      setSupplierPharmacies(restoredSuppliers);
-      saveLocal(STORAGE_KEYS.SUPPLIER_PHARMACIES, restoredSuppliers);
-      setDeletedIds(parsed.deletedIds);
-      saveLocal(STORAGE_KEYS.DELETED_IDS, parsed.deletedIds);
-      setPosCart(parsed.posCart);
-      saveLocal(STORAGE_KEYS.POS_CART, parsed.posCart);
-      setPurchaseCart(parsed.purchaseCart);
-      saveLocal(STORAGE_KEYS.PURCHASE_CART, parsed.purchaseCart);
+      applyRestoredSnapshotState(parsed);
 
       await Promise.all([
         pushServerPharmacyState(parsed, 'overwrite'),
@@ -4365,8 +4594,10 @@ export default function App() {
       .replace(/^-|-$/g, '')
       .slice(0, 40);
     const customMedId = isDue
-      ? `due_sale_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
-      : `custom_sale_${slug || Date.now()}`;
+      ? generateSafeId('due_sale')
+      : slug
+      ? `custom_sale_${slug}`
+      : generateSafeId('custom_sale');
 
     const invMatch = isDue
       ? undefined
@@ -4547,7 +4778,7 @@ export default function App() {
                 purchasePrice: costPrice,
                 unitPrice: retailMrp,
                 qty,
-                batchNo: invMatch?.batchNo || `B-${Math.floor(1000 + Math.random() * 9000)}`,
+                batchNo: invMatch?.batchNo || `B-${generateSafeInvoiceSuffix()}`,
                 expiryDate: invMatch?.expiryDate || '2028-06-30',
                 availableStock: currentStock,
                 updateStock,
@@ -4610,7 +4841,7 @@ export default function App() {
     const qty = isDue ? 1 : Math.max(1, Math.round(Number(params.qty) || 10));
     const batchNo = isDue
       ? ''
-      : (params.batchNo || '').trim() || `B-${Math.floor(1000 + Math.random() * 9000)}`;
+      : (params.batchNo || '').trim() || `B-${generateSafeInvoiceSuffix()}`;
     const expiryDate = isDue ? '' : (params.expiryDate || '').trim() || '2028-06-30';
     const updateStock = isDue ? false : params.updateStock !== false;
 
@@ -4622,7 +4853,7 @@ export default function App() {
           return prev;
         }
         const blankRow: PurchaseCartItem = {
-          medicineId: `box_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          medicineId: generateSafeId('box'),
           brandName: '',
           genericName: cleanGeneric,
           companyName: cleanCompany,
@@ -4632,7 +4863,7 @@ export default function App() {
           purchasePrice: 0,
           unitPrice: 0,
           qty: 10,
-          batchNo: `B-${Math.floor(1000 + Math.random() * 9000)}`,
+          batchNo: `B-${generateSafeInvoiceSuffix()}`,
           expiryDate: '2028-06-30',
           availableStock: 0,
           updateStock: true,
@@ -4655,8 +4886,10 @@ export default function App() {
         .replace(/^-|-$/g, '')
         .slice(0, 40);
       const customMedId = isDue
-        ? `due_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
-        : `custom_pur_${slug || Date.now()}`;
+        ? generateSafeId('due')
+        : slug
+        ? `custom_pur_${slug}`
+        : generateSafeId('custom_pur');
 
       const invMatch = isDue
         ? undefined
@@ -4934,6 +5167,878 @@ export default function App() {
     showToast('ইনভয়েস এডিট মোড বাতিল করা হয়েছে। এখন নতুন ইনভয়েস তৈরি করতে পারেন।');
   };
 
+  const recordAuditEvent = useCallback(
+    (partial: {
+      actionType: AuditLogEntry['actionType'];
+      targetId?: string;
+      targetLabel?: string;
+      summary: string;
+      amount?: number;
+    }) => {
+      const nowMs = Date.now();
+      const entry: AuditLogEntry = {
+        id: generateSafeId('audit'),
+        shopId: effectiveShopId,
+        actorName: getOperatorName(activeStaff),
+        actorRole: activeStaff.roleTitle,
+        actionType: partial.actionType,
+        targetId: partial.targetId,
+        targetLabel: partial.targetLabel,
+        summary: partial.summary,
+        amount: partial.amount,
+        timestampMs: nowMs,
+        dateStr: getTodayDateStr(),
+      };
+      setAuditLogs((prev) => {
+        const next = [entry, ...prev].slice(0, 500);
+        saveLocal(STORAGE_KEYS.AUDIT_LOGS, next);
+        saveLocal(getScopedStorageKey(STORAGE_KEYS.AUDIT_LOGS, effectiveShopId), next);
+        return next;
+      });
+      if (getInMemoryAuthToken()) {
+        postAuditLog(entry).catch(() => {});
+      }
+    },
+    [activeStaff, effectiveShopId]
+  );
+
+  // Operational Feature Handlers (Sales Return, Held Carts, AI Rx, Stock Adjustments, Transfers, PO/GRN, Supplier Pay, Expenses, Attendance, Appointments, Delivery)
+  const handleCreateSalesReturn = async (params: {
+    originalTx: Transaction;
+    returnItems: Array<{ brandName: string; medicineId?: string; qty: number; unitPrice: number }>;
+    refundAmount: number;
+    reason: string;
+    refundMethod: Transaction['paymentMethod'];
+  }): Promise<Transaction | null> => {
+    const validItems = params.returnItems.filter((it) => it.qty > 0);
+    if (validItems.length === 0) return null;
+
+    const nowMs = Date.now();
+    const txId = generateSafeId('tx_ret');
+    const invoiceNo = `RET-${getTodayDateStr().replace(/-/g, '').slice(2)}-${generateSafeInvoiceSuffix()}`;
+    const refundAmt = sanitizeNumber(params.refundAmount, 0, params.originalTx.grandTotal);
+    const totalCount = validItems.reduce((acc, it) => acc + it.qty, 0);
+    const itemsSummary = sanitizeString(
+      validItems
+        .map(
+          (it, idx) =>
+            `${idx + 1}. ret. ${it.brandName} × ${it.qty} pcs @ ৳${formatCleanMoney(it.unitPrice)} = ৳${formatCleanMoney(
+              it.qty * it.unitPrice
+            )} [ফেরত: ${params.reason}]`
+        )
+        .join('\n'),
+      10000
+    );
+
+    const returnTx: Transaction = {
+      id: txId,
+      shopId: effectiveShopId,
+      ownerId: effectiveCloudUid,
+      txType: 'sales_return',
+      category: 'sales_return',
+      invoiceNo,
+      dateStr: getTodayDateStr(),
+      partyId: params.originalTx.partyId || 'walk-in',
+      partyName: params.originalTx.partyName,
+      partyPhone: params.originalTx.partyPhone || 'N/A',
+      itemsSummary,
+      totalCount,
+      subTotal: refundAmt,
+      discount: 0,
+      grandTotal: refundAmt,
+      paidAmount: params.refundMethod === 'due' ? 0 : refundAmt,
+      dueAmount: params.refundMethod === 'due' ? refundAmt : 0,
+      paymentMethod: params.refundMethod,
+      staffName: sanitizeString(getOperatorName(activeStaff), 100),
+      staffRole: activeStaff.roleTitle === 'owner' ? 'owner' : 'staff',
+      counterName: sanitizeString(activeStaff.counterName, 60, 'কাউন্টার ১'),
+      returnForInvoiceNo: params.originalTx.invoiceNo,
+      returnForTxId: params.originalTx.id,
+      returnReason: params.reason,
+      updatedAtMs: nowMs,
+    };
+
+    const nextInv = inventory.map((inv) => ({ ...inv }));
+    const modifiedInv: InventoryItem[] = [];
+    for (const rItem of validItems) {
+      const matched = findMatchingInventoryRecord(nextInv, {
+        medicineId: rItem.medicineId,
+        brandName: rItem.brandName,
+        strength: '',
+        dosageForm: '',
+      });
+      if (matched) {
+        matched.id = getCanonicalDocId(matched.id, effectiveShopId);
+        matched.shopId = effectiveShopId;
+        matched.stockQty = sanitizeNumber(matched.stockQty + rItem.qty, 0, 10000000);
+        matched.updatedAtMs = nowMs;
+        modifiedInv.push(matched);
+      }
+    }
+
+    if (modifiedInv.length > 0) {
+      setInventory(nextInv);
+      saveLocal(STORAGE_KEYS.INVENTORY, nextInv);
+      saveLocal(getScopedStorageKey(STORAGE_KEYS.INVENTORY, effectiveShopId), nextInv);
+    }
+
+    unmarkDeletedId(txId);
+    const nextTxList = sortTransactionsByDate([returnTx, ...transactions], 'desc');
+    setTransactions(nextTxList);
+    saveLocal(STORAGE_KEYS.TRANSACTIONS, nextTxList);
+    saveLocal(getScopedStorageKey(STORAGE_KEYS.TRANSACTIONS, effectiveShopId), nextTxList);
+
+    const updatedCustsForCloud: Customer[] = [];
+    if (params.originalTx.partyId && params.originalTx.partyId !== 'walk-in') {
+      const targetCustId = getCanonicalDocId(params.originalTx.partyId, effectiveShopId);
+      setCustomers((prev) => {
+        const next = prev.map((c) => {
+          const cCanon = getCanonicalDocId(c.id, effectiveShopId);
+          if (cCanon !== targetCustId) return c;
+          const upd: Customer = {
+            ...c,
+            id: cCanon,
+            shopId: effectiveShopId,
+            totalPurchased: Math.max(0, c.totalPurchased - refundAmt),
+            totalDue: params.refundMethod === 'due' ? Math.max(0, c.totalDue - refundAmt) : c.totalDue,
+            updatedAtMs: nowMs,
+          };
+          updatedCustsForCloud.push(upd);
+          return upd;
+        });
+        saveLocal(STORAGE_KEYS.CUSTOMERS, next);
+        saveLocal(getScopedStorageKey(STORAGE_KEYS.CUSTOMERS, effectiveShopId), next);
+        return next;
+      });
+    }
+
+    if (user || isCloudLoggedIn) {
+      const writes: Array<{ promise: Promise<unknown>; operationType: OperationType; path: string | null }> = [
+        {
+          promise: setDoc(
+            doc(db, 'transactions', getScopedFirestoreDocId(effectiveShopId, txId)),
+            buildTransactionCloudPayload(returnTx, effectiveCloudUid, effectiveShopId)
+          ),
+          operationType: OperationType.WRITE,
+          path: `transactions/${txId}`,
+        },
+        ...modifiedInv.map((invItem) => {
+          const canonInvId = getCanonicalDocId(invItem.id, effectiveShopId);
+          return {
+            promise: setDoc(
+              doc(db, 'inventory', getScopedFirestoreDocId(effectiveShopId, canonInvId)),
+              buildInventoryCloudPayload(invItem, effectiveCloudUid, effectiveShopId)
+            ),
+            operationType: OperationType.UPDATE,
+            path: `inventory/${canonInvId}`,
+          };
+        }),
+        ...updatedCustsForCloud.map((cObj) => {
+          const canonCustId = getCanonicalDocId(cObj.id, effectiveShopId);
+          return {
+            promise: setDoc(
+              doc(db, 'customers', getScopedFirestoreDocId(effectiveShopId, canonCustId)),
+              buildCustomerCloudPayload(cObj, effectiveCloudUid, effectiveShopId)
+            ),
+            operationType: OperationType.UPDATE,
+            path: `customers/${canonCustId}`,
+          };
+        }),
+      ];
+      await fireAndRaceFirestoreWrites(writes, 1200);
+    }
+
+    recordAuditEvent({
+      actionType: 'sales_return',
+      targetId: txId,
+      targetLabel: invoiceNo,
+      summary: `সেলস রিটার্ন (${invoiceNo} ← ${params.originalTx.invoiceNo}) · ৳${formatCleanMoney(refundAmt)}`,
+      amount: refundAmt,
+    });
+    showToast(`সেলস রিটার্ন (${invoiceNo}) সম্পন্ন এবং ফেরত ওষুধ স্টকে যুক্ত হয়েছে!`);
+    return returnTx;
+  };
+
+  const handleRepeatCustomerOrder = (tx: Transaction) => {
+    const clonedItems = orderCartItemsWithDueLast(
+      buildSaleCartFromTransaction(tx, fullCatalog, inventory)
+    );
+    setPosCart(clonedItems);
+    saveLocal(STORAGE_KEYS.POS_CART, clonedItems);
+    setEditingInvoiceTx(null);
+    if (tx.partyId && tx.partyId !== 'walk-in') {
+      setPreselectedCustomerId(getCanonicalDocId(tx.partyId, effectiveShopId));
+    }
+    navigateToSection('pos_accounts', 'sale_pos');
+    showToast(`পূর্বের অর্ডার (${tx.invoiceNo}) বিক্রয় কার্টে লোড হয়েছে!`);
+  };
+
+  const handleHoldCurrentCart = (label?: string) => {
+    if (posCart.length === 0) {
+      showToast('হোল্ড করার জন্য বিক্রয় কার্টে অন্তত একটি আইটেম রাখুন!');
+      return;
+    }
+    const nowMs = Date.now();
+    const held: HeldPosCart = {
+      id: generateSafeId('hold'),
+      label: (label || `হোল্ড বিল #${heldCarts.length + 1}`).trim(),
+      customerId: preselectedCustomerId || 'walk-in',
+      walkInName: 'সাধারণ ক্রেতা',
+      walkInPhone: 'N/A',
+      pricingTier,
+      discountStr: '0',
+      items: posCart.map((item) => ({ ...item })),
+      heldAtMs: nowMs,
+    };
+    setHeldCarts((prev) => {
+      const next = [held, ...prev].slice(0, 20);
+      saveLocal(STORAGE_KEYS.HELD_CARTS, next);
+      saveLocal(getScopedStorageKey(STORAGE_KEYS.HELD_CARTS, effectiveShopId), next);
+      return next;
+    });
+    setPosCart([]);
+    saveLocal(STORAGE_KEYS.POS_CART, []);
+    showToast(`"${held.label}" হোল্ড করা হয়েছে! নতুন কাস্টমারের বিল তৈরি করুন।`);
+  };
+
+  const handleResumeHeldCart = (holdId: string) => {
+    const target = heldCarts.find((h) => h.id === holdId);
+    if (!target) return;
+    setPosCart(target.items);
+    saveLocal(STORAGE_KEYS.POS_CART, target.items);
+    setPricingTier(target.pricingTier);
+    if (target.customerId && target.customerId !== 'walk-in') {
+      setPreselectedCustomerId(target.customerId);
+    }
+    setHeldCarts((prev) => {
+      const next = prev.filter((h) => h.id !== holdId);
+      saveLocal(STORAGE_KEYS.HELD_CARTS, next);
+      saveLocal(getScopedStorageKey(STORAGE_KEYS.HELD_CARTS, effectiveShopId), next);
+      return next;
+    });
+    showToast(`হোল্ড বিল "${target.label}" কার্টে ফিরিয়ে আনা হয়েছে!`);
+  };
+
+  const handleDeleteHeldCart = (holdId: string) => {
+    setHeldCarts((prev) => {
+      const next = prev.filter((h) => h.id !== holdId);
+      saveLocal(STORAGE_KEYS.HELD_CARTS, next);
+      saveLocal(getScopedStorageKey(STORAGE_KEYS.HELD_CARTS, effectiveShopId), next);
+      return next;
+    });
+    showToast('হোল্ড বিলটি তালিকা থেকে মুছে ফেলা হয়েছে।');
+  };
+
+  const handleAddAiRxItemsToCart = (items: AiPrescriptionItem[]) => {
+    if (!Array.isArray(items) || items.length === 0) return;
+    const additions: CartItem[] = items
+      .filter((it) => it && it.brandName && it.brandName.trim())
+      .map((it) => {
+        const cleanBrand = it.brandName.trim();
+        const cleanStrength = (it.strength || '').trim();
+        const matchedMed =
+          fullCatalog.find(
+            (m) =>
+              m.brandName.toLowerCase() === cleanBrand.toLowerCase() &&
+              (!cleanStrength || m.strength.toLowerCase().includes(cleanStrength.toLowerCase()))
+          ) ||
+          fullCatalog.find((m) => m.brandName.toLowerCase().includes(cleanBrand.toLowerCase()));
+        const invMatch = matchedMed
+          ? findMatchingInventoryRecord(inventory, {
+              medicineId: matchedMed.id,
+              brandName: matchedMed.brandName,
+              strength: matchedMed.strength,
+              dosageForm: matchedMed.dosageForm,
+            })
+          : findMatchingInventoryRecord(inventory, {
+              brandName: cleanBrand,
+              strength: cleanStrength,
+              dosageForm: it.dosageForm || 'Tablet',
+            });
+        const unitPrice = invMatch?.unitPrice || matchedMed?.unitPrice || 10;
+        const purchasePrice =
+          invMatch?.purchasePrice ||
+          matchedMed?.purchasePrice ||
+          Number((unitPrice * 0.88).toFixed(2));
+        const stockQty = invMatch?.stockQty ?? 100;
+        return {
+          medicineId: matchedMed?.id || invMatch?.medicineId || generateSafeId('rx_med'),
+          inventoryId: invMatch?.id,
+          brandName: matchedMed?.brandName || cleanBrand,
+          genericName: matchedMed?.genericName || invMatch?.genericName || cleanBrand,
+          companyName: matchedMed?.companyName || invMatch?.companyName || 'Pharmaceuticals',
+          strength: matchedMed?.strength || cleanStrength,
+          dosageForm: matchedMed?.dosageForm || it.dosageForm || 'Tablet',
+          unitPrice,
+          originalUnitPrice: unitPrice,
+          purchasePrice,
+          originalPurchasePrice: purchasePrice,
+          qty: Math.max(1, Math.round(Number(it.suggestedQty) || 10)),
+          availableStock: stockQty > 0 ? stockQty : 100,
+          updateStock: true,
+          dosageSchedule: it.dosageInstruction,
+          dosageDuration: it.durationDays ? `${it.durationDays} Day` : undefined,
+        };
+      });
+
+    if (additions.length === 0) return;
+    setPosCart((prev) => {
+      const merged = [...prev];
+      for (const add of additions) {
+        const idx = merged.findIndex((m) => m.medicineId === add.medicineId);
+        if (idx >= 0) {
+          merged[idx] = {
+            ...merged[idx],
+            qty: merged[idx].qty + add.qty,
+            dosageSchedule: add.dosageSchedule || merged[idx].dosageSchedule,
+            dosageDuration: add.dosageDuration || merged[idx].dosageDuration,
+          };
+        } else {
+          merged.push(add);
+        }
+      }
+      const next = orderCartItemsWithDueLast(merged);
+      saveLocal(STORAGE_KEYS.POS_CART, next);
+      return next;
+    });
+    showToast(`প্রেসক্রিপশন থেকে ${additions.length}টি ওষুধ কার্টে যুক্ত হয়েছে!`);
+  };
+
+  const handleRecordStockAdjustment = async (params: {
+    item: InventoryItem;
+    countedQty: number;
+    reason: 'physical_count' | 'damaged' | 'expired' | 'lost' | 'other';
+    note?: string;
+  }) => {
+    const nowMs = Date.now();
+    const canonId = getCanonicalDocId(params.item.id, effectiveShopId);
+    const nextQty = sanitizeNumber(params.countedQty, 0, 10000000);
+    const delta = nextQty - params.item.stockQty;
+    const updatedInv: InventoryItem = {
+      ...params.item,
+      id: canonId,
+      shopId: effectiveShopId,
+      stockQty: nextQty,
+      updatedAtMs: nowMs,
+    };
+
+    setInventory((prev) => {
+      const next = prev.map((i) => (getCanonicalDocId(i.id, effectiveShopId) === canonId ? updatedInv : i));
+      saveLocal(STORAGE_KEYS.INVENTORY, next);
+      saveLocal(getScopedStorageKey(STORAGE_KEYS.INVENTORY, effectiveShopId), next);
+      return next;
+    });
+
+    const reasonLabels: Record<typeof params.reason, string> = {
+      physical_count: 'ফিজিক্যাল স্টক কাউন্ট',
+      damaged: 'নষ্ট/ক্ষতিগ্রস্ত রাইট-অফ',
+      expired: 'মেয়াদোত্তীর্ণ রাইট-অফ',
+      lost: 'হারানো/ঘাটতি রাইট-অফ',
+      other: 'অন্যান্য স্টক সমন্বয়',
+    };
+
+    const lossValue = delta < 0 ? sanitizeNumber(Math.abs(delta) * (params.item.purchasePrice || 0)) : 0;
+    const adjTxId = generateSafeId('tx_adj');
+    const adjTx: Transaction = {
+      id: adjTxId,
+      shopId: effectiveShopId,
+      ownerId: effectiveCloudUid,
+      txType: 'stock_adjustment',
+      category: params.reason,
+      invoiceNo: `ADJ-${getTodayDateStr().replace(/-/g, '').slice(2)}-${generateSafeInvoiceSuffix()}`,
+      dateStr: getTodayDateStr(),
+      partyId: canonId,
+      partyName: params.item.brandName,
+      partyPhone: params.item.batchNo || 'N/A',
+      itemsSummary: sanitizeString(
+        `${params.item.brandName} ${params.item.strength} — ${reasonLabels[params.reason]} (${params.item.stockQty} → ${nextQty} পিস, পার্থক্য: ${
+          delta >= 0 ? `+${delta}` : delta
+        })${params.note ? ` · ${params.note}` : ''}`,
+        1000
+      ),
+      totalCount: Math.abs(delta),
+      subTotal: lossValue,
+      discount: 0,
+      grandTotal: lossValue,
+      paidAmount: 0,
+      dueAmount: 0,
+      paymentMethod: 'cash',
+      staffName: sanitizeString(getOperatorName(activeStaff), 100),
+      staffRole: activeStaff.roleTitle === 'owner' ? 'owner' : 'staff',
+      counterName: sanitizeString(activeStaff.counterName, 60, 'কাউন্টার ১'),
+      updatedAtMs: nowMs,
+    };
+
+    unmarkDeletedId(adjTxId);
+    const nextTxList = sortTransactionsByDate([adjTx, ...transactions], 'desc');
+    setTransactions(nextTxList);
+    saveLocal(STORAGE_KEYS.TRANSACTIONS, nextTxList);
+    saveLocal(getScopedStorageKey(STORAGE_KEYS.TRANSACTIONS, effectiveShopId), nextTxList);
+
+    if (user || isCloudLoggedIn) {
+      await fireAndRaceFirestoreWrites(
+        [
+          {
+            promise: setDoc(
+              doc(db, 'inventory', getScopedFirestoreDocId(effectiveShopId, canonId)),
+              buildInventoryCloudPayload(updatedInv, effectiveCloudUid, effectiveShopId)
+            ),
+            operationType: OperationType.UPDATE,
+            path: `inventory/${canonId}`,
+          },
+          {
+            promise: setDoc(
+              doc(db, 'transactions', getScopedFirestoreDocId(effectiveShopId, adjTxId)),
+              buildTransactionCloudPayload(adjTx, effectiveCloudUid, effectiveShopId)
+            ),
+            operationType: OperationType.WRITE,
+            path: `transactions/${adjTxId}`,
+          },
+        ],
+        1200
+      );
+    }
+
+    recordAuditEvent({
+      actionType: 'stock_adjust',
+      targetId: canonId,
+      targetLabel: params.item.brandName,
+      summary: `${reasonLabels[params.reason]}: ${params.item.brandName} (${params.item.stockQty} → ${nextQty})`,
+      amount: lossValue,
+    });
+  };
+
+  const handleTransferStock = async (params: {
+    item: InventoryItem;
+    fromBranch: string;
+    toBranch: string;
+    qty: number;
+    note?: string;
+  }) => {
+    const nowMs = Date.now();
+    const canonId = getCanonicalDocId(params.item.id, effectiveShopId);
+    const qtyVal = sanitizeNumber(params.qty, 1, Math.max(1, params.item.stockQty));
+    const branches = shopProfile.branches || [];
+    const fromB = branches.find((b) => b.id === params.fromBranch || b.name === params.fromBranch);
+    const toB = branches.find((b) => b.id === params.toBranch || b.name === params.toBranch);
+
+    const record: StockTransferRecord = {
+      id: generateSafeId('trf'),
+      shopId: effectiveShopId,
+      dateStr: getTodayDateStr(),
+      fromBranchId: fromB?.id || params.fromBranch,
+      fromBranchName: fromB?.name || params.fromBranch,
+      toBranchId: toB?.id || params.toBranch,
+      toBranchName: toB?.name || params.toBranch,
+      inventoryId: canonId,
+      brandName: `${params.item.brandName} ${params.item.strength}`.trim(),
+      qty: qtyVal,
+      transferredBy: getOperatorName(activeStaff),
+      note: params.note,
+      createdAtMs: nowMs,
+    };
+
+    setStockTransfers((prev) => {
+      const next = [record, ...prev];
+      saveLocal(STORAGE_KEYS.STOCK_TRANSFERS, next);
+      saveLocal(getScopedStorageKey(STORAGE_KEYS.STOCK_TRANSFERS, effectiveShopId), next);
+      return next;
+    });
+
+    const updatedInv: InventoryItem = {
+      ...params.item,
+      id: canonId,
+      shopId: effectiveShopId,
+      stockQty: Math.max(0, params.item.stockQty - qtyVal),
+      updatedAtMs: nowMs,
+    };
+    setInventory((prev) => {
+      const next = prev.map((i) => (getCanonicalDocId(i.id, effectiveShopId) === canonId ? updatedInv : i));
+      saveLocal(STORAGE_KEYS.INVENTORY, next);
+      saveLocal(getScopedStorageKey(STORAGE_KEYS.INVENTORY, effectiveShopId), next);
+      return next;
+    });
+
+    if (user || isCloudLoggedIn) {
+      await fireAndRaceFirestoreWrite(
+        setDoc(
+          doc(db, 'inventory', getScopedFirestoreDocId(effectiveShopId, canonId)),
+          buildInventoryCloudPayload(updatedInv, effectiveCloudUid, effectiveShopId)
+        ),
+        OperationType.UPDATE,
+        `inventory/${canonId}`,
+        1200
+      );
+    }
+
+    recordAuditEvent({
+      actionType: 'stock_adjust',
+      targetId: record.id,
+      targetLabel: record.brandName,
+      summary: `শাখা স্টক ট্রান্সফার: ${record.brandName} (${qtyVal} পিস) ${record.fromBranchName} → ${record.toBranchName}`,
+    });
+  };
+
+  const handleCreatePurchaseOrder = async (
+    po: Omit<PurchaseOrderRecord, 'id' | 'createdAtMs' | 'updatedAtMs'>
+  ) => {
+    const nowMs = Date.now();
+    const created: PurchaseOrderRecord = {
+      ...po,
+      id: generateSafeId('po'),
+      shopId: effectiveShopId,
+      createdAtMs: nowMs,
+      updatedAtMs: nowMs,
+    };
+    setPurchaseOrders((prev) => {
+      const next = [created, ...prev];
+      saveLocal(STORAGE_KEYS.PURCHASE_ORDERS, next);
+      saveLocal(getScopedStorageKey(STORAGE_KEYS.PURCHASE_ORDERS, effectiveShopId), next);
+      return next;
+    });
+    recordAuditEvent({
+      actionType: 'purchase_create',
+      targetId: created.id,
+      targetLabel: created.poNumber,
+      summary: `নতুন পারচেজ অর্ডার (${created.poNumber}) · ${created.supplierName}`,
+    });
+  };
+
+  const handleReceivePurchaseOrder = async (poId: string) => {
+    const targetPo = purchaseOrders.find((p) => p.id === poId);
+    if (!targetPo || targetPo.status === 'received_grn') return;
+    const nowMs = Date.now();
+    const updatedPo: PurchaseOrderRecord = {
+      ...targetPo,
+      status: 'received_grn',
+      items: targetPo.items.map((it) => ({ ...it, receivedQty: it.orderedQty })),
+      updatedAtMs: nowMs,
+    };
+
+    const nextInv = inventory.map((inv) => ({ ...inv }));
+    const modifiedInv: InventoryItem[] = [];
+    for (const poItem of targetPo.items) {
+      const matched = findMatchingInventoryRecord(nextInv, {
+        medicineId: poItem.medicineId,
+        brandName: poItem.brandName,
+        strength: poItem.strength,
+        dosageForm: poItem.dosageForm,
+      });
+      if (matched) {
+        matched.id = getCanonicalDocId(matched.id, effectiveShopId);
+        matched.shopId = effectiveShopId;
+        matched.stockQty = sanitizeNumber(matched.stockQty + poItem.orderedQty, 0, 10000000);
+        matched.updatedAtMs = nowMs;
+        modifiedInv.push(matched);
+      }
+    }
+
+    if (modifiedInv.length > 0) {
+      setInventory(nextInv);
+      saveLocal(STORAGE_KEYS.INVENTORY, nextInv);
+      saveLocal(getScopedStorageKey(STORAGE_KEYS.INVENTORY, effectiveShopId), nextInv);
+    }
+
+    setPurchaseOrders((prev) => {
+      const next = prev.map((p) => (p.id === poId ? updatedPo : p));
+      saveLocal(STORAGE_KEYS.PURCHASE_ORDERS, next);
+      saveLocal(getScopedStorageKey(STORAGE_KEYS.PURCHASE_ORDERS, effectiveShopId), next);
+      return next;
+    });
+
+    if ((user || isCloudLoggedIn) && modifiedInv.length > 0) {
+      await fireAndRaceFirestoreWrites(
+        modifiedInv.map((invItem) => {
+          const canonInvId = getCanonicalDocId(invItem.id, effectiveShopId);
+          return {
+            promise: setDoc(
+              doc(db, 'inventory', getScopedFirestoreDocId(effectiveShopId, canonInvId)),
+              buildInventoryCloudPayload(invItem, effectiveCloudUid, effectiveShopId)
+            ),
+            operationType: OperationType.UPDATE,
+            path: `inventory/${canonInvId}`,
+          };
+        }),
+        1200
+      );
+    }
+
+    recordAuditEvent({
+      actionType: 'stock_adjust',
+      targetId: updatedPo.id,
+      targetLabel: updatedPo.poNumber,
+      summary: `PO GRN রিসিভ (${updatedPo.poNumber}) · ${updatedPo.supplierName}`,
+    });
+    showToast(`PO (${updatedPo.poNumber}) GRN রিসিভ সম্পন্ন ও স্টক আপডেট হয়েছে!`);
+  };
+
+  const handlePaySupplierDue = async (params: {
+    supplierName: string;
+    supplierPhone: string;
+    amount: number;
+    paymentMethod: Transaction['paymentMethod'];
+    note: string;
+    invoiceTx?: Transaction;
+  }) => {
+    if (params.invoiceTx && params.invoiceTx.dueAmount >= params.amount) {
+      await handlePayInvoiceDue({
+        invoiceTx: params.invoiceTx,
+        paymentAmount: params.amount,
+        paymentMethod: params.paymentMethod,
+        note: params.note,
+      });
+      return;
+    }
+
+    const nowMs = Date.now();
+    const txId = generateSafeId('tx_sup_pay');
+    const amt = sanitizeNumber(params.amount, 0, 10000000);
+    if (amt <= 0) return;
+
+    const payTx: Transaction = {
+      id: txId,
+      shopId: effectiveShopId,
+      ownerId: effectiveCloudUid,
+      txType: 'due_payment',
+      category: 'purchase_due_payment',
+      invoiceNo: `PAY-${getTodayDateStr().replace(/-/g, '').slice(2)}-${generateSafeInvoiceSuffix()}`,
+      dateStr: getTodayDateStr(),
+      partyId: normalizeSupplierPartyName(params.supplierName) || 'supplier',
+      partyName: sanitizeString(params.supplierName, 120),
+      partyPhone: sanitizeString(params.supplierPhone, 30, 'কোম্পানি ডিপো'),
+      itemsSummary: sanitizeString(params.note || `${params.supplierName} বকেয়া পরিশোধ`, 600),
+      totalCount: 1,
+      subTotal: amt,
+      discount: 0,
+      grandTotal: amt,
+      paidAmount: amt,
+      dueAmount: 0,
+      paymentMethod: params.paymentMethod,
+      staffName: sanitizeString(getOperatorName(activeStaff), 100),
+      staffRole: activeStaff.roleTitle === 'owner' ? 'owner' : 'staff',
+      counterName: sanitizeString(activeStaff.counterName, 60, 'কাউন্টার ১'),
+      updatedAtMs: nowMs,
+    };
+
+    // Proportionally settle unpaid purchase invoices for this supplier
+    let remaining = amt;
+    const modifiedInvoices: Transaction[] = [];
+    const targetNorm = normalizeSupplierPartyName(params.supplierName);
+    const updatedList = transactions.map((t) => {
+      if (
+        remaining > 0.009 &&
+        t.txType === 'purchase' &&
+        (t.dueAmount || 0) > 0.009 &&
+        normalizeSupplierPartyName(t.partyName) === targetNorm
+      ) {
+        const applyAmt = Math.min(t.dueAmount, remaining);
+        remaining = Number((remaining - applyAmt).toFixed(2));
+        const upd: Transaction = {
+          ...t,
+          paidAmount: sanitizeNumber(t.paidAmount + applyAmt),
+          dueAmount: Math.max(0, sanitizeNumber(t.dueAmount - applyAmt)),
+          updatedAtMs: nowMs,
+        };
+        modifiedInvoices.push(upd);
+        return upd;
+      }
+      return t;
+    });
+
+    unmarkDeletedId(txId);
+    const nextList = sortTransactionsByDate([payTx, ...updatedList], 'desc');
+    setTransactions(nextList);
+    saveLocal(STORAGE_KEYS.TRANSACTIONS, nextList);
+    saveLocal(getScopedStorageKey(STORAGE_KEYS.TRANSACTIONS, effectiveShopId), nextList);
+
+    if (user || isCloudLoggedIn) {
+      await fireAndRaceFirestoreWrites(
+        [
+          {
+            promise: setDoc(
+              doc(db, 'transactions', getScopedFirestoreDocId(effectiveShopId, txId)),
+              buildTransactionCloudPayload(payTx, effectiveCloudUid, effectiveShopId)
+            ),
+            operationType: OperationType.WRITE,
+            path: `transactions/${txId}`,
+          },
+          ...modifiedInvoices.map((invTx) => {
+            const canonInvTxId = getCanonicalDocId(invTx.id, effectiveShopId);
+            return {
+              promise: setDoc(
+                doc(db, 'transactions', getScopedFirestoreDocId(effectiveShopId, canonInvTxId)),
+                buildTransactionCloudPayload(invTx, effectiveCloudUid, effectiveShopId)
+              ),
+              operationType: OperationType.UPDATE,
+              path: `transactions/${canonInvTxId}`,
+            };
+          }),
+        ],
+        1200
+      );
+    }
+
+    recordAuditEvent({
+      actionType: 'due_settlement',
+      targetId: txId,
+      targetLabel: payTx.invoiceNo,
+      summary: `সাপ্লায়ার বকেয়া পরিশোধ (${params.supplierName}) · ৳${formatCleanMoney(amt)}`,
+      amount: amt,
+    });
+    showToast(`${params.supplierName}-কে ৳${formatCleanMoney(amt)} বকেয়া পরিশোধ সম্পন্ন হয়েছে!`);
+  };
+
+  const handleCreateExpense = (exp: Omit<ShopExpense, 'id' | 'createdAtMs'>) => {
+    const newExp: ShopExpense = {
+      ...exp,
+      id: generateSafeId('exp'),
+      shopId: effectiveShopId,
+      createdAtMs: Date.now(),
+    };
+    setExpenses((prev) => {
+      const next = [newExp, ...prev];
+      saveLocal(STORAGE_KEYS.EXPENSES, next);
+      saveLocal(getScopedStorageKey(STORAGE_KEYS.EXPENSES, effectiveShopId), next);
+      return next;
+    });
+    recordAuditEvent({
+      actionType: 'due_settlement',
+      targetId: newExp.id,
+      targetLabel: newExp.category,
+      summary: `দোকান খরচ এন্ট্রি: ${newExp.category} — ৳${formatCleanMoney(newExp.amount)} (${newExp.note || ''})`,
+      amount: newExp.amount,
+    });
+    showToast(`খরচ (${newExp.category}: ৳${formatCleanMoney(newExp.amount)}) সংরক্ষিত হয়েছে!`);
+  };
+
+  const handleDeleteExpense = (id: string) => {
+    setExpenses((prev) => {
+      const next = prev.filter((e) => e.id !== id);
+      saveLocal(STORAGE_KEYS.EXPENSES, next);
+      saveLocal(getScopedStorageKey(STORAGE_KEYS.EXPENSES, effectiveShopId), next);
+      return next;
+    });
+    showToast('খরচের এন্ট্রি মুছে ফেলা হয়েছে।');
+  };
+
+  const handleMarkAttendance = (rec: Omit<StaffAttendanceRecord, 'id' | 'updatedAtMs'>) => {
+    const nowMs = Date.now();
+    setAttendance((prev) => {
+      const idx = prev.findIndex((a) => a.staffId === rec.staffId && a.dateStr === rec.dateStr);
+      const record: StaffAttendanceRecord = {
+        ...rec,
+        id: idx >= 0 ? prev[idx].id : generateSafeId('att'),
+        shopId: effectiveShopId,
+        updatedAtMs: nowMs,
+      };
+      const next = idx >= 0 ? prev.map((a, i) => (i === idx ? record : a)) : [record, ...prev];
+      saveLocal(STORAGE_KEYS.ATTENDANCE, next);
+      saveLocal(getScopedStorageKey(STORAGE_KEYS.ATTENDANCE, effectiveShopId), next);
+      return next;
+    });
+    showToast(`${rec.staffName}-এর হাজিরা (${rec.status}) সংরক্ষিত হয়েছে!`);
+  };
+
+  const handleSaveAppointment = (appt: Omit<ClinicalAppointment, 'id' | 'createdAtMs'>) => {
+    const created: ClinicalAppointment = {
+      ...appt,
+      id: generateSafeId('appt'),
+      shopId: effectiveShopId,
+      createdAtMs: Date.now(),
+    };
+    setAppointments((prev) => {
+      const next = [created, ...prev];
+      saveLocal(STORAGE_KEYS.APPOINTMENTS, next);
+      saveLocal(getScopedStorageKey(STORAGE_KEYS.APPOINTMENTS, effectiveShopId), next);
+      return next;
+    });
+    showToast(`ডেন্টাল সিরিয়াল #${created.serialNo} (${created.patientName}) যুক্ত হয়েছে!`);
+  };
+
+  const handleUpdateAppointmentStatus = (id: string, status: ClinicalAppointment['status']) => {
+    setAppointments((prev) => {
+      const next = prev.map((a) => (a.id === id ? { ...a, status } : a));
+      saveLocal(STORAGE_KEYS.APPOINTMENTS, next);
+      saveLocal(getScopedStorageKey(STORAGE_KEYS.APPOINTMENTS, effectiveShopId), next);
+      return next;
+    });
+  };
+
+  const handleConvertDeliveryOrderToSale = (order: HomeDeliveryOrder) => {
+    const lines = (order.requestedItemsText || '')
+      .split(/\n|,|;/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const matchedItems: CartItem[] = [];
+    for (const line of lines) {
+      const matchedMed = fullCatalog.find((m) =>
+        line.toLowerCase().includes(m.brandName.toLowerCase())
+      );
+      if (matchedMed) {
+        const invMatch = findMatchingInventoryRecord(inventory, {
+          medicineId: matchedMed.id,
+          brandName: matchedMed.brandName,
+          strength: matchedMed.strength,
+          dosageForm: matchedMed.dosageForm,
+        });
+        const unitPrice = invMatch?.unitPrice || matchedMed.unitPrice;
+        const purchasePrice =
+          invMatch?.purchasePrice ||
+          matchedMed.purchasePrice ||
+          Number((unitPrice * 0.88).toFixed(2));
+        matchedItems.push({
+          medicineId: matchedMed.id,
+          inventoryId: invMatch?.id,
+          brandName: matchedMed.brandName,
+          genericName: matchedMed.genericName,
+          companyName: matchedMed.companyName,
+          strength: matchedMed.strength,
+          dosageForm: matchedMed.dosageForm,
+          unitPrice,
+          originalUnitPrice: unitPrice,
+          purchasePrice,
+          originalPurchasePrice: purchasePrice,
+          qty: 1,
+          availableStock: invMatch?.stockQty || 100,
+          updateStock: true,
+        });
+      }
+    }
+    if (matchedItems.length > 0) {
+      setPosCart(orderCartItemsWithDueLast(matchedItems));
+      saveLocal(STORAGE_KEYS.POS_CART, matchedItems);
+    }
+    const existingCust = customers.find(
+      (c) =>
+        order.customerPhone &&
+        c.phone.replace(/[^0-9]/g, '') === order.customerPhone.replace(/[^0-9]/g, '')
+    );
+    if (existingCust) {
+      setPreselectedCustomerId(getCanonicalDocId(existingCust.id, effectiveShopId));
+    }
+    updateDeliveryOrderStatus(order.id, 'packing')
+      .then((res) => {
+        if (res.orders.length > 0) setDeliveryOrders(res.orders);
+      })
+      .catch(() => {});
+    setShowDeliveryOrdersModal(false);
+    navigateToSection('pos_accounts', 'sale_pos');
+    showToast(`ডেলিভারি অর্ডার (${order.orderNo}) POS বিক্রয়ে লোড হয়েছে!`);
+  };
+
+  const handleToggleAccessibilityMode = () => {
+    setAccessibilityMode((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('pharma_accessibility_mode', next ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      showToast(next ? 'বড় অক্ষর ও হাই-কনট্রাস্ট মোড চালু হয়েছে!' : 'সাধারণ ডিসপ্লে মোড চালু হয়েছে');
+      return next;
+    });
+  };
+
   // Complete POS Sale Invoice (বিক্রয় করলে স্টক কমবে — নতুন তৈরি ও এডিট উভয় ক্ষেত্রেই)
   const handleCompleteSale = async (params: {
     customerId: string;
@@ -4941,15 +6046,22 @@ export default function App() {
     customerPhone: string;
     patientAge?: string;
     patientSex?: string;
+    patientWeightKg?: number;
     dentalClinical?: Record<string, string>;
     selectedSeal?: InvoiceSealType;
     discount: number;
     paidAmount: number;
     paymentMethod: Transaction['paymentMethod'];
+    paymentRefTxId?: string;
+    paymentVerified?: boolean;
+    pricingTier?: PricingTier;
     syncModifiedPricesToCatalog: boolean;
     invoiceNo?: string;
     dateStr?: string;
     editingTxId?: string;
+    prescriptionImageDataUrl?: string;
+    loyaltyPointsRedeemed?: number;
+    loyaltyDiscountAmount?: number;
   }): Promise<Transaction | null> => {
     if (posCart.length === 0) return null;
 
@@ -5024,9 +6136,18 @@ export default function App() {
       )
     );
     const discount = sanitizeNumber(params.discount, 0, subTotal);
-    const grandTotal = roundFinalBillAmount(Math.max(0, subTotal - discount));
+    const loyaltyDiscountAmount = sanitizeNumber(
+      params.loyaltyDiscountAmount || 0,
+      0,
+      Math.max(0, subTotal - discount)
+    );
+    const loyaltyPointsRedeemed = sanitizeNumber(params.loyaltyPointsRedeemed || 0, 0, 1000000);
+    const grandTotal = roundFinalBillAmount(
+      Math.max(0, subTotal - discount - loyaltyDiscountAmount)
+    );
     const paidAmount = sanitizeNumber(params.paidAmount, 0, grandTotal);
     const dueAmount = sanitizeNumber(grandTotal - paidAmount);
+    const loyaltyPointsEarned = calculateLoyaltyEarned(paidAmount);
     const totalCount = posCart
       .filter((i) => !isDueEntryItem(i))
       .reduce((acc, i) => acc + i.qty, 0);
@@ -5039,9 +6160,7 @@ export default function App() {
       50000
     );
 
-    const defaultInvNo = `INV-${getTodayDateStr().replace(/-/g, '').slice(2)}-${Math.floor(
-      100 + Math.random() * 900
-    )}`;
+    const defaultInvNo = `INV-${getTodayDateStr().replace(/-/g, '').slice(2)}-${generateSafeInvoiceSuffix()}`;
     const invoiceNo = sanitizeString(
       params.invoiceNo?.trim() || existingEditedTx?.invoiceNo || defaultInvNo,
       60,
@@ -5070,6 +6189,10 @@ export default function App() {
       partyPhone: sanitizeString(params.customerPhone, 30, 'N/A'),
       patientAge: params.patientAge?.trim() || existingEditedTx?.patientAge,
       patientSex: params.patientSex?.trim() || existingEditedTx?.patientSex,
+      patientWeightKg:
+        typeof params.patientWeightKg === 'number' && params.patientWeightKg > 0
+          ? params.patientWeightKg
+          : existingEditedTx?.patientWeightKg,
       dentalClinical: params.dentalClinical || existingEditedTx?.dentalClinical,
       selectedSeal: params.selectedSeal || existingEditedTx?.selectedSeal || 'iqbal_pharmacy',
       itemsSummary: summaryText,
@@ -5081,6 +6204,17 @@ export default function App() {
       paidAmount,
       dueAmount,
       paymentMethod: params.paymentMethod,
+      paymentRefTxId: params.paymentRefTxId?.trim() || existingEditedTx?.paymentRefTxId,
+      paymentVerified:
+        params.paymentVerified !== undefined
+          ? params.paymentVerified
+          : existingEditedTx?.paymentVerified,
+      pricingTier: params.pricingTier || existingEditedTx?.pricingTier || pricingTier,
+      prescriptionImageDataUrl:
+        params.prescriptionImageDataUrl || existingEditedTx?.prescriptionImageDataUrl,
+      loyaltyPointsEarned,
+      loyaltyPointsRedeemed,
+      loyaltyDiscountAmount,
       staffName: sanitizeString(operatorDisplayName, 100, 'Owner'),
       staffRole: staffRoleVal,
       counterName: sanitizeString(activeStaff.counterName, 60, 'কাউন্টার ১'),
@@ -5243,12 +6377,19 @@ export default function App() {
           let purchased = c.totalPurchased;
           let paid = c.totalPaid;
           let due = c.totalDue;
+          let nextLoyalty = c.loyaltyPoints || 0;
 
           if (existingEditedTx && canonCId === oldCustId) {
             const oldRec = existingEditedTx.reconciledDueAmount || 0;
             purchased = Math.max(0, purchased - Math.max(0, existingEditedTx.grandTotal - oldRec));
             paid = Math.max(0, paid - existingEditedTx.paidAmount);
             due = Math.max(0, due + oldRec - existingEditedTx.dueAmount);
+            nextLoyalty = Math.max(
+              0,
+              nextLoyalty -
+                (existingEditedTx.loyaltyPointsEarned || 0) +
+                (existingEditedTx.loyaltyPointsRedeemed || 0)
+            );
           }
 
           if (canonCId === newCustId) {
@@ -5256,6 +6397,7 @@ export default function App() {
             purchased += Math.max(0, grandTotal - newRec);
             paid += paidAmount;
             due = Math.max(0, due - newRec + dueAmount);
+            nextLoyalty = Math.max(0, nextLoyalty + loyaltyPointsEarned - loyaltyPointsRedeemed);
           }
 
           const updatedC: Customer = {
@@ -5265,6 +6407,7 @@ export default function App() {
             totalPurchased: sanitizeNumber(purchased),
             totalPaid: sanitizeNumber(paid),
             totalDue: sanitizeNumber(due),
+            loyaltyPoints: nextLoyalty,
             updatedAtMs: nowMs,
           };
           updatedCustomersForCloud.push(updatedC);
@@ -5326,6 +6469,13 @@ export default function App() {
     setPosCart([]);
     saveLocal(STORAGE_KEYS.POS_CART, []);
     setEditingInvoiceTx(null);
+    recordAuditEvent({
+      actionType: existingEditedTx ? 'sale_edit' : 'sale_create',
+      targetId: txId,
+      targetLabel: invoiceNo,
+      summary: `${existingEditedTx ? 'বিক্রয় ইনভয়েস এডিট' : 'নতুন বিক্রয় ইনভয়েস'} (${invoiceNo}) · ${newTx.partyName} · ৳${formatCleanMoney(grandTotal)}`,
+      amount: grandTotal,
+    });
     const soldStockCount = posCart
       .filter((i) => !isDueEntryItem(i) && i.updateStock !== false)
       .reduce((acc, i) => acc + i.qty, 0);
@@ -5392,7 +6542,7 @@ export default function App() {
     const invoiceNo = sanitizeString(
       params.invoiceNo.trim() ||
         existingEditedTx?.invoiceNo ||
-        `PUR-${getTodayDateStr().replace(/-/g, '').slice(2)}-${Math.floor(100 + Math.random() * 900)}`,
+        `PUR-${getTodayDateStr().replace(/-/g, '').slice(2)}-${generateSafeInvoiceSuffix()}`,
       60,
       'PUR-01'
     );
@@ -5740,6 +6890,13 @@ export default function App() {
     setPurchaseCart([]);
     saveLocal(STORAGE_KEYS.PURCHASE_CART, []);
     setEditingInvoiceTx(null);
+    recordAuditEvent({
+      actionType: 'purchase_create',
+      targetId: txId,
+      targetLabel: invoiceNo,
+      summary: `ক্রয় ইনভয়েস (${invoiceNo}) · ${newTx.partyName} · ৳${formatCleanMoney(newTx.grandTotal)}`,
+      amount: newTx.grandTotal,
+    });
     const addedStockCount = purchaseCart
       .filter((i) => !isDueEntryItem(i) && i.updateStock !== false)
       .reduce((acc, i) => acc + i.qty + (i.bonusQty || 0), 0);
@@ -5842,11 +6999,11 @@ export default function App() {
     };
 
     // 2. Create due_payment (for Purchase due paid -> বকেয়া পরিশোধ) or due_collection (for Sale due received -> বকেয়া আদায়)
-    const dueTxId = `tx_due_${nowMs}`;
+    const dueTxId = generateSafeId('tx_due');
     const staffRoleVal: 'owner' | 'staff' =
       activeStaff.roleTitle === 'owner' ? 'owner' : 'staff';
     const operatorDisplayName = getOperatorName(activeStaff);
-    const randSuffix = Math.floor(100 + Math.random() * 900);
+    const randSuffix = generateSafeInvoiceSuffix();
     const dateStamp = getTodayDateStr().replace(/-/g, '').slice(2);
 
     const dueTx: Transaction = {
@@ -5960,6 +7117,14 @@ export default function App() {
       }
       await fireAndRaceFirestoreWrites(dueWrites, 1200);
     }
+
+    recordAuditEvent({
+      actionType: 'due_settlement',
+      targetId: dueTx.id,
+      targetLabel: dueTx.invoiceNo,
+      summary: `${isPurchaseInvoice ? 'সাপ্লায়ার বকেয়া পরিশোধ' : 'কাস্টমার বকেয়া আদায়'} (${invoiceTx.invoiceNo}) · ৳${formatCleanMoney(amt)}`,
+      amount: amt,
+    });
 
     showToast(
       isPurchaseInvoice
@@ -6118,6 +7283,13 @@ export default function App() {
         1200
       );
     }
+    recordAuditEvent({
+      actionType: 'sale_delete',
+      targetId: canonTxId,
+      targetLabel: tx.invoiceNo,
+      summary: `ভাউচার ডিলিট (${tx.invoiceNo} · ${tx.partyName}) · ৳${formatCleanMoney(tx.grandTotal)}`,
+      amount: tx.grandTotal,
+    });
     showToast(
       restored.modifiedSourceInvoices.length > 0
         ? `লেনদেন (${tx.invoiceNo}) ডিলিট করা হয়েছে এবং ${restored.modifiedSourceInvoices.length}টি পূর্বের ইনভয়েসের বকেয়া ও স্টক পূর্বাবস্থায় ফিরেছে`
@@ -6443,7 +7615,7 @@ export default function App() {
       stripPrice: med.stripPrice,
       stockQty: 100,
       minStockLevel: 30,
-      batchNo: `B-${Math.floor(100 + Math.random() * 900)}`,
+      batchNo: `B-${generateSafeInvoiceSuffix()}`,
       expiryDate: '2028-06-30',
       shelfLocation: 'Rack A-1',
     });
@@ -6840,14 +8012,25 @@ export default function App() {
       totalPurchased: number;
       totalPaid: number;
       totalDue: number;
+      creditLimit?: number;
+      loyaltyPoints?: number;
+      pricingTier?: PricingTier;
+      allergies?: string[];
+      chronicConditions?: string[];
+      nextFollowUpDate?: string;
+      dentalRecords?: DentalClinicalRecord[];
     },
     existingId?: string
   ) => {
     const nowMs = Date.now();
     const custId = getCanonicalDocId(existingId || `cust_${nowMs}`, effectiveShopId);
     unmarkDeletedId(custId);
+    const existingCust = existingId
+      ? customers.find((c) => getCanonicalDocId(c.id, effectiveShopId) === custId)
+      : undefined;
 
     const newCust: Customer = {
+      ...(existingCust || {}),
       id: custId,
       shopId: effectiveShopId,
       ownerId: effectiveCloudUid,
@@ -6857,6 +8040,15 @@ export default function App() {
       totalPurchased: sanitizeNumber(data.totalPurchased),
       totalPaid: sanitizeNumber(data.totalPaid),
       totalDue: sanitizeNumber(data.totalDue),
+      creditLimit: data.creditLimit !== undefined ? data.creditLimit : existingCust?.creditLimit,
+      loyaltyPoints: data.loyaltyPoints !== undefined ? data.loyaltyPoints : existingCust?.loyaltyPoints,
+      pricingTier: data.pricingTier !== undefined ? data.pricingTier : existingCust?.pricingTier,
+      allergies: data.allergies !== undefined ? data.allergies : existingCust?.allergies,
+      chronicConditions:
+        data.chronicConditions !== undefined ? data.chronicConditions : existingCust?.chronicConditions,
+      nextFollowUpDate:
+        data.nextFollowUpDate !== undefined ? data.nextFollowUpDate : existingCust?.nextFollowUpDate,
+      dentalRecords: data.dentalRecords !== undefined ? data.dentalRecords : existingCust?.dentalRecords,
       updatedAtMs: nowMs,
     };
 
@@ -6923,7 +8115,7 @@ export default function App() {
     const nowMs = Date.now();
     const canonCustId = getCanonicalDocId(params.customer.id, effectiveShopId);
     const amt = sanitizeNumber(params.amount, 0, params.customer.totalDue);
-    const txId = `tx_due_${nowMs}`;
+    const txId = generateSafeId('tx_due');
     const staffRoleVal: 'owner' | 'staff' =
       activeStaff.roleTitle === 'owner' ? 'owner' : 'staff';
     const operatorDisplayName = getOperatorName(activeStaff);
@@ -6934,9 +8126,7 @@ export default function App() {
       ownerId: effectiveCloudUid,
       txType: 'due_collection',
       category: 'sale_due_collection',
-      invoiceNo: `COL-${getTodayDateStr().replace(/-/g, '').slice(2)}-${Math.floor(
-        100 + Math.random() * 900
-      )}`,
+      invoiceNo: `COL-${getTodayDateStr().replace(/-/g, '').slice(2)}-${generateSafeInvoiceSuffix()}`,
       dateStr: getTodayDateStr(),
       partyId: canonCustId,
       partyName: sanitizeString(params.customer.name, 120),
@@ -8155,7 +9345,7 @@ export default function App() {
       isMandatoryOwner: true,
       phone: cleanPhone,
       email: cleanEmail,
-      password: cleanPassword,
+      hasPassword: true,
       shift: 'সারাদিন (মূল তত্ত্বাবধান)',
       counterName: 'কাউন্টার ১ (Owner)',
       active: true,
@@ -8170,7 +9360,6 @@ export default function App() {
       ownerName: cleanOwnerName,
       phone: cleanPhone,
       email: cleanEmail,
-      password: cleanPassword,
       address: cleanAddress,
       status,
       isApproved: autoApprove,
@@ -8200,7 +9389,7 @@ export default function App() {
       ownerName: cleanOwnerName,
       phone: cleanPhone,
       email: cleanEmail,
-      password: cleanPassword,
+      hasPassword: true,
       shopName: cleanShopName,
       role: 'owner',
       roleTitle: 'owner',
@@ -8245,8 +9434,8 @@ export default function App() {
       1400
     );
 
-    registerGlobalCloudUser(regUserPayload).catch(() => {});
-    upsertServerShopRegistration(registrationPayload).catch(() => {});
+    registerGlobalCloudUser({ ...regUserPayload, password: cleanPassword }).catch(() => {});
+    upsertServerShopRegistration(registrationPayload as unknown as Record<string, unknown>).catch(() => {});
 
     setShopRegistrations((prev) => {
       const next = [registrationPayload, ...prev.filter((r) => r.id !== registrationPayload.id)];
@@ -8321,6 +9510,9 @@ export default function App() {
     }
     const enforcedName = assignedRole === 'owner' ? 'Owner' : sanitizeString(data.name, 100);
 
+    const cleanStaffPassword = data.password ? sanitizeString(data.password, 100, '') : '';
+    const hasPass = Boolean(cleanStaffPassword || duplicateStaff?.hasPassword);
+
     const newStaff: StaffMember = {
       id: stId,
       shopId: targetShopId,
@@ -8330,7 +9522,7 @@ export default function App() {
       isMandatoryOwner: isTargetMandatory,
       phone: sanitizeString(data.phone, 30),
       email: data.email ? sanitizeString(data.email, 120, '') : undefined,
-      password: data.password ? sanitizeString(data.password, 100, '') : undefined,
+      hasPassword: hasPass,
       shift: sanitizeString(data.shift, 60),
       counterName: sanitizeString(data.counterName, 60),
       active: true,
@@ -8361,47 +9553,72 @@ export default function App() {
         },
       ];
 
-      // Index in registered_users so any other device discovers this staff member immediately
       const phoneDigits = (data.phone || '').replace(/[^0-9]/g, '');
+      const resolvedEmail = data.email?.trim()
+        ? data.email.trim().toLowerCase()
+        : phoneDigits
+        ? `${phoneDigits}@iqbalpharmacy.bd`
+        : '';
+
+      if (cleanStaffPassword && cleanStaffPassword.length >= 6 && (phoneDigits || resolvedEmail)) {
+        registerGlobalCloudUser({
+          id: stId,
+          shopId: targetShopId,
+          staffId: stId,
+          ownerId: effectiveCloudUid,
+          name: enforcedName,
+          ownerName: enforcedName,
+          phone: data.phone,
+          email: resolvedEmail,
+          password: cleanStaffPassword,
+          shopName: shopProfile.shopName || 'ইকবাল ফার্মেসী',
+          role: assignedRole,
+          roleTitle: assignedRole,
+          status: 'approved',
+          isApproved: true,
+          updatedAtMs: nowMs,
+        }).catch(() => {});
+      }
+
       if (phoneDigits) {
         const userDocPayload = {
-          ownerId: stId,
+          ownerId: effectiveCloudUid,
           shopId: targetShopId,
           staffId: stId,
           ownerName: enforcedName,
           name: enforcedName,
           phone: data.phone,
-          email: data.email || `${phoneDigits}@iqbalpharmacy.bd`,
-          password: data.password || '123456',
+          email: resolvedEmail,
+          hasPassword: hasPass,
           role: assignedRole,
           roleTitle: assignedRole,
           isMandatoryOwner: isTargetMandatory,
           shopName: shopProfile.shopName || 'ইকবাল ফার্মেসী',
           updatedAtMs: nowMs,
         };
-        setDoc(doc(db, 'registered_users', `user_phone_${phoneDigits}`), userDocPayload).catch(() => {});
+        setDoc(doc(db, 'registered_users', `user_phone_${phoneDigits}`), userDocPayload, { merge: true }).catch(() => {});
         if (phoneDigits.length >= 10) {
-          setDoc(doc(db, 'registered_users', `user_phone_0${phoneDigits.slice(-10)}`), userDocPayload).catch(() => {});
+          setDoc(doc(db, 'registered_users', `user_phone_0${phoneDigits.slice(-10)}`), userDocPayload, { merge: true }).catch(() => {});
         }
       }
       if (data.email) {
         const safeEmailKey = data.email.toLowerCase().replace(/[^a-zA-Z0-9_-]/g, '_');
         const userDocPayload = {
-          ownerId: stId,
+          ownerId: effectiveCloudUid,
           shopId: targetShopId,
           staffId: stId,
           ownerName: enforcedName,
           name: enforcedName,
           phone: data.phone,
           email: data.email.toLowerCase(),
-          password: data.password || '123456',
+          hasPassword: hasPass,
           role: assignedRole,
           roleTitle: assignedRole,
           isMandatoryOwner: isTargetMandatory,
           shopName: shopProfile.shopName || 'ইকবাল ফার্মেসী',
           updatedAtMs: nowMs,
         };
-        setDoc(doc(db, 'registered_users', `user_email_${safeEmailKey}`), userDocPayload).catch(() => {});
+        setDoc(doc(db, 'registered_users', `user_email_${safeEmailKey}`), userDocPayload, { merge: true }).catch(() => {});
       }
       await fireAndRaceFirestoreWrites(staffWrites, 1200);
     }
@@ -8443,6 +9660,26 @@ export default function App() {
   const unreadAlertsCount = useMemo(
     () => priceAlerts.filter((a) => !a.isRead).length,
     [priceAlerts]
+  );
+
+  const canViewCostsAndProfit = useMemo(
+    () => canRoleViewCostAndProfit(activeStaff?.roleTitle),
+    [activeStaff?.roleTitle]
+  );
+
+  const pendingDeliveryCount = useMemo(
+    () => deliveryOrders.filter((o) => o.status !== 'delivered' && o.status !== 'cancelled').length,
+    [deliveryOrders]
+  );
+
+  const waitingAppointmentsCount = useMemo(
+    () => appointments.filter((a) => a.status === 'waiting' || a.status === 'in_consultation').length,
+    [appointments]
+  );
+
+  const anomalyCount = useMemo(
+    () => detectPharmacyAnomalies(transactions, auditLogs, cashClosings).length,
+    [transactions, auditLogs, cashClosings]
   );
 
   const navItems = useMemo(() => [
@@ -8594,75 +9831,141 @@ export default function App() {
                 </h1>
               </div>
 
-              {/* Login Form (Exclusive login-only screen when logged out) */}
-              <form onSubmit={handleUniversalLoginSubmit} className="space-y-3.5">
-                {loginErrorMessage && (
-                  <div className="p-3 bg-rose-950/75 border border-rose-800/60 rounded-lg text-xs text-rose-200 font-semibold leading-relaxed">
-                    ⚠️ {loginErrorMessage}
+              {bootstrapStatus?.needsBootstrap ? (
+                <form onSubmit={handleBootstrapAdminSubmit} className="space-y-3.5">
+                  <div className="p-3 bg-[#0E201B] border border-[#24CFA4]/40 rounded-xl text-xs text-emerald-100 leading-relaxed">
+                    <strong className="text-[#3BE5B9]">প্রথমবার মালিক (Owner) অ্যাকাউন্ট সেটআপ:</strong> সার্ভারে এখনো কোনো ওনার অ্যাকাউন্ট সংরক্ষিত নেই। আপনার মোবাইল, ইমেইল এবং কমপক্ষে ৬ অক্ষরের পাসওয়ার্ড দিয়ে নিরাপদ মূল অ্যাকাউন্ট সেটআপ করুন।
                   </div>
-                )}
 
-                <div>
-                  <label className="block text-xs font-medium text-emerald-200/80 mb-1">
-                    মোবাইল নম্বর অথবা ইমেইল / জিমেইল *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={cloudLoginEmail}
-                    onChange={(e) => setCloudLoginEmail(e.target.value)}
-                    placeholder="018XXXXXXXX অথবা example@gmail.com"
-                    className="w-full px-3 py-2.5 text-sm bg-[#0A1915] border border-emerald-800/70 text-white placeholder:text-emerald-200/40 rounded-xl font-mono focus:outline-none focus:border-[#24CFA4]"
-                  />
-                </div>
+                  {loginErrorMessage && (
+                    <div className="p-3 bg-rose-950/75 border border-rose-800/60 rounded-lg text-xs text-rose-200 font-semibold leading-relaxed">
+                      ⚠️ {loginErrorMessage}
+                    </div>
+                  )}
 
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="text-xs font-medium text-emerald-200/80">
-                      লগইন পাসওয়ার্ড *
+                  <div>
+                    <label className="block text-xs font-medium text-emerald-200/80 mb-1">
+                      মালিকের মোবাইল নম্বর *
                     </label>
-                    <button
-                      type="button"
-                      onClick={() => setShowLoginPassword(!showLoginPassword)}
-                      className="text-[11px] text-[#3BE5B9] hover:text-white cursor-pointer inline-flex items-center gap-1"
-                    >
-                      {showLoginPassword ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
-                      {showLoginPassword ? 'লুকান' : 'দেখুন'}
-                    </button>
+                    <input
+                      type="text"
+                      required
+                      value={bootstrapPhone}
+                      onChange={(e) => setBootstrapPhone(e.target.value)}
+                      placeholder="01812-358839"
+                      className="w-full px-3 py-2.5 text-sm bg-[#0A1915] border border-emerald-800/70 text-white rounded-xl font-mono focus:outline-none focus:border-[#24CFA4]"
+                    />
                   </div>
-                  <input
-                    type={showLoginPassword ? 'text' : 'password'}
-                    required
-                    value={cloudLoginPassword}
-                    onChange={(e) => setCloudLoginPassword(e.target.value)}
-                    placeholder="••••••••"
-                    className="w-full px-3 py-2.5 text-sm bg-[#0A1915] border border-emerald-800/70 text-white placeholder:text-emerald-200/40 rounded-xl font-mono focus:outline-none focus:border-[#24CFA4]"
-                  />
-                </div>
 
-                <div className="flex flex-col sm:flex-row items-center gap-2 pt-1">
+                  <div>
+                    <label className="block text-xs font-medium text-emerald-200/80 mb-1">
+                      ইমেইল / জিমেইল *
+                    </label>
+                    <input
+                      type="email"
+                      required
+                      value={bootstrapEmail}
+                      onChange={(e) => setBootstrapEmail(e.target.value)}
+                      placeholder="owner@gmail.com"
+                      className="w-full px-3 py-2.5 text-sm bg-[#0A1915] border border-emerald-800/70 text-white rounded-xl font-mono focus:outline-none focus:border-[#24CFA4]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-emerald-200/80 mb-1">
+                      নতুন পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর) *
+                    </label>
+                    <input
+                      type={showLoginPassword ? 'text' : 'password'}
+                      required
+                      minLength={6}
+                      value={bootstrapPassword}
+                      onChange={(e) => setBootstrapPassword(e.target.value)}
+                      placeholder="••••••••"
+                      className="w-full px-3 py-2.5 text-sm bg-[#0A1915] border border-emerald-800/70 text-white rounded-xl font-mono focus:outline-none focus:border-[#24CFA4]"
+                    />
+                  </div>
+
                   <button
                     type="submit"
-                    disabled={cloudLoginLoading}
-                    className="w-full sm:flex-1 py-2.5 px-4 text-xs font-extrabold text-[#042A21] bg-[#24CFA4] hover:bg-[#1EC097] rounded-xl cursor-pointer disabled:opacity-50 flex items-center justify-center gap-1.5 shadow-xs"
+                    disabled={bootstrapLoading}
+                    className="w-full py-2.5 px-4 text-xs font-extrabold text-[#042A21] bg-[#24CFA4] hover:bg-[#1EC097] rounded-xl cursor-pointer disabled:opacity-50 flex items-center justify-center gap-1.5 shadow-xs"
                   >
-                    <LogIn className="w-4 h-4" />
-                    {cloudLoginLoading ? 'লগইন হচ্ছে...' : 'লগইন করুন (Owner / Staff)'}
+                    <ShieldCheck className="w-4 h-4" />
+                    {bootstrapLoading ? 'সেটআপ হচ্ছে...' : 'অ্যাডমিন অ্যাকাউন্ট সেটআপ ও লগইন করুন'}
                   </button>
-                  <button
-                    type="button"
-                    disabled={cloudLoginLoading}
-                    onClick={handleGoogleCloudLogin}
-                    className="w-full sm:w-auto py-2.5 px-3.5 text-xs font-semibold text-emerald-100 bg-[#15322A] hover:bg-[#1B4237] border border-emerald-700/60 rounded-xl cursor-pointer disabled:opacity-50"
-                  >
-                    Google লগইন
-                  </button>
-                </div>
+                </form>
+              ) : (
+                /* Login Form (Exclusive login-only screen when logged out) */
+                <form onSubmit={handleUniversalLoginSubmit} className="space-y-3.5">
+                  {loginErrorMessage && (
+                    <div className="p-3 bg-rose-950/75 border border-rose-800/60 rounded-lg text-xs text-rose-200 font-semibold leading-relaxed">
+                      ⚠️ {loginErrorMessage}
+                    </div>
+                  )}
 
-                <div className="p-2.5 bg-[#0E201B] border border-emerald-800/40 rounded-xl text-[11px] text-emerald-200/80 text-center">
-                  নতুন শপ একাউন্ট শুধুমাত্র অ্যাপস অ্যাডমিন (<span className="font-mono font-semibold text-[#3BE5B9]">01629845006 / mhakbor2001@gmail.com</span>) লগইন করে তৈরি করতে পারবেন।
-                </div>
-              </form>
+                  <div>
+                    <label className="block text-xs font-medium text-emerald-200/80 mb-1">
+                      মোবাইল নম্বর অথবা ইমেইল / জিমেইল *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={cloudLoginEmail}
+                      onChange={(e) => setCloudLoginEmail(e.target.value)}
+                      placeholder="018XXXXXXXX অথবা example@gmail.com"
+                      className="w-full px-3 py-2.5 text-sm bg-[#0A1915] border border-emerald-800/70 text-white placeholder:text-emerald-200/40 rounded-xl font-mono focus:outline-none focus:border-[#24CFA4]"
+                    />
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-xs font-medium text-emerald-200/80">
+                        লগইন পাসওয়ার্ড *
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setShowLoginPassword(!showLoginPassword)}
+                        className="text-[11px] text-[#3BE5B9] hover:text-white cursor-pointer inline-flex items-center gap-1"
+                      >
+                        {showLoginPassword ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                        {showLoginPassword ? 'লুকান' : 'দেখুন'}
+                      </button>
+                    </div>
+                    <input
+                      type={showLoginPassword ? 'text' : 'password'}
+                      required
+                      value={cloudLoginPassword}
+                      onChange={(e) => setCloudLoginPassword(e.target.value)}
+                      placeholder="••••••••"
+                      className="w-full px-3 py-2.5 text-sm bg-[#0A1915] border border-emerald-800/70 text-white placeholder:text-emerald-200/40 rounded-xl font-mono focus:outline-none focus:border-[#24CFA4]"
+                    />
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row items-center gap-2 pt-1">
+                    <button
+                      type="submit"
+                      disabled={cloudLoginLoading}
+                      className="w-full sm:flex-1 py-2.5 px-4 text-xs font-extrabold text-[#042A21] bg-[#24CFA4] hover:bg-[#1EC097] rounded-xl cursor-pointer disabled:opacity-50 flex items-center justify-center gap-1.5 shadow-xs"
+                    >
+                      <LogIn className="w-4 h-4" />
+                      {cloudLoginLoading ? 'লগইন হচ্ছে...' : 'লগইন করুন (Owner / Staff)'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={cloudLoginLoading}
+                      onClick={handleGoogleCloudLogin}
+                      className="w-full sm:w-auto py-2.5 px-3.5 text-xs font-semibold text-emerald-100 bg-[#15322A] hover:bg-[#1B4237] border border-emerald-700/60 rounded-xl cursor-pointer disabled:opacity-50"
+                    >
+                      Google লগইন
+                    </button>
+                  </div>
+
+                  <div className="p-2.5 bg-[#0E201B] border border-emerald-800/40 rounded-xl text-[11px] text-emerald-200/80 text-center">
+                    নতুন শপ একাউন্ট শুধুমাত্র অ্যাপস অ্যাডমিন (<span className="font-mono font-semibold text-[#3BE5B9]">01629845006 / mhakbor2001@gmail.com</span>) লগইন করে তৈরি করতে পারবেন।
+                  </div>
+                </form>
+              )}
             </div>
           </div>
         </main>
@@ -8671,7 +9974,11 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#081713] text-emerald-50">
+    <div
+      className={`min-h-screen flex flex-col bg-[#081713] text-emerald-50 ${
+        accessibilityMode ? 'text-[17px] contrast-110' : ''
+      }`}
+    >
       {/* Top Bar: Unified Dark Emerald header with carts, language toggle & account logout */}
       <header className="sticky top-0 z-30 border-b px-3 sm:px-6 py-2.5 sm:py-3 flex items-center justify-between gap-2 sm:gap-6 no-print overflow-x-hidden bg-[#0B1F1A]/95 backdrop-blur-md border-emerald-900/60 text-emerald-50">
         {/* Zone 1: Wordmark */}
@@ -8842,8 +10149,9 @@ export default function App() {
           <button
             type="button"
             onClick={() => {
-              if (typeof (window as any).purgeAppCacheAndReload === 'function') {
-                (window as any).purgeAppCacheAndReload();
+              const win = window as Window & { purgeAppCacheAndReload?: () => void };
+              if (typeof win.purgeAppCacheAndReload === 'function') {
+                win.purgeAppCacheAndReload();
               } else {
                 window.location.reload();
               }
@@ -9287,6 +10595,16 @@ export default function App() {
                   onOpenScanner={() => setShowScannerModal(true)}
                   onUpdateNotice={handleUpdateNotice}
                   onQuickRestock={handleQuickRestock}
+                  onOpenAnalytics={() => setShowAnalyticsModal(true)}
+                  onOpenCashClosing={() => setShowCashClosingModal(true)}
+                  onOpenAuditRegister={() => setShowAuditModal(true)}
+                  onOpenDeliveryOrders={() => setShowDeliveryOrdersModal(true)}
+                  onOpenExpiryReorder={() => setShowExpiryReorderModal(true)}
+                  pendingDeliveryCount={pendingDeliveryCount}
+                  canViewCostsAndProfit={canViewCostsAndProfit}
+                  expenses={expenses}
+                  waitingAppointmentsCount={waitingAppointmentsCount}
+                  anomalyCount={anomalyCount}
                 />
               )}
 
@@ -9366,6 +10684,24 @@ export default function App() {
                   onSaveMedicineCatalog={handleSaveMedicineCatalog}
                   onOpenScanner={() => setShowScannerModal(true)}
                   onSearchMedexLive={handleSearchMedexLive}
+                  onOpenAnalytics={() => setShowAnalyticsModal(true)}
+                  onOpenCashClosing={() => setShowCashClosingModal(true)}
+                  onOpenAuditRegister={() => setShowAuditModal(true)}
+                  onOpenDeliveryOrders={() => setShowDeliveryOrdersModal(true)}
+                  onOpenExpiryReorder={() => setShowExpiryReorderModal(true)}
+                  pendingDeliveryCount={pendingDeliveryCount}
+                  preselectedCustomerId={preselectedCustomerId}
+                  onClearPreselectedCustomer={() => setPreselectedCustomerId(null)}
+                  onCreateSalesReturn={handleCreateSalesReturn}
+                  onRepeatCustomerOrder={handleRepeatCustomerOrder}
+                  heldCarts={heldCarts}
+                  onHoldCurrentCart={handleHoldCurrentCart}
+                  onResumeHeldCart={handleResumeHeldCart}
+                  onDeleteHeldCart={handleDeleteHeldCart}
+                  pricingTier={pricingTier}
+                  onChangePricingTier={setPricingTier}
+                  canViewCostsAndProfit={canViewCostsAndProfit}
+                  onAddAiRxItemsToCart={handleAddAiRxItemsToCart}
                 />
               )}
 
@@ -9373,12 +10709,21 @@ export default function App() {
                 <InventoryView
                   inventory={inventory}
                   catalog={fullCatalog}
+                  canViewCostsAndProfit={canViewCostsAndProfit}
+                  transactions={transactions}
+                  branches={shopProfile.branches}
+                  stockTransfers={stockTransfers}
+                  purchaseOrders={purchaseOrders}
                   onSaveInventoryItem={handleSaveInventoryItem}
                   onDeleteInventoryItem={handleDeleteInventoryItem}
                   onQuickRestock={handleQuickRestock}
                   onAddToPosCart={handleAddToPosCart}
                   onAddToPurchaseCart={handleAddToPurchaseCart}
                   onSearchMedexLive={handleSearchMedexLive}
+                  onRecordStockAdjustment={handleRecordStockAdjustment}
+                  onTransferStock={handleTransferStock}
+                  onCreatePurchaseOrder={handleCreatePurchaseOrder}
+                  onReceivePurchaseOrder={handleReceivePurchaseOrder}
                 />
               )}
 
@@ -9387,11 +10732,18 @@ export default function App() {
                   customers={customers}
                   transactions={transactions}
                   activeStaff={activeStaff}
+                  supplierPharmacies={supplierPharmacies}
+                  shopName={shopProfile.shopName}
                   onSaveCustomer={handleSaveCustomer}
                   onDeleteCustomer={handleDeleteCustomer}
                   onCollectDuePayment={handleCollectDuePayment}
+                  onPaySupplierDue={handlePaySupplierDue}
+                  onRepeatCustomerOrder={handleRepeatCustomerOrder}
                   onStartEditInvoice={handleStartEditInvoice}
                   onDeleteTransaction={handleDeleteTransaction}
+                  appointments={appointments}
+                  onSaveAppointment={handleSaveAppointment}
+                  onUpdateAppointmentStatus={handleUpdateAppointmentStatus}
                 />
               )}
 
@@ -9423,6 +10775,13 @@ export default function App() {
                   onApproveShopRegistration={handleApproveShopRegistration}
                   onRejectShopRegistration={handleRejectShopRegistration}
                   onCreateShopAccountByAdmin={handleCreateShopAccountByAdmin}
+                  expenses={expenses}
+                  onCreateExpense={handleCreateExpense}
+                  onDeleteExpense={handleDeleteExpense}
+                  attendance={attendance}
+                  onMarkAttendance={handleMarkAttendance}
+                  accessibilityMode={accessibilityMode}
+                  onToggleAccessibilityMode={handleToggleAccessibilityMode}
                 />
               )}
               </div>
@@ -9922,6 +11281,70 @@ export default function App() {
           setPosActiveTab('sale_pos');
           showToast(`বক্স স্ক্যান সফল: ${data.brandName} বিক্রয় কার্টে যোগ হয়েছে`);
         }}
+      />
+
+      <AnalyticsAndChartsPanel
+        isOpen={showAnalyticsModal}
+        onClose={() => setShowAnalyticsModal(false)}
+        transactions={transactions}
+        inventory={inventory}
+        catalog={fullCatalog}
+        shopName={shopProfile.shopName}
+        expenses={expenses}
+        auditLogs={auditLogs}
+        cashClosings={cashClosings}
+        canViewCostsAndProfit={canViewCostsAndProfit}
+        onStateRestored={applyRestoredSnapshotState}
+      />
+
+      <CashClosingModal
+        isOpen={showCashClosingModal}
+        onClose={() => setShowCashClosingModal(false)}
+        transactions={transactions}
+        cashClosings={cashClosings}
+        activeStaffName={getOperatorName(activeStaff)}
+        shopId={effectiveShopId}
+        onSaved={(closing, allClosings) => {
+          setCashClosings(allClosings.length > 0 ? allClosings : [closing, ...cashClosings]);
+          recordAuditEvent({
+            actionType: 'cash_closing',
+            targetId: closing.id,
+            summary: `ক্যাশ ক্লোজিং (${closing.dateStr}) · গণনা ৳${closing.countedCash}`,
+            amount: closing.countedCash,
+          });
+          showToast('দৈনিক ক্যাশ ক্লোজিং সংরক্ষিত হয়েছে!');
+        }}
+      />
+
+      <AuditAndControlledRegisterModal
+        isOpen={showAuditModal}
+        onClose={() => setShowAuditModal(false)}
+        auditLogs={auditLogs}
+        transactions={transactions}
+        onRestoreState={applyRestoredSnapshotState}
+        onRefreshAuditLogs={async () => {
+          const logs = await fetchAuditLogs();
+          if (Array.isArray(logs)) setAuditLogs(logs);
+        }}
+      />
+
+      <DeliveryOrdersModal
+        isOpen={showDeliveryOrdersModal}
+        onClose={() => setShowDeliveryOrdersModal(false)}
+        orders={deliveryOrders}
+        onOrdersChange={setDeliveryOrders}
+        onConvertToPosSale={handleConvertDeliveryOrderToSale}
+      />
+
+      <ExpiryAndReorderModal
+        isOpen={showExpiryReorderModal}
+        onClose={() => setShowExpiryReorderModal(false)}
+        inventory={inventory}
+        transactions={transactions}
+        catalog={fullCatalog}
+        suppliers={supplierPharmacies}
+        shopName={shopProfile.shopName}
+        onQuickRestock={handleQuickRestock}
       />
     </div>
   );

@@ -38,6 +38,12 @@ class AppErrorBoundary extends React.Component<
   }
 }
 
+declare global {
+  interface Window {
+    purgeAppCacheAndReload?: () => Promise<void>;
+  }
+}
+
 // Suppress harmless Vite HMR WebSocket errors in dev container/iframe environments
 if (typeof window !== 'undefined') {
   window.addEventListener('error', (event) => {
@@ -60,7 +66,7 @@ if (typeof window !== 'undefined') {
   });
 
   // Global helper for hard-refreshing app and purging all service worker & browser storage caches
-  (window as any).purgeAppCacheAndReload = async () => {
+  window.purgeAppCacheAndReload = async () => {
     try {
       if ('caches' in window) {
         const keys = await caches.keys();
@@ -71,8 +77,8 @@ if (typeof window !== 'undefined') {
         await Promise.all(registrations.map((r) => r.unregister()));
       }
       localStorage.setItem('iqbal_deploy_version', `force_${Date.now()}`);
-    } catch {
-      // ignore
+    } catch (err) {
+      console.warn('Cache purge notice:', err);
     }
     window.location.href = window.location.origin + window.location.pathname + '?v=' + Date.now();
   };
@@ -90,8 +96,8 @@ if (typeof window !== 'undefined') {
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
         navigator.serviceWorker.getRegistration().then((reg) => {
-          reg?.update().catch(() => {});
-        }).catch(() => {});
+          reg?.update().catch((err) => console.warn('SW update notice:', err));
+        }).catch((err) => console.warn('SW registration notice:', err));
       }
     });
   }

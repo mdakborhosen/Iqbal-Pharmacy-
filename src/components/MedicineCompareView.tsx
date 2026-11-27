@@ -31,6 +31,7 @@ import {
   X,
 } from 'lucide-react';
 import { MedExMedicineCard } from './MedExMedicineCard';
+import { generateSafeId } from '../utils/safeId';
 import {
   BD_COMPANIES_DIRECTORY,
   BD_GENERICS_DIRECTORY,
@@ -535,7 +536,7 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
   }, [catalog, variantDbSearch, medBrand, medGeneric]);
 
   const makeVariantFromCatalogMed = (med: MedicineCatalogItem): MedicineVariant => ({
-    id: `var_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    id: generateSafeId('var'),
     variantName: buildDefaultVariantName(med),
     strength: med.strength || 'Standard',
     dosageForm: med.dosageForm || 'Tablet',
@@ -566,7 +567,7 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
     setModalVariants((prev) => [
       ...prev,
       {
-        id: `var_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        id: generateSafeId('var'),
         variantName: `${baseName} Variant ${prev.length + 1}`,
         strength: medStrength.trim() || '20 mg',
         dosageForm: medForm || 'Tablet',

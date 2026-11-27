@@ -1,9 +1,12 @@
 import { parseTransactionItemsDetailed } from '../data/bdMedicines';
 import {
+  AuditLogEntry,
+  CashClosingRecord,
   InventoryItem,
   MedicineCatalogItem,
   normalizeTxDateKey,
   parseTxDateMs,
+  ShopExpense,
   SupplierPharmacy,
   Transaction,
 } from '../types';
@@ -492,3 +495,357 @@ export function checkCustomerCreditLimit(params: {
   }
   return { allowed: true, exceededBy: 0 };
 }
+
+export interface SeasonalForecastItem {
+  categoryBn: string;
+  seasonLabelBn: string;
+  growthFactorPct: number;
+  recommendedStockCount: number;
+  matchedBrands: Array<{ brandName: string; currentStock: number; predicted30DayNeed: number }>;
+}
+
+export function computeSeasonalDemandForecast(
+  inventory: InventoryItem[],
+  transactions: Transaction[],
+  catalog: MedicineCatalogItem[] = [],
+  nowDate = new Date()
+): SeasonalForecastItem[] {
+  const month = nowDate.getMonth() + 1; // 1-12 (BD seasons: Nov-Feb Winter, Mar-May Summer, Jun-Oct Monsoon)
+  const isWinter = month >= 11 || month <= 2;
+  const isMonsoon = month >= 6 && month <= 10;
+
+  const salesByBrand = new Map<string, number>();
+  const cutoff = nowDate.getTime() - 30 * 24 * 60 * 60 * 1000;
+  for (const tx of transactions) {
+    if (tx.txType !== 'sale') continue;
+    const ms = parseTxDateMs(tx.dateStr) || tx.updatedAtMs || 0;
+    if (ms > 0 && ms < cutoff) continue;
+    for (const p of parseTransactionItemsDetailed(tx.itemsSummary || '', catalog)) {
+      const b = (p.cleanName || p.brandAndStrength || '').trim().toLowerCase();
+      if (b) salesByBrand.set(b, (salesByBrand.get(b) || 0) + Math.max(1, p.qty || 1));
+    }
+  }
+
+  const profiles = [
+    {
+      categoryBn: 'জ্বর, সর্দি ও অ্যান্টি-হিস্টামিন',
+      seasonLabelBn: isWinter ? 'শীতকাল (উচ্চ চাহিদা)' : isMonsoon ? 'বর্ষা (সর্দি-জ্বর বৃদ্ধি)' : 'সাধারণ মৌসুম',
+      growthFactorPct: isWinter ? 40 : isMonsoon ? 30 : 10,
+      pattern: /\b(paracetamol|fexofenadine|cetirizine|montelukast|salbutamol|dextromethorphan|napa|fenadin|monas|seclo)\b/i,
+    },
+    {
+      categoryBn: 'গ্যাস্ট্রিক ও ডায়রিয়া / ওরস্যালাইন',
+      seasonLabelBn: isMonsoon ? 'বর্ষাকাল (পানিবাহিত ঝুঁকি)' : !isWinter ? 'গ্রীষ্মকাল (হিট ও গ্যাস্ট্রিক)' : 'স্বাভাবিক',
+      growthFactorPct: isMonsoon ? 45 : !isWinter ? 35 : 15,
+      pattern: /\b(omeprazole|esomeprazole|pantoprazole|rabeprazole|metronidazole|azithromycin|ors|zinc|probiotic|seclo|sergel|filmet)\b/i,
+    },
+    {
+      categoryBn: 'অ্যান্টিবায়োটিক ও ডেন্টাল ব্যথানাশক',
+      seasonLabelBn: 'সারা বছর (ক্লিনিক্যাল প্রয়োজন)',
+      growthFactorPct: 20,
+      pattern: /\b(amoxicillin|cefixime|flucloxacillin|ketorolac|diclofenac|aceclofenac|fluster|moxacil|tory)\b/i,
+    },
+  ];
+
+  return profiles.map((p) => {
+    const matchedBrands = inventory
+      .filter((i) => p.pattern.test(`${i.brandName} ${i.genericName}`))
+      .slice(0, 6)
+      .map((i) => {
+        const base30 = Math.max(20, salesByBrand.get(i.brandName.trim().toLowerCase()) || i.minStockLevel || 25);
+        const predicted = Math.ceil(base30 * (1 + p.growthFactorPct / 100));
+        return {
+          brandName: `${i.brandName} ${i.strength || ''}`.trim(),
+          currentStock: i.stockQty,
+          predicted30DayNeed: predicted,
+        };
+      });
+
+    return {
+      categoryBn: p.categoryBn,
+      seasonLabelBn: p.seasonLabelBn,
+      growthFactorPct: p.growthFactorPct,
+      recommendedStockCount: matchedBrands.reduce((s, b) => s + Math.max(0, b.predicted30DayNeed - b.currentStock), 0),
+      matchedBrands,
+    };
+  });
+}
+
+export interface RiskScoredInventoryItem {
+  item: InventoryItem;
+  riskScore: number; // 0 - 100
+  daysLeft: number | null;
+  stockValue: number;
+  reasonBn: string;
+}
+
+export function computeExpiryAndDeadStockRiskScores(
+  inventory: InventoryItem[],
+  transactions: Transaction[],
+  catalog: MedicineCatalogItem[] = [],
+  nowMs = Date.now()
+): RiskScoredInventoryItem[] {
+  const soldBrands = new Set<string>();
+  const cutoff = nowMs - 60 * 24 * 60 * 60 * 1000;
+  for (const tx of transactions) {
+    if (tx.txType !== 'sale') continue;
+    const ms = parseTxDateMs(tx.dateStr) || tx.updatedAtMs || 0;
+    if (ms > 0 && ms < cutoff) continue;
+    for (const p of parseTransactionItemsDetailed(tx.itemsSummary || '', catalog)) {
+      const k = (p.cleanName || p.brandAndStrength || '').trim().toLowerCase();
+      if (k) soldBrands.add(k);
+    }
+  }
+
+  return inventory
+    .filter((i) => i.stockQty > 0)
+    .map((item) => {
+      const daysLeft = getDaysUntilExpiry(item.expiryDate, nowMs);
+      const isSlowOrDead = !soldBrands.has((item.brandName || '').trim().toLowerCase());
+      let score = 0;
+      const reasons: string[] = [];
+
+      if (daysLeft !== null) {
+        if (daysLeft <= 0) {
+          score += 75;
+          reasons.push('মেয়াদ উত্তীর্ণ');
+        } else if (daysLeft <= 30) {
+          score += 60;
+          reasons.push(`${daysLeft} দিনে মেয়াদ শেষ`);
+        } else if (daysLeft <= 90) {
+          score += 35;
+          reasons.push(`${daysLeft} দিনের মধ্যে মেয়াদ`);
+        }
+      }
+      if (isSlowOrDead) {
+        score += 25;
+        reasons.push('৬০ দিনে কোনো বিক্রি নেই');
+      }
+      if (item.stockQty > (item.minStockLevel || 20) * 4) {
+        score += 10;
+        reasons.push('অতিরিক্ত মজুদ');
+      }
+      const stockValue = Number(((item.purchasePrice || item.unitPrice * 0.88) * item.stockQty).toFixed(2));
+      return {
+        item,
+        riskScore: Math.min(100, score),
+        daysLeft,
+        stockValue,
+        reasonBn: reasons.join(' · ') || 'স্বাভাবিক',
+      };
+    })
+    .filter((r) => r.riskScore >= 25)
+    .sort((a, b) => b.riskScore - a.riskScore || b.stockValue - a.stockValue);
+}
+
+export interface PharmacyAnomalyAlert {
+  id: string;
+  severity: 'high' | 'medium';
+  titleBn: string;
+  detailBn: string;
+  dateStr?: string;
+}
+
+export function detectPharmacyAnomalies(
+  transactions: Transaction[],
+  auditLogs: AuditLogEntry[] = [],
+  cashClosings: CashClosingRecord[] = []
+): PharmacyAnomalyAlert[] {
+  const alerts: PharmacyAnomalyAlert[] = [];
+
+  for (const tx of transactions) {
+    if (tx.txType === 'sale' && tx.subTotal > 0) {
+      const discPct = ((tx.discount || 0) / tx.subTotal) * 100;
+      if (discPct > 20) {
+        alerts.push({
+          id: `anom_disc_${tx.id}`,
+          severity: 'high',
+          titleBn: `অস্বাভাবিক ডিসকাউন্ট (${discPct.toFixed(1)}%) — ${tx.invoiceNo}`,
+          detailBn: `${tx.partyName}: ৳${tx.subTotal.toFixed(0)} বিলে ৳${tx.discount.toFixed(0)} ডিসকাউন্ট দিয়েছেন (${tx.staffName})`,
+          dateStr: tx.dateStr,
+        });
+      }
+    }
+  }
+
+  const deleteEvents = auditLogs.filter((l) => l.actionType === 'sale_delete');
+  if (deleteEvents.length >= 3) {
+    alerts.push({
+      id: 'anom_delete_spike',
+      severity: 'high',
+      titleBn: `অতিরিক্ত ইনভয়েস ডিলিট শনাক্ত (${deleteEvents.length}টি)`,
+      detailBn: `সাম্প্রতিক সময়ে একাধিক বিক্রয় ইনভয়েস মুছে ফেলা হয়েছে — অডিট লগ যাচাই করুন।`,
+      dateStr: deleteEvents[0]?.dateStr,
+    });
+  }
+
+  for (const cc of cashClosings) {
+    if (Math.abs(cc.variance || 0) >= 200) {
+      alerts.push({
+        id: `anom_cash_${cc.id}`,
+        severity: Math.abs(cc.variance) >= 1000 ? 'high' : 'medium',
+        titleBn: `ক্যাশ ক্লোজিং গরমিল (৳${cc.variance > 0 ? '+' : ''}${cc.variance})`,
+        detailBn: `${cc.dateStr} তারিখে ${cc.closedBy}-এর হিসাব: প্রত্যাশিত ৳${cc.expectedCash}, গণনাকৃত ৳${cc.countedCash}`,
+        dateStr: cc.dateStr,
+      });
+    }
+  }
+
+  return alerts.slice(0, 15);
+}
+
+export interface SupplierPriceHistoryEntry {
+  brandKey: string;
+  brandName: string;
+  entries: Array<{
+    supplierName: string;
+    dateStr: string;
+    unitCost: number;
+    invoiceNo: string;
+  }>;
+  lowestSupplier: string;
+  lowestCost: number;
+  highestCost: number;
+}
+
+export function computeSupplierPriceHistory(
+  transactions: Transaction[],
+  catalog: MedicineCatalogItem[] = []
+): SupplierPriceHistoryEntry[] {
+  const byBrand = new Map<string, { brandName: string; entries: SupplierPriceHistoryEntry['entries'] }>();
+
+  for (const tx of transactions) {
+    if (tx.txType !== 'purchase') continue;
+    const supplierName = (tx.partyName || 'সাপ্লায়ার').replace(/\s*\(ডিপো চালান\)/i, '').trim();
+    for (const p of parseTransactionItemsDetailed(tx.itemsSummary || '', catalog)) {
+      const cleanBrand = (p.cleanName || p.brandAndStrength || '').trim();
+      const key = cleanBrand.toLowerCase();
+      if (!key || !p.qty || p.qty <= 0 || !p.lineTotal || p.lineTotal <= 0) continue;
+      const unitCost = Number((p.lineTotal / p.qty).toFixed(2));
+      const existing = byBrand.get(key) || { brandName: cleanBrand, entries: [] };
+      existing.entries.push({
+        supplierName,
+        dateStr: tx.dateStr,
+        unitCost,
+        invoiceNo: tx.invoiceNo,
+      });
+      byBrand.set(key, existing);
+    }
+  }
+
+  const out: SupplierPriceHistoryEntry[] = [];
+  for (const [brandKey, val] of byBrand.entries()) {
+    if (val.entries.length === 0) continue;
+    const sorted = [...val.entries].sort((a, b) => a.unitCost - b.unitCost);
+    out.push({
+      brandKey,
+      brandName: val.brandName,
+      entries: val.entries.slice(0, 8),
+      lowestSupplier: sorted[0].supplierName,
+      lowestCost: sorted[0].unitCost,
+      highestCost: sorted[sorted.length - 1].unitCost,
+    });
+  }
+  return out.sort((a, b) => b.entries.length - a.entries.length).slice(0, 40);
+}
+
+export interface VatAndExpenseNetSummary {
+  outputVatCollected: number;
+  inputVatPaid: number;
+  netVatPayable: number;
+  totalOperatingExpenses: number;
+  grossProfit: number;
+  netProfitAfterExpenses: number;
+}
+
+export function computeVatAndNetProfitSummary(
+  transactions: Transaction[],
+  expenses: ShopExpense[] = []
+): VatAndExpenseNetSummary {
+  let outputVat = 0;
+  let inputVat = 0;
+  let totalSales = 0;
+  let totalCogs = 0;
+  let totalReturns = 0;
+  let txExpenses = 0;
+
+  for (const tx of transactions) {
+    if (tx.txType === 'sale') {
+      totalSales += tx.grandTotal || 0;
+      totalCogs += tx.totalPurchaseCost ?? Number(((tx.grandTotal || 0) * 0.85).toFixed(2));
+      outputVat += tx.vat || 0;
+    } else if (tx.txType === 'purchase') {
+      inputVat += tx.vat || 0;
+    } else if (tx.txType === 'sales_return') {
+      totalReturns += Math.abs(tx.grandTotal || 0);
+    } else if (tx.txType === 'expense') {
+      txExpenses += Math.abs(tx.grandTotal || tx.paidAmount || 0);
+    }
+  }
+
+  const expListTotal = expenses.reduce((s, e) => s + Math.max(0, e.amount || 0), 0);
+  const totalOperatingExpenses = Number((expListTotal + txExpenses).toFixed(2));
+  const grossProfit = Number((Math.max(0, totalSales - totalReturns) - totalCogs).toFixed(2));
+  const netProfitAfterExpenses = Number((grossProfit - totalOperatingExpenses).toFixed(2));
+
+  return {
+    outputVatCollected: Number(outputVat.toFixed(2)),
+    inputVatPaid: Number(inputVat.toFixed(2)),
+    netVatPayable: Number(Math.max(0, outputVat - inputVat).toFixed(2)),
+    totalOperatingExpenses,
+    grossProfit,
+    netProfitAfterExpenses,
+  };
+}
+
+export interface PatientVitalPoint {
+  dateStr: string;
+  invoiceNo: string;
+  bpSystolic?: number;
+  bpDiastolic?: number;
+  pulse?: number;
+  sugar?: number;
+  weight?: number;
+  temp?: number;
+}
+
+export function extractPatientVitalsHistory(
+  transactions: Transaction[],
+  customerId?: string,
+  customerPhone?: string
+): PatientVitalPoint[] {
+  const cleanDigits = (customerPhone || '').replace(/[^0-9]/g, '');
+  const points: PatientVitalPoint[] = [];
+
+  for (const tx of transactions) {
+    if (tx.txType !== 'sale' || !tx.dentalClinical) continue;
+    const pDigits = (tx.partyPhone || '').replace(/[^0-9]/g, '');
+    const idMatch = Boolean(customerId && tx.partyId === customerId);
+    const phoneMatch = Boolean(cleanDigits.length >= 6 && pDigits.endsWith(cleanDigits.slice(-10)));
+    if (!idMatch && !phoneMatch) continue;
+
+    const dc = tx.dentalClinical;
+    const bpMatch = (dc.bp || '').match(/(\d{2,3})\s*[/\\-]\s*(\d{2,3})/);
+    const pulseNum = parseFloat((dc.pulse || '').replace(/[^\d.]/g, ''));
+    const sugarNum = parseFloat((dc.sugar || '').replace(/[^\d.]/g, ''));
+    const weightNum = parseFloat((dc.weight || '').replace(/[^\d.]/g, ''));
+    const tempNum = parseFloat((dc.temp || '').replace(/[^\d.]/g, ''));
+
+    if (!bpMatch && Number.isNaN(pulseNum) && Number.isNaN(sugarNum) && Number.isNaN(weightNum) && Number.isNaN(tempNum)) {
+      continue;
+    }
+    points.push({
+      dateStr: normalizeTxDateKey(tx.dateStr) || tx.dateStr,
+      invoiceNo: tx.invoiceNo,
+      bpSystolic: bpMatch ? Number(bpMatch[1]) : undefined,
+      bpDiastolic: bpMatch ? Number(bpMatch[2]) : undefined,
+      pulse: Number.isFinite(pulseNum) ? pulseNum : undefined,
+      sugar: Number.isFinite(sugarNum) ? sugarNum : undefined,
+      weight: Number.isFinite(weightNum) ? weightNum : undefined,
+      temp: Number.isFinite(tempNum) ? tempNum : undefined,
+    });
+  }
+
+  return points.sort((a, b) => a.dateStr.localeCompare(b.dateStr));
+}
+

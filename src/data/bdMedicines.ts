@@ -13,6 +13,7 @@ import {
   CompanyDirectoryEntry,
   GenericDirectoryEntry,
 } from './bdNationalRegistry';
+import { generateSafeInvoiceSuffix } from '../utils/safeId';
 
 export const BD_PHARMA_COMPANIES: string[] = BD_NATIONAL_PHARMA_COMPANIES;
 
@@ -6544,7 +6545,7 @@ export function buildPurchaseCartFromTransaction(
       purchasePrice,
       unitPrice: retailMrp,
       qty: Math.max(1, totalQty),
-      batchNo: invMatch?.batchNo || `B-${Math.floor(1000 + Math.random() * 9000)}`,
+      batchNo: invMatch?.batchNo || `B-${generateSafeInvoiceSuffix()}${Math.floor(0)}`.slice(0, 6),
       expiryDate: invMatch?.expiryDate || '2028-06-30',
       availableStock: currentStock,
       updateStock: !pItem.tailText?.includes('নন-স্টক'),
@@ -6578,7 +6579,7 @@ export function buildPurchaseCartFromTransaction(
       purchasePrice: 0,
       unitPrice: 0,
       qty: 10,
-      batchNo: `B-${Math.floor(1000 + Math.random() * 9000)}`,
+      batchNo: `B-${generateSafeInvoiceSuffix()}`,
       expiryDate: '2028-06-30',
       availableStock: 0,
       updateStock: true,

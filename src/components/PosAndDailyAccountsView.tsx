@@ -70,11 +70,13 @@ import {
   Customer,
   DentalClinicalDetails,
   getDueTransactionKind,
+  HeldPosCart,
   InventoryItem,
   InvoiceSealType,
   MedicineCatalogItem,
   MedicineVariant,
   normalizeTxDateKey,
+  PricingTier,
   PurchaseCartItem,
   PurchasePackUnit,
   ShopProfile,
@@ -82,6 +84,8 @@ import {
   SupplierPharmacy,
   Transaction,
 } from '../types';
+import { generateSafeInvoiceSuffix } from '../utils/safeId';
+import type { AiPrescriptionItem } from '../utils/persistentStorage';
 import { SaleStepWizard } from './SaleStepWizard';
 import { PurchaseStepWizard } from './PurchaseStepWizard';
 import { MonthlyReportModal } from './MonthlyReportModal';
@@ -123,11 +127,15 @@ interface PosAndDailyAccountsViewProps {
     customerPhone: string;
     patientAge?: string;
     patientSex?: string;
+    patientWeightKg?: number;
     dentalClinical?: Record<string, string>;
     selectedSeal?: InvoiceSealType;
     discount: number;
     paidAmount: number;
     paymentMethod: Transaction['paymentMethod'];
+    paymentRefTxId?: string;
+    paymentVerified?: boolean;
+    pricingTier?: PricingTier;
     syncModifiedPricesToCatalog: boolean;
     invoiceNo?: string;
     dateStr?: string;
@@ -275,6 +283,14 @@ interface PosAndDailyAccountsViewProps {
     refundMethod: Transaction['paymentMethod'];
   }) => Promise<Transaction | null>;
   onRepeatCustomerOrder?: (tx: Transaction) => void;
+  heldCarts?: HeldPosCart[];
+  onHoldCurrentCart?: (label?: string) => void;
+  onResumeHeldCart?: (holdId: string) => void;
+  onDeleteHeldCart?: (holdId: string) => void;
+  pricingTier?: PricingTier;
+  onChangePricingTier?: (tier: PricingTier) => void;
+  canViewCostsAndProfit?: boolean;
+  onAddAiRxItemsToCart?: (items: AiPrescriptionItem[]) => Promise<void> | void;
 }
 
 const CUSTOM_PRODUCT_FORMS = [
@@ -295,10 +311,10 @@ const CUSTOM_PRODUCT_FORMS = [
 ];
 
 const makeFreshSaleInvoiceNo = () =>
-  `INV-${getTodayDateStr().replace(/-/g, '').slice(2)}-${Math.floor(100 + Math.random() * 900)}`;
+  `INV-${getTodayDateStr().replace(/-/g, '').slice(2)}-${generateSafeInvoiceSuffix()}`;
 
 const makeFreshPurchaseInvoiceNo = () =>
-  `PUR-${getTodayDateStr().replace(/-/g, '').slice(2)}-${Math.floor(100 + Math.random() * 900)}`;
+  `PUR-${getTodayDateStr().replace(/-/g, '').slice(2)}-${generateSafeInvoiceSuffix()}`;
 
 export function matchesCompany(medCompanyName: string | undefined, selectedCompany: string | undefined): boolean {
   if (!selectedCompany || selectedCompany === 'সকল কোম্পানি' || selectedCompany === 'All Companies') {
@@ -427,6 +443,14 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
   onClearPreselectedCustomer,
   onCreateSalesReturn,
   onRepeatCustomerOrder,
+  heldCarts = [],
+  onHoldCurrentCart,
+  onResumeHeldCart,
+  onDeleteHeldCart,
+  pricingTier = 'retail',
+  onChangePricingTier,
+  canViewCostsAndProfit = true,
+  onAddAiRxItemsToCart,
 }) => {
   const [isMonthlyReportOpen, setIsMonthlyReportOpen] = useState(false);
   const invoiceBuilderRef = useRef<HTMLDivElement | null>(null);
@@ -579,6 +603,9 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
   const [isPregnantOrLactating, setIsPregnantOrLactating] = useState<boolean>(false);
   const [prescriptionImageDataUrl, setPrescriptionImageDataUrl] = useState<string>('');
   const [loyaltyPointsToRedeem, setLoyaltyPointsToRedeem] = useState<number>(0);
+  const [paymentRefTxId, setPaymentRefTxId] = useState<string>('');
+  const [patientWeightKg, setPatientWeightKg] = useState<number | undefined>(undefined);
+  const [invoicePrintFormat, setInvoicePrintFormat] = useState<'a4' | 'thermal_58' | 'thermal_80'>('a4');
 
   const [returnTargetTx, setReturnTargetTx] = useState<Transaction | null>(null);
   const [returnQtyMap, setReturnQtyMap] = useState<Record<number, number>>({});
@@ -1014,6 +1041,8 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
     setIsPregnantOrLactating(false);
     setPrescriptionImageDataUrl('');
     setLoyaltyPointsToRedeem(0);
+    setPaymentRefTxId('');
+    setPatientWeightKg(undefined);
     setSaleStep(1);
   };
 
@@ -1136,11 +1165,15 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
         customerPhone: cPhone,
         patientAge: patientAge.trim() || undefined,
         patientSex: patientSex || 'Male',
+        patientWeightKg,
         dentalClinical: activeClinical,
         selectedSeal: selectedSeal,
         discount: discountVal,
         paidAmount: effectivePaidAmount,
         paymentMethod: dueAmount > 0 && effectivePaidAmount === 0 ? 'due' : paymentMethod,
+        paymentRefTxId: paymentRefTxId.trim() || undefined,
+        paymentVerified: Boolean(paymentRefTxId.trim()),
+        pricingTier,
         syncModifiedPricesToCatalog: syncModifiedPrices,
         invoiceNo: targetInvoiceNo,
         dateStr: saleDateStr.trim() || getTodayDateStr(),
@@ -2076,6 +2109,18 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
             loyaltyPointsToRedeem={loyaltyPointsToRedeem}
             setLoyaltyPointsToRedeem={setLoyaltyPointsToRedeem}
             onRepeatCustomerOrder={onRepeatCustomerOrder}
+            heldCarts={heldCarts}
+            onHoldCurrentCart={onHoldCurrentCart}
+            onResumeHeldCart={onResumeHeldCart}
+            onDeleteHeldCart={onDeleteHeldCart}
+            pricingTier={pricingTier}
+            onChangePricingTier={onChangePricingTier}
+            canViewCostsAndProfit={canViewCostsAndProfit}
+            paymentRefTxId={paymentRefTxId}
+            setPaymentRefTxId={setPaymentRefTxId}
+            patientWeightKg={patientWeightKg}
+            setPatientWeightKg={setPatientWeightKg}
+            onAddAiRxItemsToCart={onAddAiRxItemsToCart}
           />
         ) : (
           <PurchaseStepWizard
@@ -2321,26 +2366,28 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
             </div>
           </div>
 
-          <div className="p-4 bg-[#153D32]/50">
-            <div className="text-xs font-semibold text-[#45EBBE]">
-              {dateRangePreset === 'today' ? 'আজকের মোট লাভ (Total Profit)' : 'দৈনিক/পিরিয়ড মোট লাভ (Profit)'}
-            </div>
-            <div
-              className={`text-xl font-bold font-mono tabular-nums mt-1 ${
-                dailyMetrics.totalSalesProfit >= 0 ? 'text-[#3BE5B9]' : 'text-rose-400'
-              }`}
-            >
-              ৳{dailyMetrics.totalSalesProfit.toLocaleString('en-BD', { minimumFractionDigits: 2 })}
-            </div>
-            <div className="text-[11px] text-emerald-200/75 mt-1 font-mono tabular-nums">
-              বিক্রয় ৳{dailyMetrics.totalSalesBill.toLocaleString('en-BD', { maximumFractionDigits: 0 })} − ক্রয় খরচ ৳{dailyMetrics.totalSalesPurchaseCost.toLocaleString('en-BD', { maximumFractionDigits: 0 })}
-            </div>
-            {dateRangePreset !== 'today' && (
-              <div className="text-[10.5px] font-semibold text-[#45EBBE] mt-0.5 font-mono">
-                আজকের লাভ: ৳{dailyMetrics.todayProfit.toLocaleString('en-BD', { minimumFractionDigits: 2 })}
+          {canViewCostsAndProfit && (
+            <div className="p-4 bg-[#153D32]/50">
+              <div className="text-xs font-semibold text-[#45EBBE]">
+                {dateRangePreset === 'today' ? 'আজকের মোট লাভ (Total Profit)' : 'দৈনিক/পিরিয়ড মোট লাভ (Profit)'}
               </div>
-            )}
-          </div>
+              <div
+                className={`text-xl font-bold font-mono tabular-nums mt-1 ${
+                  dailyMetrics.totalSalesProfit >= 0 ? 'text-[#3BE5B9]' : 'text-rose-400'
+                }`}
+              >
+                ৳{dailyMetrics.totalSalesProfit.toLocaleString('en-BD', { minimumFractionDigits: 2 })}
+              </div>
+              <div className="text-[11px] text-emerald-200/75 mt-1 font-mono tabular-nums">
+                বিক্রয় ৳{dailyMetrics.totalSalesBill.toLocaleString('en-BD', { maximumFractionDigits: 0 })} − ক্রয় খরচ ৳{dailyMetrics.totalSalesPurchaseCost.toLocaleString('en-BD', { maximumFractionDigits: 0 })}
+              </div>
+              {dateRangePreset !== 'today' && (
+                <div className="text-[10.5px] font-semibold text-[#45EBBE] mt-0.5 font-mono">
+                  আজকের লাভ: ৳{dailyMetrics.todayProfit.toLocaleString('en-BD', { minimumFractionDigits: 2 })}
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="p-4">
             <div className="text-xs text-emerald-300/75">নগদ বিক্রয় ও বকেয়া আদায়</div>
@@ -2894,6 +2941,151 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
           id="printable-invoice-modal"
           className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-start justify-center p-2 sm:p-4 md:p-6 overflow-y-auto"
         >
+          {invoicePrintFormat !== 'a4' ? (
+            <div
+              id="printable-invoice-receipt"
+              className={`bg-white border border-slate-300 rounded-lg shadow-2xl my-2 text-slate-900 font-mono print:border-none print:shadow-none print:my-0 mx-auto ${
+                invoicePrintFormat === 'thermal_58'
+                  ? 'w-full max-w-[230px] p-2.5 text-[10px]'
+                  : 'w-full max-w-[310px] p-3 text-[11px]'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-1 mb-2 pb-2 border-b border-dashed border-slate-300 no-print font-sans">
+                <div className="inline-flex rounded border border-slate-300 bg-slate-100 p-0.5 text-[10px]">
+                  <button
+                    type="button"
+                    onClick={() => setInvoicePrintFormat('a4')}
+                    className="px-1.5 py-0.5 rounded font-bold text-slate-700 hover:bg-white cursor-pointer"
+                  >
+                    A4
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setInvoicePrintFormat('thermal_58')}
+                    className={`px-1.5 py-0.5 rounded font-bold cursor-pointer ${
+                      invoicePrintFormat === 'thermal_58' ? 'bg-teal-700 text-white' : 'text-slate-700'
+                    }`}
+                  >
+                    58mm
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setInvoicePrintFormat('thermal_80')}
+                    className={`px-1.5 py-0.5 rounded font-bold cursor-pointer ${
+                      invoicePrintFormat === 'thermal_80' ? 'bg-teal-700 text-white' : 'text-slate-700'
+                    }`}
+                  >
+                    80mm
+                  </button>
+                </div>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    className="px-2 py-0.5 bg-teal-700 text-white font-bold text-[10px] rounded cursor-pointer"
+                  >
+                    প্রিন্ট
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPreviewInvoice(null)}
+                    className="px-1.5 py-0.5 bg-slate-200 text-slate-800 font-bold text-[10px] rounded cursor-pointer"
+                  >
+                    ✕
+                  </button>
+                </div>
+              </div>
+
+              <div className="text-center border-b border-dashed border-slate-400 pb-1.5 mb-1.5 space-y-0.5">
+                <div className="font-black text-xs uppercase tracking-tight">
+                  {shopProfile.customInvoiceSettings?.invoiceTitle || shopProfile.shopName || 'ইকবাল ফার্মেসী'}
+                </div>
+                <div className="text-[9px] leading-tight text-slate-700">
+                  {shopProfile.customInvoiceSettings?.address || shopProfile.address || 'নতুনহাট, চন্দ্রগঞ্জ, লক্ষ্মীপুর'}
+                </div>
+                <div className="text-[9px] text-slate-700">
+                  Tel: {shopProfile.customInvoiceSettings?.phone || shopProfile.phone || '01812-358839'}
+                </div>
+              </div>
+
+              <div className="space-y-0.5 border-b border-dashed border-slate-400 pb-1.5 mb-1.5 text-[9.5px]">
+                <div className="flex justify-between">
+                  <span>Inv:</span>
+                  <span className="font-bold">{previewInvoice.invoiceNo}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Date:</span>
+                  <span>{previewInvoice.dateStr}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Party:</span>
+                  <span className="truncate max-w-[140px]">{previewInvoice.partyName || 'Walk-in'}</span>
+                </div>
+                {previewInvoice.paymentRefTxId && (
+                  <div className="flex justify-between">
+                    <span>TxID:</span>
+                    <span className="font-bold">{previewInvoice.paymentRefTxId}</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="border-b border-dashed border-slate-400 pb-1.5 mb-1.5 space-y-1">
+                {parsedPreviewItems.map((pItem, idx) => (
+                  <div key={idx} className="leading-tight">
+                    <div className="font-bold truncate">
+                      {idx + 1}. {pItem.cleanName || pItem.brandAndStrength}
+                    </div>
+                    <div className="flex justify-between text-[9px] text-slate-700">
+                      <span>
+                        {pItem.qty} × ৳{formatCleanMoney(pItem.unitPrice)}
+                      </span>
+                      <span className="font-bold text-slate-900">
+                        ৳{formatCleanMoney(pItem.lineTotal)}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="space-y-0.5 text-[10px] border-b border-dashed border-slate-400 pb-1.5 mb-2">
+                <div className="flex justify-between">
+                  <span>Sub-total:</span>
+                  <span>৳{previewInvoice.subTotal.toFixed(2)}</span>
+                </div>
+                {previewInvoice.discount > 0 && (
+                  <div className="flex justify-between">
+                    <span>Discount:</span>
+                    <span>-৳{previewInvoice.discount.toFixed(2)}</span>
+                  </div>
+                )}
+                <div className="flex justify-between font-black text-xs pt-0.5 border-t border-slate-300">
+                  <span>TOTAL:</span>
+                  <span>৳{previewInvoice.grandTotal.toFixed(2)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Paid ({previewInvoice.paymentMethod.toUpperCase()}):</span>
+                  <span>৳{previewInvoice.paidAmount.toFixed(2)}</span>
+                </div>
+                {previewInvoice.dueAmount > 0 && (
+                  <div className="flex justify-between font-bold">
+                    <span>DUE:</span>
+                    <span>৳{previewInvoice.dueAmount.toFixed(2)}</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex flex-col items-center justify-center text-center pt-1">
+                <InvoiceVerificationQrCode
+                  invoice={previewInvoice}
+                  isDense={true}
+                  showPrice={invoicePrintWithPrice}
+                />
+                <div className="text-[8.5px] text-slate-600 mt-1">
+                  ধন্যবাদ · সুস্থ থাকুন
+                </div>
+              </div>
+            </div>
+          ) : (
           <div
             id="printable-invoice-receipt"
             className={`bg-white border border-slate-300 rounded-lg w-full max-w-[210mm] shadow-2xl my-2 text-slate-900 font-sans print:border-none print:shadow-none print:p-0 print:my-0 print:max-w-none print:w-full print:max-h-[287mm] flex flex-col justify-between overflow-hidden ${
@@ -2946,10 +3138,29 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                   {/* Top Control Toolbar (no-print) */}
                   <div className="mb-3 p-2.5 bg-slate-100 border border-slate-300 rounded-lg flex flex-wrap items-center justify-between gap-2 no-print shadow-xs">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-teal-800 text-white font-bold text-xs shadow-2xs">
-                        <FileText className="w-3.5 h-3.5" />
-                        <span>A4 পেপার সাইজ (এক পেজে সম্পূর্ণ ইনভয়েস)</span>
-                      </span>
+                      <div className="inline-flex rounded-md border border-slate-300 p-0.5 bg-white shadow-2xs text-xs">
+                        <button
+                          type="button"
+                          onClick={() => setInvoicePrintFormat('a4')}
+                          className="px-2 py-1 rounded font-bold bg-teal-800 text-white cursor-pointer"
+                        >
+                          A4 পেপার
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setInvoicePrintFormat('thermal_58')}
+                          className="px-2 py-1 rounded font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                        >
+                          58mm থার্মাল
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setInvoicePrintFormat('thermal_80')}
+                          className="px-2 py-1 rounded font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                        >
+                          80mm থার্মাল
+                        </button>
+                      </div>
 
                       {(previewInvoice.txType === 'sale' || previewInvoice.txType === 'sales_return') && (
                         <div className="inline-flex rounded-md border border-slate-300 p-0.5 bg-white shadow-2xs">
@@ -4080,6 +4291,7 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                 </button>
               </div>
             </div>
+          )}
           </div>
         )}
 
@@ -4317,6 +4529,7 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
         transactions={transactions}
         inventory={inventory}
         shopProfile={shopProfile}
+        canViewCostsAndProfit={canViewCostsAndProfit}
       />
 
       {/* Sales Return / Credit Note Modal */}

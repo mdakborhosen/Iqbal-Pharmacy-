@@ -31,6 +31,7 @@ import {
 import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase';
 import { Transaction, ShopProfile, ShopNotice } from '../types';
+import { parseTransactionItemsDetailed } from '../data/bdMedicines';
 import { InvoiceVerificationModal } from './InvoiceVerificationModal';
 import { submitPublicDeliveryOrder } from '../utils/persistentStorage';
 
@@ -357,11 +358,16 @@ export const DENTAL_SERVICES_DATA: DentalService[] = [
 interface PublicHealthcarePortalProps {
   transactions?: Transaction[];
   shopProfile?: ShopProfile;
+  onSendToPurchaseCart?: (
+    items: ReturnType<typeof parseTransactionItemsDetailed>,
+    partyName?: string
+  ) => void;
 }
 
 export const PublicHealthcarePortal: React.FC<PublicHealthcarePortalProps> = ({
   transactions = [],
   shopProfile,
+  onSendToPurchaseCart,
 }) => {
   const [isVerifyModalOpen, setIsVerifyModalOpen] = useState(false);
   const [verifyInitialQuery, setVerifyInitialQuery] = useState('');
@@ -1520,6 +1526,7 @@ export const PublicHealthcarePortal: React.FC<PublicHealthcarePortalProps> = ({
         onClose={() => setIsVerifyModalOpen(false)}
         initialQuery={verifyInitialQuery}
         transactions={transactions}
+        onSendToPurchaseCart={onSendToPurchaseCart}
       />
     </div>
   );

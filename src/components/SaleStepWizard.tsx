@@ -10,13 +10,19 @@ import {
   FileText,
   Heart,
   Layers,
+  Mic,
+  MicOff,
   Minus,
+  PauseCircle,
+  PlayCircle,
   Plus,
   Printer,
   RefreshCw,
+  Scale,
   Search,
   ShieldAlert,
   ShoppingCart,
+  Sparkles,
   Stethoscope,
   Thermometer,
   Trash2,
@@ -34,15 +40,40 @@ import {
   checkCustomerCreditLimit,
   getFefoBatchInfo,
 } from '../utils/pharmacyIntelligence';
+import { readPrescriptionViaAi, AiPrescriptionItem } from '../utils/persistentStorage';
 import {
   CartItem,
   Customer,
+  HeldPosCart,
   InventoryItem,
   InvoiceSealType,
   MedicineCatalogItem,
+  PricingTier,
   StaffMember,
   Transaction,
 } from '../types';
+
+interface SpeechRecognitionResultEventLike {
+  results?: ArrayLike<ArrayLike<{ transcript?: string }>>;
+}
+
+interface SpeechRecognitionLike {
+  lang: string;
+  interimResults: boolean;
+  maxAlternatives: number;
+  onresult: ((ev: SpeechRecognitionResultEventLike) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
+
+type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
+
+interface WindowWithSpeechRecognition extends Window {
+  SpeechRecognition?: SpeechRecognitionCtor;
+  webkitSpeechRecognition?: SpeechRecognitionCtor;
+}
 
 export interface SaleStepWizardProps {
   saleStep: 1 | 2 | 3 | 4;
@@ -164,6 +195,18 @@ export interface SaleStepWizardProps {
   loyaltyPointsToRedeem?: number;
   setLoyaltyPointsToRedeem?: (n: number) => void;
   onRepeatCustomerOrder?: (tx: Transaction) => void;
+  heldCarts?: HeldPosCart[];
+  onHoldCurrentCart?: (label?: string) => void;
+  onResumeHeldCart?: (holdId: string) => void;
+  onDeleteHeldCart?: (holdId: string) => void;
+  pricingTier?: PricingTier;
+  onChangePricingTier?: (tier: PricingTier) => void;
+  canViewCostsAndProfit?: boolean;
+  paymentRefTxId?: string;
+  setPaymentRefTxId?: (v: string) => void;
+  patientWeightKg?: number;
+  setPatientWeightKg?: (w: number | undefined) => void;
+  onAddAiRxItemsToCart?: (items: AiPrescriptionItem[]) => Promise<void> | void;
 }
 
 export const SaleStepWizard: React.FC<SaleStepWizardProps> = ({
@@ -258,6 +301,18 @@ export const SaleStepWizard: React.FC<SaleStepWizardProps> = ({
   loyaltyPointsToRedeem = 0,
   setLoyaltyPointsToRedeem,
   onRepeatCustomerOrder,
+  heldCarts = [],
+  onHoldCurrentCart,
+  onResumeHeldCart,
+  onDeleteHeldCart,
+  pricingTier = 'retail',
+  onChangePricingTier,
+  canViewCostsAndProfit = true,
+  paymentRefTxId = '',
+  setPaymentRefTxId,
+  patientWeightKg,
+  setPatientWeightKg,
+  onAddAiRxItemsToCart,
 }) => {
   const hasAnyClinicalData = useMemo(() => {
     if (selectedSeal === 'iqbal_pharmacy') {
@@ -353,7 +408,7 @@ export const SaleStepWizard: React.FC<SaleStepWizardProps> = ({
         genericName: invHit.genericName,
         companyName: invHit.companyName,
         strength: invHit.strength,
-        dosageForm: invHit.dosageForm,
+        dosageForm: (invHit.dosageForm as MedicineCatalogItem['dosageForm']) || 'Tablet',
         packSize: invHit.packSize,
         darNo: '',
         unitsPerStrip: 10,
@@ -416,7 +471,9 @@ export const SaleStepWizard: React.FC<SaleStepWizardProps> = ({
         cameraStreamRef.current = stream;
         if (cameraVideoRef.current) {
           cameraVideoRef.current.srcObject = stream;
-          await cameraVideoRef.current.play().catch(() => {});
+          await cameraVideoRef.current.play().catch((err) => {
+            console.warn('Camera preview play warning:', err);
+          });
         }
         pollId = window.setInterval(async () => {
           if (cancelled || !cameraVideoRef.current) return;
@@ -426,7 +483,8 @@ export const SaleStepWizard: React.FC<SaleStepWizardProps> = ({
             setShowCameraBarcodeModal(false);
           }
         }, 450);
-      } catch {
+      } catch (err) {
+        console.warn('Camera init warning:', err);
         setCameraBarcodeError('ক্যামেরা চালু করা যায়নি। অনুমতি প্রদান করুন অথবা বারকোড নম্বর লিখে Enter চাপুন।');
       }
     })();
@@ -441,15 +499,213 @@ export const SaleStepWizard: React.FC<SaleStepWizardProps> = ({
     };
   }, [showCameraBarcodeModal]);
 
+  // Bengali Voice Search + Handwritten Rx AI Scanner + Out-of-Stock Generic Substitutes + Keyboard Shortcuts
+  const [isListeningVoice, setIsListeningVoice] = useState(false);
+  const [voiceFeedback, setVoiceFeedback] = useState<string | null>(null);
+  const speechRecRef = useRef<SpeechRecognitionLike | null>(null);
+  const [scanningRxAi, setScanningRxAi] = useState(false);
+  const [rxAiStatus, setRxAiStatus] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const toggleBengaliVoiceSearch = () => {
+    if (isListeningVoice && speechRecRef.current) {
+      speechRecRef.current.stop();
+      setIsListeningVoice(false);
+      return;
+    }
+    const w = window as WindowWithSpeechRecognition;
+    const RecCtor = w.SpeechRecognition || w.webkitSpeechRecognition;
+    if (!RecCtor) {
+      setVoiceFeedback('এই ব্রাউজারে বাংলা ভয়েস সার্চ সমর্থিত নয়।');
+      setTimeout(() => setVoiceFeedback(null), 3200);
+      return;
+    }
+    try {
+      const rec = new RecCtor();
+      rec.lang = 'bn-BD';
+      rec.interimResults = false;
+      rec.maxAlternatives = 1;
+      rec.onresult = (ev) => {
+        const transcript = ev.results?.[0]?.[0]?.transcript?.trim() || '';
+        if (transcript) {
+          const cleaned = transcript
+            .replace(/(দাও|দিন|লাগবে|চাই|খোঁজো|খুঁজুন|ট্যাবলেট|ক্যাপসুল|সিরাপ)/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+          setMedSearch(cleaned || transcript);
+          setVoiceFeedback(`শোনা হয়েছে: "${transcript}"`);
+          setTimeout(() => setVoiceFeedback(null), 3200);
+        }
+      };
+      rec.onerror = () => {
+        setIsListeningVoice(false);
+        setVoiceFeedback('ভয়েস শোনা যায়নি — আবার চেষ্টা করুন।');
+        setTimeout(() => setVoiceFeedback(null), 2800);
+      };
+      rec.onend = () => {
+        setIsListeningVoice(false);
+      };
+      speechRecRef.current = rec;
+      setIsListeningVoice(true);
+      rec.start();
+    } catch (err) {
+      console.warn('Voice recognition start failed:', err);
+      setIsListeningVoice(false);
+    }
+  };
+
+  const handleAiRxScanFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setScanningRxAi(true);
+    setRxAiStatus(null);
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('ফাইল পড়া যায়নি'));
+        reader.onload = () => {
+          const img = new Image();
+          img.onerror = () => reject(new Error('ছবি প্রসেস করা যায়নি'));
+          img.onload = () => {
+            const maxDim = 1280;
+            const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, Math.round((img.width || 1) * scale));
+            canvas.height = Math.max(1, Math.round((img.height || 1) * scale));
+            const ctx = canvas.getContext('2d');
+            if (!ctx) return reject(new Error('Canvas error'));
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            resolve(canvas.toDataURL('image/jpeg', 0.82));
+          };
+          img.src = String(reader.result || '');
+        };
+        reader.readAsDataURL(file);
+      });
+      if (setPrescriptionImageDataUrl && !prescriptionImageDataUrl) {
+        setPrescriptionImageDataUrl(dataUrl);
+      }
+      const detected = await readPrescriptionViaAi(dataUrl);
+      if (detected.length === 0) {
+        setRxAiStatus({ ok: false, text: 'প্রেসক্রিপশনে কোনো ওষুধ শনাক্ত হয়নি — স্পষ্ট ছবি দিন।' });
+      } else if (onAddAiRxItemsToCart) {
+        await onAddAiRxItemsToCart(detected);
+        setRxAiStatus({ ok: true, text: `${detected.length}টি ওষুধ প্রেসক্রিপশন থেকে কার্টে যুক্ত হয়েছে!` });
+      } else {
+        let added = 0;
+        for (const item of detected) {
+          const matched = quickSearchSaleMedicines.find((m) =>
+            m.brandName.toLowerCase().includes(item.brandName.toLowerCase())
+          );
+          if (matched) {
+            onAddToCart(matched, Math.max(1, item.suggestedQty || 10));
+            onUpdateCartItemDetails(matched.id, {
+              dosageSchedule: item.dosageInstruction || '',
+              dosageDuration: item.durationDays ? `${item.durationDays} Days` : '',
+            });
+            added += 1;
+          } else {
+            await onAddCustomToCart({
+              brandName: item.brandName,
+              strength: item.strength || '',
+              dosageForm: item.dosageForm || 'Tablet',
+              unitPrice: 10,
+              qty: Math.max(1, item.suggestedQty || 10),
+              saveToCatalog: false,
+            });
+            added += 1;
+          }
+        }
+        setRxAiStatus({ ok: true, text: `${added}টি ওষুধ প্রেসক্রিপশন থেকে কার্টে যুক্ত হয়েছে!` });
+      }
+    } catch (err) {
+      setRxAiStatus({
+        ok: false,
+        text: err instanceof Error ? err.message : 'প্রেসক্রিপশন AI স্ক্যান ব্যর্থ হয়েছে।',
+      });
+    } finally {
+      setScanningRxAi(false);
+    }
+  };
+
+  useEffect(() => {
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'F2') {
+        ev.preventDefault();
+        if (saleWorkflowMode === 'step_by_step' && saleStep !== 3) {
+          setSaleStep(3);
+        }
+        setTimeout(() => saleSearchInputRef.current?.focus(), 40);
+      } else if (ev.key === 'F4' && onHoldCurrentCart && posCart.length > 0) {
+        ev.preventDefault();
+        onHoldCurrentCart();
+      } else if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'p') {
+        if (posCart.length > 0) {
+          ev.preventDefault();
+          onPreviewCurrentSaleInvoice(true);
+        }
+      } else if ((ev.ctrlKey || ev.metaKey) && ev.key === 'Enter') {
+        if (posCart.length > 0 && !submittingSale) {
+          ev.preventDefault();
+          void submitSaleWithMode(false);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [saleWorkflowMode, saleStep, posCart.length, submittingSale, onHoldCurrentCart]);
+
+  const outOfStockSubstitutes = useMemo(() => {
+    const q = medSearch.trim();
+    if (q.length < 2 || quickSearchSaleMedicines.length === 0) return [];
+    const zeroStockMatches = quickSearchSaleMedicines.filter((m) => getStockForMed(m) <= 0);
+    if (zeroStockMatches.length === 0) return [];
+    const targetGenerics = new Set(
+      zeroStockMatches
+        .map((m) => (m.genericName || '').trim().toLowerCase())
+        .filter((g) => g.length >= 3 && g !== 'n/a')
+    );
+    if (targetGenerics.size === 0) return [];
+    const subs: MedicineCatalogItem[] = [];
+    const seen = new Set<string>();
+    for (const inv of inventory) {
+      if ((inv.stockQty || 0) <= 0) continue;
+      const g = (inv.genericName || '').trim().toLowerCase();
+      if (!targetGenerics.has(g)) continue;
+      const key = `${inv.brandName.toLowerCase()}__${(inv.strength || '').toLowerCase()}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      subs.push({
+        id: inv.medicineId || inv.id,
+        brandName: inv.brandName,
+        genericName: inv.genericName,
+        companyName: inv.companyName,
+        strength: inv.strength,
+        dosageForm: (inv.dosageForm as MedicineCatalogItem['dosageForm']) || 'Tablet',
+        packSize: inv.packSize,
+        darNo: '',
+        unitsPerStrip: 10,
+        purchasePrice: inv.purchasePrice,
+        unitPrice: inv.unitPrice,
+        stripPrice: inv.stripPrice,
+        therapeuticClass: '',
+        indication: '',
+      });
+      if (subs.length >= 6) break;
+    }
+    return subs;
+  }, [medSearch, quickSearchSaleMedicines, inventory]);
+
   const safetyAlerts = useMemo(
     () =>
       checkCartDrugSafety({
         items: posCart,
         patientAge,
         patientSex,
+        patientWeightKg,
+        patientAllergies: selectedCustomerObj?.allergies,
         isPregnantOrLactating,
       }),
-    [posCart, patientAge, patientSex, isPregnantOrLactating]
+    [posCart, patientAge, patientSex, patientWeightKg, selectedCustomerObj, isPregnantOrLactating]
   );
 
   const creditLimitCheck = useMemo(
@@ -516,8 +772,8 @@ export const SaleStepWizard: React.FC<SaleStepWizardProps> = ({
         reader.readAsDataURL(file);
       });
       setPrescriptionImageDataUrl(dataUrl);
-    } catch {
-      // ignore invalid files
+    } catch (err) {
+      console.warn('Prescription image upload error:', err);
     }
   };
 
@@ -595,13 +851,51 @@ export const SaleStepWizard: React.FC<SaleStepWizardProps> = ({
       {/* Top Workflow Navigator Bar */}
       <div className="p-3 sm:p-4 bg-[#112620] border-b border-emerald-800/50">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 mb-3">
-          <div className="flex items-center justify-between sm:justify-start gap-2">
+          <div className="flex flex-wrap items-center justify-between sm:justify-start gap-2">
             <span className="font-extrabold text-xs text-[#45EBBE] bg-[#153D32] px-2.5 py-1 rounded-md border border-emerald-700/60 inline-flex items-center gap-1.5 whitespace-nowrap">
               <ShoppingCart className="w-3.5 h-3.5 text-[#3BE5B9] shrink-0" />
               <span>বিক্রয় ইনভয়েস ও মেমো</span>
             </span>
-            <span className="text-[11px] text-emerald-200/70 hidden md:inline">
-              ধাপ ১ থেকে ৪ ক্রমানুসারে পূরণ করুন
+            {onChangePricingTier && (
+              <div className="inline-flex items-center gap-0.5 bg-[#0A1915] p-0.5 rounded-lg border border-emerald-800/60 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => onChangePricingTier('retail')}
+                  className={`px-2 py-1 rounded font-bold cursor-pointer transition-colors ${
+                    pricingTier === 'retail'
+                      ? 'bg-[#24CFA4] text-[#042A21]'
+                      : 'text-emerald-200/80 hover:text-white'
+                  }`}
+                >
+                  খুচরা (Retail)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChangePricingTier('wholesale')}
+                  className={`px-2 py-1 rounded font-bold cursor-pointer transition-colors ${
+                    pricingTier === 'wholesale'
+                      ? 'bg-amber-400 text-[#042A21]'
+                      : 'text-emerald-200/80 hover:text-white'
+                  }`}
+                >
+                  পাইকারি (Wholesale)
+                </button>
+              </div>
+            )}
+            {onHoldCurrentCart && (
+              <button
+                type="button"
+                disabled={posCart.length === 0}
+                onClick={() => onHoldCurrentCart()}
+                className="px-2.5 py-1 rounded-md bg-[#0E241E] hover:bg-[#153D32] border border-amber-600/60 text-amber-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-40 whitespace-nowrap"
+                title="বর্তমান বিল হোল্ড করে নতুন কাস্টমারকে সার্ভ করুন (F4)"
+              >
+                <PauseCircle className="w-3.5 h-3.5 text-amber-300" />
+                <span>বিল হোল্ড (F4)</span>
+              </button>
+            )}
+            <span className="text-[10px] text-emerald-300/60 hidden xl:inline font-mono">
+              F2 সার্চ · F4 হোল্ড · Ctrl+Enter সেভ · Ctrl+P প্রিন্ট
             </span>
           </div>
 
@@ -630,6 +924,44 @@ export const SaleStepWizard: React.FC<SaleStepWizardProps> = ({
             </button>
           </div>
         </div>
+
+        {/* Held Carts Switcher Strip */}
+        {heldCarts.length > 0 && onResumeHeldCart && (
+          <div className="mb-3 p-2 bg-amber-950/35 border border-amber-700/50 rounded-lg flex items-center gap-2 overflow-x-auto no-scrollbar">
+            <span className="text-[11px] font-bold text-amber-200 whitespace-nowrap shrink-0">
+              হোল্ড বিল ({heldCarts.length}):
+            </span>
+            {heldCarts.map((hc) => (
+              <div
+                key={hc.id}
+                className="inline-flex items-center gap-1 bg-[#0A1915] border border-amber-700/60 rounded-md px-2 py-1 text-[11px] shrink-0"
+              >
+                <button
+                  type="button"
+                  onClick={() => onResumeHeldCart(hc.id)}
+                  className="inline-flex items-center gap-1 text-amber-100 hover:text-[#45EBBE] font-bold cursor-pointer"
+                  title="হোল্ড বিল চালু করুন"
+                >
+                  <PlayCircle className="w-3 h-3 text-[#24CFA4]" />
+                  <span>{hc.label}</span>
+                  <span className="font-mono text-[10px] text-emerald-300/80">
+                    ({hc.items.length}টি)
+                  </span>
+                </button>
+                {onDeleteHeldCart && (
+                  <button
+                    type="button"
+                    onClick={() => onDeleteHeldCart(hc.id)}
+                    className="ml-1 text-rose-400 hover:text-rose-200 cursor-pointer"
+                    title="মুছে ফেলুন"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
 
         {/* 4 Interactive Steps Navigator */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
@@ -1010,6 +1342,35 @@ export const SaleStepWizard: React.FC<SaleStepWizardProps> = ({
                     </select>
                   </div>
                 </div>
+
+                {setPatientWeightKg && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-center pt-1">
+                    <div className="flex items-center gap-2">
+                      <label className="text-[11px] font-semibold text-emerald-200/85 flex items-center gap-1 whitespace-nowrap">
+                        <Scale className="w-3.5 h-3.5 text-[#3BE5B9]" />
+                        <span>ওজন (Kg):</span>
+                      </label>
+                      <input
+                        type="number"
+                        min="1"
+                        max="200"
+                        step="0.5"
+                        value={patientWeightKg ?? ''}
+                        onChange={(e) => {
+                          const v = parseFloat(e.target.value);
+                          setPatientWeightKg(Number.isFinite(v) && v > 0 ? v : undefined);
+                        }}
+                        placeholder="যেমন: 18 (শিশুর ডোজ হিসাব)"
+                        className="w-full px-2.5 py-1.5 text-xs font-mono bg-[#0A1915] text-white border border-emerald-800/60 rounded-lg focus:border-[#24CFA4] focus:outline-none"
+                      />
+                    </div>
+                    {selectedCustomerObj?.allergies && selectedCustomerObj.allergies.length > 0 && (
+                      <div className="text-[11px] font-bold text-rose-200 bg-rose-950/60 border border-rose-700/60 rounded-lg px-2.5 py-1.5">
+                        সতর্কতা — রোগীর এলার্জি: {selectedCustomerObj.allergies.join(', ')}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {setIsPregnantOrLactating && (
                   <label className="inline-flex items-center gap-2 pt-1 text-xs text-amber-200 cursor-pointer select-none">
@@ -1590,7 +1951,7 @@ export const SaleStepWizard: React.FC<SaleStepWizardProps> = ({
                   </div>
                 </form>
 
-                {/* Medicine Search with Live Auto-suggestions + USB/Camera Barcode Scanner */}
+                {/* Medicine Search with Voice, AI Rx Reader & Barcode Scanner */}
                 <div className="space-y-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <div className="relative flex-1 min-w-[200px]">
@@ -1600,21 +1961,47 @@ export const SaleStepWizard: React.FC<SaleStepWizardProps> = ({
                         type="text"
                         value={medSearch}
                         onChange={(e) => setMedSearch(e.target.value)}
-                        placeholder="ওষুধের নাম লিখে দ্রুত সার্চ করুন (Napa, Seclo, Ciprocin)..."
-                        className="w-full pl-9 pr-8 py-2 text-xs sm:text-sm bg-[#0A1915] text-white placeholder-emerald-300/40 border border-emerald-800/60 rounded-lg focus:border-[#24CFA4] focus:outline-none"
+                        placeholder="ওষুধের নাম লিখে দ্রুত সার্চ করুন (F2)..."
+                        className="w-full pl-9 pr-14 py-2 text-xs sm:text-sm bg-[#0A1915] text-white placeholder-emerald-300/40 border border-emerald-800/60 rounded-lg focus:border-[#24CFA4] focus:outline-none"
                       />
+                      <button
+                        type="button"
+                        onClick={toggleBengaliVoiceSearch}
+                        className={`absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-full cursor-pointer transition-colors ${
+                          isListeningVoice
+                            ? 'bg-rose-600 text-white animate-pulse'
+                            : 'text-[#45EBBE] hover:bg-[#153D32]'
+                        }`}
+                        title="বাংলা ভয়েস সার্চ (যেমন: নাপা এক্সট্রা দাও)"
+                      >
+                        {isListeningVoice ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
+                      </button>
                       {medSearch && (
                         <button
                           type="button"
                           onClick={() => setMedSearch('')}
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-emerald-300/70 hover:text-white hover:bg-[#153D32] rounded-full cursor-pointer"
+                          className="absolute right-8 top-1/2 -translate-y-1/2 p-1 text-emerald-300/70 hover:text-white hover:bg-[#153D32] rounded-full cursor-pointer"
                         >
                           <X className="w-3.5 h-3.5" />
                         </button>
                       )}
                     </div>
-                    <div className="flex items-center gap-1.5 flex-1 sm:flex-initial min-w-[175px]">
-                      <div className="relative flex-1 sm:w-44">
+                    <label
+                      className="px-2.5 py-2 bg-[#153D32] hover:bg-[#1B4E40] text-amber-200 border border-amber-600/60 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                      title="হাতে লেখা প্রেসক্রিপশনের ছবি থেকে AI দিয়ে ওষুধ ও ডোজ কার্টে যোগ করুন"
+                    >
+                      <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                      <span>{scanningRxAi ? 'AI পড়ছে...' : 'প্রেসক্রিপশন AI'}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        disabled={scanningRxAi}
+                        onChange={handleAiRxScanFile}
+                        className="hidden"
+                      />
+                    </label>
+                    <div className="flex items-center gap-1.5 flex-1 sm:flex-initial min-w-[165px]">
+                      <div className="relative flex-1 sm:w-40">
                         <Barcode className="w-3.5 h-3.5 text-[#3BE5B9] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                         <input
                           type="text"
@@ -1627,7 +2014,7 @@ export const SaleStepWizard: React.FC<SaleStepWizardProps> = ({
                               handleBarcodeScanned(barcodeInput);
                             }
                           }}
-                          placeholder="বারকোড স্ক্যান (USB)..."
+                          placeholder="বারকোড (USB)..."
                           className="w-full pl-8 pr-2 py-2 text-xs font-mono bg-[#0A1915] text-white placeholder-emerald-300/45 border border-emerald-700/60 rounded-lg focus:border-[#24CFA4] focus:outline-none"
                         />
                       </div>
@@ -1653,6 +2040,24 @@ export const SaleStepWizard: React.FC<SaleStepWizardProps> = ({
                     )}
                   </div>
 
+                  {voiceFeedback && (
+                    <div className="text-xs font-semibold rounded-lg px-3 py-1.5 bg-[#153D32] border border-emerald-700/60 text-[#45EBBE]">
+                      {voiceFeedback}
+                    </div>
+                  )}
+
+                  {rxAiStatus && (
+                    <div
+                      className={`text-xs font-semibold rounded-lg px-3 py-1.5 border ${
+                        rxAiStatus.ok
+                          ? 'bg-[#153D32] border-[#24CFA4]/60 text-[#45EBBE]'
+                          : 'bg-rose-950/60 border-rose-700/60 text-rose-200'
+                      }`}
+                    >
+                      {rxAiStatus.text}
+                    </div>
+                  )}
+
                   {barcodeNotice && (
                     <div
                       className={`text-xs font-semibold rounded-lg px-3 py-1.5 flex items-center justify-between gap-2 border ${
@@ -1669,6 +2074,26 @@ export const SaleStepWizard: React.FC<SaleStepWizardProps> = ({
                     <div className="text-[11px] font-medium text-[#45EBBE] bg-[#0E241E] border border-emerald-700/60 rounded-lg px-2.5 py-1.5 flex items-center gap-2">
                       <span className="w-3 h-3 rounded-full border-2 border-[#3BE5B9] border-t-transparent animate-spin shrink-0" />
                       <span>medex.com.bd থেকে সরাসরি অনুসন্ধান ও লাইভ বিক্রয়মূল্য যাচাই হচ্ছে...</span>
+                    </div>
+                  )}
+
+                  {outOfStockSubstitutes.length > 0 && (
+                    <div className="p-2.5 bg-amber-950/40 border border-amber-700/60 rounded-xl space-y-1.5">
+                      <div className="text-[11px] font-bold text-amber-200">
+                        স্টক শেষ — সমতুল্য জেনেরিক বিকল্প (মজুত আছে):
+                      </div>
+                      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                        {outOfStockSubstitutes.map((sub) => (
+                          <button
+                            key={sub.id}
+                            type="button"
+                            onClick={() => onAddToCart(sub, sub.unitsPerStrip || 10)}
+                            className="px-2.5 py-1 bg-[#0A1915] hover:bg-[#153D32] border border-emerald-700/60 rounded-lg text-[11px] font-semibold text-white cursor-pointer whitespace-nowrap shrink-0"
+                          >
+                            {sub.brandName} {sub.strength} ({sub.genericName}) · ৳{formatCleanMoney(sub.unitPrice)} +
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   )}
 
@@ -1740,9 +2165,11 @@ export const SaleStepWizard: React.FC<SaleStepWizardProps> = ({
                                 {med.genericName} · {med.dosageForm}
                                 {med.strength ? ` (${med.strength})` : ''}
                               </span>
-                              <span className="font-mono tabular-nums text-[10px] text-sky-300 shrink-0">
-                                ক্রয়: ৳{formatCleanMoney(purPrice)}
-                              </span>
+                              {canViewCostsAndProfit && (
+                                <span className="font-mono tabular-nums text-[10px] text-sky-300 shrink-0">
+                                  ক্রয়: ৳{formatCleanMoney(purPrice)}
+                                </span>
+                              )}
                             </div>
                           </div>
 
@@ -2398,6 +2825,22 @@ export const SaleStepWizard: React.FC<SaleStepWizardProps> = ({
                   </div>
                 </div>
 
+                {setPaymentRefTxId &&
+                  (paymentMethod === 'bkash' || paymentMethod === 'nagad' || paymentMethod === 'card') && (
+                    <div className="p-2.5 bg-[#0E241E] border border-emerald-700/60 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                      <span className="font-bold text-[#45EBBE] whitespace-nowrap">
+                        {paymentMethod.toUpperCase()} পেমেন্ট ভেরিফিকেশন TxID / রেফারেন্স:
+                      </span>
+                      <input
+                        type="text"
+                        value={paymentRefTxId}
+                        onChange={(e) => setPaymentRefTxId(e.target.value)}
+                        placeholder="যেমন: BKH9X72KL9 বা কার্ড অনুমোদন কোড"
+                        className="flex-1 px-2.5 py-1.5 font-mono text-xs bg-[#0A1915] text-white border border-emerald-800/60 rounded-lg focus:border-[#24CFA4] focus:outline-none"
+                      />
+                    </div>
+                  )}
+
                 {/* Loyalty Redemption & Prescription Attachment Bar */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                   {selectedCustomerObj && setLoyaltyPointsToRedeem && (
@@ -2710,20 +3153,22 @@ export const SaleStepWizard: React.FC<SaleStepWizardProps> = ({
 
                 {!isDueEntryItem({ brandName: saleCustomName, dosageForm: saleCustomForm }) && (
                   <>
-                    <div className="col-span-1 sm:col-span-4">
-                      <label className="block text-[11px] font-semibold text-emerald-200/80 mb-0.5">
-                        ক্রয় দর (৳)
-                      </label>
-                      <input
-                        type="number"
-                        step="any"
-                        min="0.01"
-                        placeholder="১০.৫৬"
-                        value={saleCustomPurPrice}
-                        onChange={(e) => setSaleCustomPurPrice(e.target.value)}
-                        className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[#0A1915] text-white border border-emerald-800/60 rounded-md focus:border-[#24CFA4] focus:outline-none"
-                      />
-                    </div>
+                    {canViewCostsAndProfit && (
+                      <div className="col-span-1 sm:col-span-4">
+                        <label className="block text-[11px] font-semibold text-emerald-200/80 mb-0.5">
+                          ক্রয় দর (৳)
+                        </label>
+                        <input
+                          type="number"
+                          step="any"
+                          min="0.01"
+                          placeholder="১০.৫৬"
+                          value={saleCustomPurPrice}
+                          onChange={(e) => setSaleCustomPurPrice(e.target.value)}
+                          className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-[#0A1915] text-white border border-emerald-800/60 rounded-md focus:border-[#24CFA4] focus:outline-none"
+                        />
+                      </div>
+                    )}
 
                     <div className="col-span-2 sm:col-span-4">
                       <label className="block text-[11px] font-semibold text-emerald-200/80 mb-0.5">
@@ -2842,9 +3287,11 @@ export const SaleStepWizard: React.FC<SaleStepWizardProps> = ({
                       </div>
                       <div className="text-xs text-emerald-200/70 truncate mt-0.5 flex items-center justify-between">
                         <span>{med.genericName} · {med.dosageForm}</span>
-                        <span className="font-mono text-[11px] font-semibold text-sky-300">
-                          ক্রয়: ৳{formatCleanMoney(purPrice)}
-                        </span>
+                        {canViewCostsAndProfit && (
+                          <span className="font-mono text-[11px] font-semibold text-sky-300">
+                            ক্রয়: ৳{formatCleanMoney(purPrice)}
+                          </span>
+                        )}
                       </div>
                     </div>
 
@@ -2936,7 +3383,7 @@ export const SaleStepWizard: React.FC<SaleStepWizardProps> = ({
                     <thead className="bg-[#0A1915] border-b border-emerald-800/50 text-xs font-semibold text-emerald-300/80">
                       <tr>
                         <th className="py-2 px-3">ওষুধের নাম</th>
-                        <th className="py-2 px-1.5 text-center">ক্রয় দর (৳)</th>
+                        {canViewCostsAndProfit && <th className="py-2 px-1.5 text-center">ক্রয় দর (৳)</th>}
                         <th className="py-2 px-1.5 text-center">বিক্রয় দর (৳)</th>
                         <th className="py-2 px-2 text-center">পরিমাণ</th>
                         <th className="py-2 px-3 text-right">মোট (৳)</th>
@@ -2969,9 +3416,11 @@ export const SaleStepWizard: React.FC<SaleStepWizardProps> = ({
                                 </div>
                               )}
                             </td>
-                            <td className="py-2 px-1.5 text-center text-xs font-mono tabular-nums text-emerald-200/75">
-                              {isDue ? '—' : `৳${formatCleanMoney(purPriceVal)}`}
-                            </td>
+                            {canViewCostsAndProfit && (
+                              <td className="py-2 px-1.5 text-center text-xs font-mono tabular-nums text-emerald-200/75">
+                                {isDue ? '—' : `৳${formatCleanMoney(purPriceVal)}`}
+                              </td>
+                            )}
                             <td className="py-2 px-1.5 text-center text-xs font-mono tabular-nums font-bold text-[#45EBBE]">
                               {isDue ? (
                                 <button

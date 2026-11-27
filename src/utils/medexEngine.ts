@@ -1,4 +1,5 @@
 import type { MedicineCatalogItem } from '../types.ts';
+import { generateSafeId } from './safeId.ts';
 
 export const MEDEX_BASE_URL = 'https://medex.com.bd';
 
@@ -379,7 +380,7 @@ export function parseMedexBrandDetailHtml(
   return {
     id: medexBrandId
       ? `medex_${medexBrandId}`
-      : `medex_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      : generateSafeId('medex'),
     brandName,
     genericName,
     companyName,

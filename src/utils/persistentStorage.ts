@@ -3,16 +3,22 @@ import {
   AuditLogEntry,
   CartItem,
   CashClosingRecord,
+  ClinicalAppointment,
   Customer,
   CustomMedicine,
   DeliveryOrderStatus,
+  HeldPosCart,
   HomeDeliveryOrder,
   InventoryItem,
   PriceAlert,
   PriceWatch,
   PurchaseCartItem,
+  PurchaseOrderRecord,
+  ShopExpense,
   ShopProfile,
+  StaffAttendanceRecord,
   StaffMember,
+  StockTransferRecord,
   SupplierPharmacy,
   SyncSnapshotRecord,
   Transaction,
@@ -28,6 +34,12 @@ export interface PharmacyPersistentState {
   priceWatches: PriceWatch[];
   priceAlerts: PriceAlert[];
   supplierPharmacies?: SupplierPharmacy[];
+  expenses?: ShopExpense[];
+  stockTransfers?: StockTransferRecord[];
+  purchaseOrders?: PurchaseOrderRecord[];
+  attendance?: StaffAttendanceRecord[];
+  appointments?: ClinicalAppointment[];
+  heldCarts?: HeldPosCart[];
   auditLogs?: AuditLogEntry[];
   cashClosings?: CashClosingRecord[];
   deliveryOrders?: HomeDeliveryOrder[];
@@ -105,9 +117,12 @@ const IDB_NAME = 'iqbal_pharmacy_idb_v1';
 const IDB_STORE = 'snapshots';
 const IDB_KEY = 'latest_pharmacy_state';
 
-// Universal Cross-Device Cloud Sync Endpoints (Works on any device, IP, and domain like iqbal-pharmacy.pages.dev)
-const GLOBAL_CLOUD_OBJ_ID = 'ff808181a09d98f701a1b66f2a8d5cf6';
-const GLOBAL_CLOUD_URL = `https://api.restful-api.dev/objects/${GLOBAL_CLOUD_OBJ_ID}`;
+function notifyUnauthorizedIf401(res: Response): void {
+  if (res.status === 401 && typeof window !== 'undefined' && inMemoryAuthToken) {
+    clearInMemoryAuthToken();
+    window.dispatchEvent(new CustomEvent('pharmacy-auth-expired'));
+  }
+}
 
 export function getApiBaseUrl(): string {
   if (typeof window === 'undefined') return '';
@@ -206,8 +221,8 @@ export async function saveIndexedDbSnapshot(state: PharmacyPersistentState): Pro
         resolve();
       }
     });
-  } catch {
-    // ignore IDB errors
+  } catch (err) {
+    console.warn('saveIndexedDbSnapshot warning:', err);
   }
 }
 
@@ -230,12 +245,14 @@ export async function loadIndexedDbSnapshot(): Promise<PharmacyPersistentState |
           clearTimeout(timer);
           resolve(null);
         };
-      } catch {
+      } catch (err) {
+        console.warn('loadIndexedDbSnapshot tx warning:', err);
         clearTimeout(timer);
         resolve(null);
       }
     });
-  } catch {
+  } catch (err) {
+    console.warn('loadIndexedDbSnapshot warning:', err);
     return null;
   }
 }
@@ -255,7 +272,9 @@ export async function fetchAuthBootstrapStatus(): Promise<AuthBootstrapStatus> {
         envPasscodeConfigured: Boolean(json?.envPasscodeConfigured),
       };
     }
-  } catch {}
+  } catch (err) {
+    console.warn('fetchAuthBootstrapStatus warning:', err);
+  }
   return { needsBootstrap: false, hasOwnerAccount: true, envPasscodeConfigured: false };
 }
 
@@ -282,7 +301,7 @@ export async function bootstrapAdminAccount(params: {
 }
 
 /**
- * Fetch all registered users from the multi-device global cloud database (without credentials)
+ * Fetch sanitized registered users & staff from authenticated backend server
  */
 export async function fetchGlobalCloudUsers(): Promise<GlobalCloudUser[]> {
   try {
@@ -291,41 +310,27 @@ export async function fetchGlobalCloudUsers(): Promise<GlobalCloudUser[]> {
       headers: { Accept: 'application/json', ...getAuthHeaders() },
       cache: 'no-store',
     }, 2500);
+    notifyUnauthorizedIf401(srvRes);
     if (srvRes.ok) {
       const srvJson = await srvRes.json();
-      if (srvJson?.ok && Array.isArray(srvJson.users) && srvJson.users.length > 0) {
+      if (srvJson?.ok && Array.isArray(srvJson.users)) {
         return (srvJson.users as GlobalCloudUser[]).map(stripUserSecrets);
       }
     }
-  } catch {}
-
-  try {
-    const res = await fetchWithTimeout(GLOBAL_CLOUD_URL, {
-      method: 'GET',
-      headers: { Accept: 'application/json' },
-      cache: 'no-store',
-    }, 2500);
-    if (!res.ok) return [];
-    const json = await res.json();
-    const data = json?.data;
-    if (data && Array.isArray(data.users)) {
-      return (data.users as GlobalCloudUser[]).map(stripUserSecrets);
-    }
-    return [];
-  } catch {
-    return [];
+  } catch (err) {
+    console.warn('fetchGlobalCloudUsers warning:', err);
   }
+  return [];
 }
 
 /**
- * Register or update a user in the primary server (with transient password hashing) and sanitized metadata mirror
+ * Register or update a user in the primary server (server hashes password via scrypt)
  */
 export async function registerGlobalCloudUser(
   newUser: GlobalCloudUser & { password?: string }
 ): Promise<boolean> {
   const { password, ...publicUser } = newUser;
 
-  // 1. Always persist to primary backend server first (server hashes password via scrypt)
   try {
     const srvUrl = `${getApiBaseUrl()}/api/auth/register`;
     const srvRes = await fetchWithTimeout(srvUrl, {
@@ -341,67 +346,19 @@ export async function registerGlobalCloudUser(
         role: publicUser.role || 'owner',
       }),
     }, 3000);
+    notifyUnauthorizedIf401(srvRes);
     if (!srvRes.ok) {
       const errJson = await srvRes.json().catch(() => null);
-      if (srvRes.status === 400 || srvRes.status === 403) {
+      if (srvRes.status === 400 || srvRes.status === 401 || srvRes.status === 403) {
         throw new Error(errJson?.error || 'অ্যাকাউন্ট নিবন্ধন অনুমোদিত নয়');
       }
+      return false;
     }
+    return true;
   } catch (err) {
     if (err instanceof Error && (err.message.includes('নূন্যতম') || err.message.includes('অ্যাডমিন') || err.message.includes('অনুমোদিত'))) {
       throw err;
     }
-  }
-
-  // 2. Sync sanitized user metadata (never passwords/hashes) to backup mirror
-  try {
-    const currentUsers = await fetchGlobalCloudUsers();
-    const cleanDigits = (publicUser.phone || '').replace(/[^0-9]/g, '');
-    const cleanEmail = (publicUser.email || '').toLowerCase().trim();
-    const sanitizedEntry = stripUserSecrets({ ...publicUser, hasPassword: Boolean(password || publicUser.hasPassword) });
-
-    const existingIdx = currentUsers.findIndex((u) => {
-      const uDigits = (u.phone || '').replace(/[^0-9]/g, '');
-      const uEmail = (u.email || '').toLowerCase().trim();
-      return (
-        (cleanDigits.length >= 6 && (uDigits === cleanDigits || uDigits.endsWith(cleanDigits) || cleanDigits.endsWith(uDigits))) ||
-        (cleanEmail && uEmail && uEmail === cleanEmail) ||
-        (publicUser.id && u.id === publicUser.id)
-      );
-    });
-
-    if (existingIdx >= 0) {
-      currentUsers[existingIdx] = stripUserSecrets({ ...currentUsers[existingIdx], ...sanitizedEntry });
-    } else {
-      currentUsers.push(sanitizedEntry);
-    }
-
-    let existingData: Record<string, any> = {};
-    try {
-      const gRes = await fetchWithTimeout(GLOBAL_CLOUD_URL, { cache: 'no-store' }, 2500);
-      if (gRes.ok) {
-        const gJson = await gRes.json();
-        existingData = gJson?.data || {};
-      }
-    } catch {}
-
-    const payload = {
-      name: 'iqbal_pharmacy_global_db_v1',
-      data: {
-        ...existingData,
-        users: currentUsers.map(stripUserSecrets),
-        updatedAtMs: Date.now(),
-      },
-    };
-
-    const putRes = await fetchWithTimeout(GLOBAL_CLOUD_URL, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    }, 2500);
-
-    return putRes.ok;
-  } catch (err) {
     console.warn('registerGlobalCloudUser error:', err);
     return false;
   }
@@ -455,147 +412,59 @@ export async function changePasswordViaServerApi(
   }
 }
 
-export async function fetchServerShopRegistrations(): Promise<any[]> {
-  const merged = new Map<string, any>();
-  const addItems = (list: any[]) => {
-    if (!Array.isArray(list)) return;
-    for (const r of list) {
-      if (!r || !r.id) continue;
-      const cleanR = stripUserSecrets(r);
-      const prev = merged.get(r.id);
-      const rTs = cleanR.updatedAtMs || cleanR.approvedAtMs || cleanR.cancelledAtMs || cleanR.registeredAtMs || 0;
-      const pTs = prev?.updatedAtMs || prev?.approvedAtMs || prev?.cancelledAtMs || prev?.registeredAtMs || 0;
-      if (!prev || rTs >= pTs) {
-        merged.set(r.id, cleanR);
-      }
-    }
-  };
-
+export async function fetchServerShopRegistrations(): Promise<Record<string, unknown>[]> {
   try {
     const srvRes = await fetchWithTimeout(`${getApiBaseUrl()}/api/shop-registrations`, {
       cache: 'no-store',
       headers: { ...getAuthHeaders() },
     }, 2500);
+    notifyUnauthorizedIf401(srvRes);
     if (srvRes.ok) {
       const json = await srvRes.json();
-      addItems(json?.registrations || []);
+      const list = Array.isArray(json?.registrations) ? json.registrations : [];
+      return list.map(stripUserSecrets).sort((a: Record<string, unknown>, b: Record<string, unknown>) =>
+        Number(b.registeredAtMs || 0) - Number(a.registeredAtMs || 0)
+      );
     }
-  } catch {}
-
-  try {
-    const gRes = await fetchWithTimeout(GLOBAL_CLOUD_URL, { cache: 'no-store' }, 2500);
-    if (gRes.ok) {
-      const gJson = await gRes.json();
-      addItems(gJson?.data?.shopRegistrations || []);
-    }
-  } catch {}
-
-  return Array.from(merged.values()).sort((a, b) => (b.registeredAtMs || 0) - (a.registeredAtMs || 0));
+  } catch (err) {
+    console.warn('fetchServerShopRegistrations warning:', err);
+  }
+  return [];
 }
 
-export async function upsertServerShopRegistration(reg: any): Promise<void> {
+export async function upsertServerShopRegistration(reg: Record<string, unknown>): Promise<void> {
   const cleanReg = stripUserSecrets(reg || {});
   try {
-    await fetchWithTimeout(`${getApiBaseUrl()}/api/shop-registrations`, {
+    const res = await fetchWithTimeout(`${getApiBaseUrl()}/api/shop-registrations`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
       body: JSON.stringify({ registration: cleanReg }),
-    }, 2500).catch(() => {});
-  } catch {}
-
-  try {
-    const gRes = await fetchWithTimeout(GLOBAL_CLOUD_URL, { cache: 'no-store' }, 2500);
-    let existingData: Record<string, any> = {};
-    if (gRes.ok) {
-      const gJson = await gRes.json();
-      existingData = gJson?.data || {};
-    }
-    const existingRegs: any[] = Array.isArray(existingData.shopRegistrations) ? [...existingData.shopRegistrations] : [];
-    const idx = existingRegs.findIndex((r) => r.id === cleanReg.id);
-    if (idx >= 0) {
-      existingRegs[idx] = stripUserSecrets({ ...existingRegs[idx], ...cleanReg });
-    } else {
-      existingRegs.unshift(cleanReg);
-    }
-    await fetchWithTimeout(GLOBAL_CLOUD_URL, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name: 'iqbal_pharmacy_global_db_v1',
-        data: {
-          ...existingData,
-          shopRegistrations: existingRegs.map(stripUserSecrets),
-          updatedAtMs: Date.now(),
-        },
-      }),
-    }, 2500).catch(() => {});
-  } catch {}
+    }, 2500);
+    notifyUnauthorizedIf401(res);
+  } catch (err) {
+    console.warn('upsertServerShopRegistration warning:', err);
+  }
 }
 
 export async function updateServerShopRegistrationStatus(
   regId: string,
   status: 'approved' | 'rejected' | 'pending_approval',
-  actionBy = '01629845006 / mhakbor2001@gmail.com'
+  actionBy = 'Admin'
 ): Promise<void> {
-  const nowMs = Date.now();
-  const isApproved = status === 'approved';
   try {
-    await fetchWithTimeout(`${getApiBaseUrl()}/api/shop-registrations/${encodeURIComponent(regId)}`, {
+    const res = await fetchWithTimeout(`${getApiBaseUrl()}/api/shop-registrations/${encodeURIComponent(regId)}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
       body: JSON.stringify({ status, actionBy }),
-    }, 2500).catch(() => {});
-  } catch {}
-
-  try {
-    const gRes = await fetchWithTimeout(GLOBAL_CLOUD_URL, { cache: 'no-store' }, 2500);
-    if (gRes.ok) {
-      const gJson = await gRes.json();
-      const existingData = gJson?.data || {};
-      const existingRegs: any[] = Array.isArray(existingData.shopRegistrations) ? [...existingData.shopRegistrations] : [];
-      const existingUsers: any[] = Array.isArray(existingData.users) ? [...existingData.users] : [];
-      let matchedReg: any = null;
-      const nextRegs = existingRegs.map((r) => {
-        if (r.id !== regId) return stripUserSecrets(r);
-        matchedReg = stripUserSecrets({
-          ...r,
-          status,
-          isApproved,
-          ...(isApproved ? { approvedAtMs: nowMs, approvedBy: actionBy } : { cancelledAtMs: nowMs, cancelledBy: actionBy }),
-          updatedAtMs: nowMs,
-        });
-        return matchedReg;
-      });
-      const nextUsers = matchedReg
-        ? existingUsers.map((u) => {
-            const uD = String(u.phone || '').replace(/[^0-9]/g, '');
-            const rD = String(matchedReg.phone || '').replace(/[^0-9]/g, '');
-            const pMatch = rD.length >= 6 && (uD === rD || uD.endsWith(rD.slice(-10)));
-            const eMatch = matchedReg.email && String(u.email || '').toLowerCase() === String(matchedReg.email).toLowerCase();
-            return stripUserSecrets(pMatch || eMatch ? { ...u, status, isApproved, updatedAtMs: nowMs } : u);
-          })
-        : existingUsers.map(stripUserSecrets);
-
-      await fetchWithTimeout(GLOBAL_CLOUD_URL, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: 'iqbal_pharmacy_global_db_v1',
-          data: {
-            ...existingData,
-            shopRegistrations: nextRegs,
-            users: nextUsers,
-            updatedAtMs: nowMs,
-          },
-        }),
-      }, 2500).catch(() => {});
-    }
-  } catch {}
+    }, 2500);
+    notifyUnauthorizedIf401(res);
+  } catch (err) {
+    console.warn('updateServerShopRegistrationStatus warning:', err);
+  }
 }
 
 /**
- * Fetches the unified persistent state across devices.
- * Checks Express server first for authoritative revision, plus cross-device cloud DB.
+ * Fetches the unified persistent state from authenticated Express backend.
  */
 export async function fetchServerPharmacyState(): Promise<{
   hasData: boolean;
@@ -603,78 +472,40 @@ export async function fetchServerPharmacyState(): Promise<{
   serverRevision?: number;
   state: PharmacyPersistentState | null;
 }> {
-  let globalCloudState: PharmacyPersistentState | null = null;
-  let globalUpdatedAtMs = 0;
-
   try {
-    const cloudRes = await fetchWithTimeout(GLOBAL_CLOUD_URL, {
-      method: 'GET',
-      headers: { Accept: 'application/json' },
-      cache: 'no-store',
-    }, 2500);
-    if (cloudRes.ok) {
-      const cloudJson = await cloudRes.json();
-      const cData = cloudJson?.data;
-      if (cData && cData.state && Array.isArray(cData.state.inventory)) {
-        globalCloudState = {
-          ...(cData.state as PharmacyPersistentState),
-          staffList: stripStaffSecrets(cData.state.staffList),
-        };
-        globalUpdatedAtMs = cData.updatedAtMs || globalCloudState.updatedAtMs || Date.now();
-      }
+    if (!inMemoryAuthToken) {
+      return { hasData: false, updatedAtMs: 0, serverRevision: 0, state: null };
     }
-  } catch (e) {
-    console.warn('Global cloud fetch notice:', e);
-  }
-
-  let serverState: PharmacyPersistentState | null = null;
-  let serverUpdatedAtMs = 0;
-  let serverRevision = 0;
-  try {
     const serverUrl = `${getApiBaseUrl()}/api/pharmacy-state`;
     const res = await fetchWithTimeout(serverUrl, {
       method: 'GET',
       headers: { Accept: 'application/json', ...getAuthHeaders() },
       cache: 'no-store',
     }, 2500);
+    notifyUnauthorizedIf401(res);
     if (res.ok) {
       const data = await res.json();
       if (data && data.hasData && data.state) {
-        serverState = {
-          ...(data.state as PharmacyPersistentState),
-          staffList: stripStaffSecrets(data.state.staffList),
+        return {
+          hasData: true,
+          updatedAtMs: data.updatedAtMs || 0,
+          serverRevision: data.serverRevision || 0,
+          state: {
+            ...(data.state as PharmacyPersistentState),
+            staffList: stripStaffSecrets(data.state.staffList),
+          },
         };
-        serverUpdatedAtMs = data.updatedAtMs || 0;
-        serverRevision = data.serverRevision || 0;
       }
     }
-  } catch {
-    // ignore
-  }
-
-  if (serverState && (!globalCloudState || serverUpdatedAtMs >= globalUpdatedAtMs)) {
-    return {
-      hasData: true,
-      updatedAtMs: serverUpdatedAtMs,
-      serverRevision,
-      state: serverState,
-    };
-  }
-
-  if (globalCloudState) {
-    return {
-      hasData: true,
-      updatedAtMs: globalUpdatedAtMs,
-      serverRevision,
-      state: globalCloudState,
-    };
+  } catch (err) {
+    console.warn('fetchServerPharmacyState warning:', err);
   }
 
   return { hasData: false, updatedAtMs: 0, serverRevision: 0, state: null };
 }
 
 /**
- * Push persistent state across devices.
+ * Push persistent state across devices via authenticated server API.
  * Strips all staff secrets before writing anywhere.
  */
 export async function pushServerPharmacyState(
@@ -688,40 +519,10 @@ export async function pushServerPharmacyState(
     cloudSession: null,
   };
 
-  // 1. Write to universal multi-device cloud database in background with strict timeout
-  (async () => {
-    try {
-      let existingUsers: any[] = [];
-      try {
-        const curRes = await fetchWithTimeout(GLOBAL_CLOUD_URL, { cache: 'no-store' }, 2000);
-        if (curRes.ok) {
-          const curJson = await curRes.json();
-          existingUsers = Array.isArray(curJson?.data?.users)
-            ? curJson.data.users.map(stripUserSecrets)
-            : [];
-        }
-      } catch {}
+  if (!inMemoryAuthToken) {
+    return payloadState;
+  }
 
-      const cloudPayload = {
-        name: 'iqbal_pharmacy_global_db_v1',
-        data: {
-          state: payloadState,
-          users: existingUsers,
-          updatedAtMs: Date.now(),
-        },
-      };
-
-      await fetchWithTimeout(GLOBAL_CLOUD_URL, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(cloudPayload),
-      }, 2500).catch(() => {});
-    } catch (err) {
-      console.warn('Global cloud push notice:', err);
-    }
-  })();
-
-  // 2. Write to Express server endpoint (authenticated via Bearer JWT)
   try {
     const serverUrl = `${getApiBaseUrl()}/api/pharmacy-state`;
     const res = await fetchWithTimeout(serverUrl, {
@@ -733,6 +534,7 @@ export async function pushServerPharmacyState(
         unmarkedIds,
       }),
     }, 3000);
+    notifyUnauthorizedIf401(res);
     if (res.ok) {
       const data = await res.json();
       if (data?.state) {
@@ -743,8 +545,8 @@ export async function pushServerPharmacyState(
       }
       return payloadState;
     }
-  } catch {
-    // ignore
+  } catch (err) {
+    console.warn('pushServerPharmacyState warning:', err);
   }
 
   return payloadState;
@@ -756,11 +558,14 @@ export async function fetchAuditLogs(): Promise<AuditLogEntry[]> {
       headers: { Accept: 'application/json', ...getAuthHeaders() },
       cache: 'no-store',
     }, 2500);
+    notifyUnauthorizedIf401(res);
     if (res.ok) {
       const json = await res.json();
       return Array.isArray(json?.logs) ? (json.logs as AuditLogEntry[]) : [];
     }
-  } catch {}
+  } catch (err) {
+    console.warn('fetchAuditLogs warning:', err);
+  }
   return [];
 }
 
@@ -773,11 +578,14 @@ export async function postAuditLog(
       headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
       body: JSON.stringify({ entry }),
     }, 2500);
+    notifyUnauthorizedIf401(res);
     if (res.ok) {
       const json = await res.json();
       return Array.isArray(json?.logs) ? (json.logs as AuditLogEntry[]) : [];
     }
-  } catch {}
+  } catch (err) {
+    console.warn('postAuditLog warning:', err);
+  }
   return [];
 }
 
@@ -787,11 +595,14 @@ export async function fetchCashClosings(): Promise<CashClosingRecord[]> {
       headers: { Accept: 'application/json', ...getAuthHeaders() },
       cache: 'no-store',
     }, 2500);
+    notifyUnauthorizedIf401(res);
     if (res.ok) {
       const json = await res.json();
       return Array.isArray(json?.closings) ? (json.closings as CashClosingRecord[]) : [];
     }
-  } catch {}
+  } catch (err) {
+    console.warn('fetchCashClosings warning:', err);
+  }
   return [];
 }
 
@@ -803,6 +614,7 @@ export async function postCashClosing(
     headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
     body: JSON.stringify({ closing }),
   }, 3000);
+  notifyUnauthorizedIf401(res);
   const json = await res.json().catch(() => null);
   if (!res.ok || !json?.ok) {
     throw new Error(json?.error || 'ক্যাশ ক্লোজিং সংরক্ষণ করা যায়নি');
@@ -819,11 +631,14 @@ export async function fetchSnapshots(): Promise<SyncSnapshotRecord[]> {
       headers: { Accept: 'application/json', ...getAuthHeaders() },
       cache: 'no-store',
     }, 2500);
+    notifyUnauthorizedIf401(res);
     if (res.ok) {
       const json = await res.json();
       return Array.isArray(json?.snapshots) ? (json.snapshots as SyncSnapshotRecord[]) : [];
     }
-  } catch {}
+  } catch (err) {
+    console.warn('fetchSnapshots warning:', err);
+  }
   return [];
 }
 
@@ -833,6 +648,7 @@ export async function restoreSnapshot(snapshotId: string): Promise<PharmacyPersi
     headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
     body: JSON.stringify({ snapshotId }),
   }, 4000);
+  notifyUnauthorizedIf401(res);
   const json = await res.json().catch(() => null);
   if (!res.ok || !json?.ok || !json?.state) {
     throw new Error(json?.error || 'স্ন্যাপশট রিস্টোর করা যায়নি');
@@ -849,11 +665,14 @@ export async function fetchDeliveryOrders(): Promise<HomeDeliveryOrder[]> {
       headers: { Accept: 'application/json', ...getAuthHeaders() },
       cache: 'no-store',
     }, 2500);
+    notifyUnauthorizedIf401(res);
     if (res.ok) {
       const json = await res.json();
       return Array.isArray(json?.orders) ? (json.orders as HomeDeliveryOrder[]) : [];
     }
-  } catch {}
+  } catch (err) {
+    console.warn('fetchDeliveryOrders warning:', err);
+  }
   return [];
 }
 
@@ -888,6 +707,7 @@ export async function updateDeliveryOrderStatus(
     headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
     body: JSON.stringify({ status, convertedInvoiceNo }),
   }, 3000);
+  notifyUnauthorizedIf401(res);
   const json = await res.json().catch(() => null);
   if (!res.ok || !json?.ok) {
     throw new Error(json?.error || 'ডেলিভারি স্ট্যাটাস আপডেট করা যায়নি');
@@ -896,6 +716,46 @@ export async function updateDeliveryOrderStatus(
     order: (json.order as HomeDeliveryOrder) || null,
     orders: Array.isArray(json.orders) ? (json.orders as HomeDeliveryOrder[]) : [],
   };
+}
+
+export interface AiPrescriptionItem {
+  brandName: string;
+  strength?: string;
+  dosageForm?: string;
+  dosageInstruction?: string;
+  durationDays?: number;
+  suggestedQty?: number;
+}
+
+export async function readPrescriptionViaAi(imageDataUrl: string): Promise<AiPrescriptionItem[]> {
+  const res = await fetchWithTimeout(`${getApiBaseUrl()}/api/ai/read-prescription`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+    body: JSON.stringify({ image: imageDataUrl }),
+  }, 20000);
+  notifyUnauthorizedIf401(res);
+  const json = await res.json().catch(() => null);
+  if (!res.ok || !json?.ok) {
+    throw new Error(json?.error || 'প্রেসক্রিপশন স্ক্যান করা যায়নি।');
+  }
+  return Array.isArray(json.items) ? (json.items as AiPrescriptionItem[]) : [];
+}
+
+export async function askPharmacyAssistantViaAi(
+  question: string,
+  contextSummary: Record<string, unknown>
+): Promise<string> {
+  const res = await fetchWithTimeout(`${getApiBaseUrl()}/api/ai/assistant`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+    body: JSON.stringify({ question, contextSummary }),
+  }, 20000);
+  notifyUnauthorizedIf401(res);
+  const json = await res.json().catch(() => null);
+  if (!res.ok || !json?.ok) {
+    throw new Error(json?.error || 'AI অ্যাসিস্ট্যান্ট থেকে উত্তর পাওয়া যায়নি।');
+  }
+  return String(json.answer || '').trim();
 }
 
 export function downloadPharmacyBackupJson(state: PharmacyPersistentState): void {
@@ -944,6 +804,12 @@ export function parsePharmacyBackupJson(rawText: string): PharmacyPersistentStat
         priceWatches: Array.isArray(candidate.priceWatches) ? candidate.priceWatches : [],
         priceAlerts: Array.isArray(candidate.priceAlerts) ? candidate.priceAlerts : [],
         supplierPharmacies: Array.isArray(candidate.supplierPharmacies) ? candidate.supplierPharmacies : [],
+        expenses: Array.isArray(candidate.expenses) ? candidate.expenses : [],
+        stockTransfers: Array.isArray(candidate.stockTransfers) ? candidate.stockTransfers : [],
+        purchaseOrders: Array.isArray(candidate.purchaseOrders) ? candidate.purchaseOrders : [],
+        attendance: Array.isArray(candidate.attendance) ? candidate.attendance : [],
+        appointments: Array.isArray(candidate.appointments) ? candidate.appointments : [],
+        heldCarts: Array.isArray(candidate.heldCarts) ? candidate.heldCarts : [],
         auditLogs: Array.isArray(candidate.auditLogs) ? candidate.auditLogs : [],
         cashClosings: Array.isArray(candidate.cashClosings) ? candidate.cashClosings : [],
         deliveryOrders: Array.isArray(candidate.deliveryOrders) ? candidate.deliveryOrders : [],
@@ -955,7 +821,8 @@ export function parsePharmacyBackupJson(rawText: string): PharmacyPersistentStat
       };
     }
     return null;
-  } catch {
+  } catch (err) {
+    console.warn('parsePharmacyBackupJson warning:', err);
     return null;
   }
 }

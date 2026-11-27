@@ -23,7 +23,25 @@ import {
 import { InventoryItem, MedicineCatalogItem } from '../types';
 import { formatCleanMoney } from '../data/bdMedicines';
 import { createWorker } from 'tesseract.js';
-import { fetchWithTimeout, getApiBaseUrl } from '../utils/persistentStorage';
+import { fetchWithTimeout, getApiBaseUrl, getAuthHeaders } from '../utils/persistentStorage';
+
+interface BarcodeDetectionResult {
+  rawValue?: string;
+}
+
+interface BarcodeDetectorLike {
+  detect(source: CanvasImageSource): Promise<BarcodeDetectionResult[]>;
+}
+
+interface OcrWorkerLike {
+  recognize(image: HTMLCanvasElement | string): Promise<{ data?: { text?: string } }>;
+  terminate?: () => Promise<unknown>;
+}
+
+type WindowWithScannerApis = Window & {
+  webkitAudioContext?: typeof AudioContext;
+  BarcodeDetector?: new (options?: { formats?: string[] }) => BarcodeDetectorLike;
+};
 
 export interface ScannedBoxData {
   brandName: string;
@@ -126,12 +144,13 @@ export const BoxScannerModal: React.FC<BoxScannerModalProps> = ({
   const mobileCameraInputRef = useRef<HTMLInputElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const isBusyOcrRef = useRef(false);
-  const tesseractWorkerRef = useRef<any>(null);
+  const tesseractWorkerRef = useRef<OcrWorkerLike | null>(null);
 
   // Play crisp scanner beep sound on detection
   const playBeep = useCallback(() => {
     try {
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      const scannerWin = window as WindowWithScannerApis;
+      const AudioCtx = window.AudioContext || scannerWin.webkitAudioContext;
       if (!AudioCtx) return;
       const ctx = new AudioCtx();
       const osc = ctx.createOscillator();
@@ -576,9 +595,10 @@ export const BoxScannerModal: React.FC<BoxScannerModalProps> = ({
       ctx.drawImage(video, startX, startY, cropW, cropH, 0, 0, canvas.width, canvas.height);
 
       // 1. Native C++ Barcode Detector (5ms)
-      if (typeof window !== 'undefined' && 'BarcodeDetector' in window) {
+      const scannerWin = typeof window !== 'undefined' ? (window as WindowWithScannerApis) : undefined;
+      if (scannerWin?.BarcodeDetector) {
         try {
-          const barcodeDetector = new (window as any).BarcodeDetector({
+          const barcodeDetector = new scannerWin.BarcodeDetector({
             formats: ['ean_13', 'ean_8', 'qr_code', 'code_128', 'code_39', 'data_matrix'],
           });
           const barcodes = await barcodeDetector.detect(canvas);
@@ -616,7 +636,7 @@ export const BoxScannerModal: React.FC<BoxScannerModalProps> = ({
         `${getApiBaseUrl()}/api/scan-medicine-box`,
         {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
           body: JSON.stringify({ image: dataUrl }),
         },
         6000
@@ -627,7 +647,7 @@ export const BoxScannerModal: React.FC<BoxScannerModalProps> = ({
             mergeScannedData(res.data);
           }
         })
-        .catch(() => {});
+        .catch((err) => console.warn('Live box scan notice:', err));
     } catch (err) {
       console.warn('Frame process error:', err);
     } finally {
@@ -695,7 +715,7 @@ export const BoxScannerModal: React.FC<BoxScannerModalProps> = ({
           `${getApiBaseUrl()}/api/scan-medicine-box`,
           {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
             body: JSON.stringify({ image: dataUrl }),
           },
           8000
@@ -707,8 +727,8 @@ export const BoxScannerModal: React.FC<BoxScannerModalProps> = ({
             matchedSomething = true;
           }
         }
-      } catch {
-        // timeout or network unavailable
+      } catch (err) {
+        console.warn('Upload box scan notice:', err);
       } finally {
         if (!matchedSomething) {
           setScanStatusMsg(

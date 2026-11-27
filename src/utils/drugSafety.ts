@@ -1,7 +1,7 @@
 export interface DrugSafetyAlert {
   id: string;
   severity: 'danger' | 'warning' | 'info';
-  category: 'interaction' | 'duplicate_generic' | 'pediatric' | 'pregnancy' | 'controlled';
+  category: 'interaction' | 'duplicate_generic' | 'pediatric' | 'pregnancy' | 'controlled' | 'allergy' | 'dosage';
   titleBn: string;
   messageBn: string;
   involvedDrugs: string[];
@@ -125,13 +125,103 @@ export function classifyControlledDrug(
   return null;
 }
 
+export interface PediatricDosageGuidance {
+  drugKey: string;
+  labelBn: string;
+  recommendedDailyMgPerKg: string;
+  calculatedDailyRangeBn: string;
+  maxSingleDoseNoteBn: string;
+}
+
+const PEDIATRIC_WEIGHT_GUIDE: Array<{
+  pattern: RegExp;
+  labelBn: string;
+  minMgPerKg: number;
+  maxMgPerKg: number;
+  maxDailyMg: number;
+  frequencyBn: string;
+}> = [
+  {
+    pattern: /\b(paracetamol|acetaminophen|napa|ace)\b/i,
+    labelBn: 'Paracetamol (প্যারাসিটামল)',
+    minMgPerKg: 10,
+    maxMgPerKg: 15,
+    maxDailyMg: 4000,
+    frequencyBn: 'প্রতি ৪-৬ ঘণ্টায় (সর্বোচ্চ ৪ বার)',
+  },
+  {
+    pattern: /\b(amoxicillin|moxacil|fimoxyl)\b/i,
+    labelBn: 'Amoxicillin',
+    minMgPerKg: 25,
+    maxMgPerKg: 50,
+    maxDailyMg: 3000,
+    frequencyBn: 'প্রতি ৮ ঘণ্টায় বিভক্ত ডোজ',
+  },
+  {
+    pattern: /\b(azithromycin|azith|zimax)\b/i,
+    labelBn: 'Azithromycin',
+    minMgPerKg: 10,
+    maxMgPerKg: 10,
+    maxDailyMg: 500,
+    frequencyBn: 'দৈনিক ১ বার (৩-৫ দিন)',
+  },
+  {
+    pattern: /\b(cefixime|cefim|denvar)\b/i,
+    labelBn: 'Cefixime',
+    minMgPerKg: 8,
+    maxMgPerKg: 8,
+    maxDailyMg: 400,
+    frequencyBn: 'দৈনিক ১ বা ২ বার',
+  },
+  {
+    pattern: /\b(ibuprofen|flamex)\b/i,
+    labelBn: 'Ibuprofen',
+    minMgPerKg: 5,
+    maxMgPerKg: 10,
+    maxDailyMg: 1200,
+    frequencyBn: 'প্রতি ৬-৮ ঘণ্টায় (খাবারের পর)',
+  },
+];
+
+export function calculateWeightBasedDoseGuidance(
+  items: SafetyCheckItem[],
+  weightKg?: number
+): PediatricDosageGuidance[] {
+  if (!weightKg || !Number.isFinite(weightKg) || weightKg <= 0 || weightKg > 150) return [];
+  const results: PediatricDosageGuidance[] = [];
+  const seen = new Set<string>();
+  for (const item of items) {
+    const text = `${item.genericName} ${item.brandName}`;
+    for (const rule of PEDIATRIC_WEIGHT_GUIDE) {
+      if (rule.pattern.test(text) && !seen.has(rule.labelBn)) {
+        seen.add(rule.labelBn);
+        const low = Math.min(rule.maxDailyMg, Math.round(weightKg * rule.minMgPerKg));
+        const high = Math.min(rule.maxDailyMg, Math.round(weightKg * rule.maxMgPerKg));
+        results.push({
+          drugKey: item.brandName,
+          labelBn: rule.labelBn,
+          recommendedDailyMgPerKg:
+            rule.minMgPerKg === rule.maxMgPerKg
+              ? `${rule.minMgPerKg} mg/kg`
+              : `${rule.minMgPerKg}–${rule.maxMgPerKg} mg/kg`,
+          calculatedDailyRangeBn: low === high ? `${low} mg` : `${low}–${high} mg`,
+          maxSingleDoseNoteBn: `${rule.frequencyBn} (দৈনিক সর্বোচ্চ ${rule.maxDailyMg} mg)`,
+        });
+      }
+    }
+  }
+  return results;
+}
+
 export function checkCartDrugSafety(params: {
   items: SafetyCheckItem[];
   patientAge?: string | number;
   patientSex?: string;
+  patientWeightKg?: number;
+  patientAllergies?: string[];
   isPregnantOrLactating?: boolean;
 }): DrugSafetyAlert[] {
-  const { items, patientAge, isPregnantOrLactating } = params;
+  const { items, patientAge, patientWeightKg, patientAllergies = [], isPregnantOrLactating } = params;
   const activeItems = items.filter(
     (i) => i.brandName && !/^(due|previous due|বকেয়া)/i.test(i.brandName.trim())
   );
@@ -274,7 +364,56 @@ export function checkCartDrugSafety(params: {
     }
   }
 
-  // 6. Controlled / Antibiotic advisory tag
+  // 6. Patient Allergy Cross-Check
+  if (Array.isArray(patientAllergies) && patientAllergies.length > 0) {
+    const cleanAllergies = patientAllergies.map((a) => norm(a)).filter(Boolean);
+    for (const item of activeItems) {
+      const comb = norm(`${item.genericName} ${item.brandName} ${item.therapeuticClass || ''}`);
+      for (const al of cleanAllergies) {
+        const penicillinCluster =
+          (al.includes('penicillin') || al.includes('পেনিসিলিন') || al.includes('amoxicillin')) &&
+          /\b(amoxicillin|ampicillin|flucloxacillin|penicillin|clavulanate|cefuroxime|cefixime|ceftriaxone)\b/i.test(comb);
+        const sulfaCluster =
+          (al.includes('sulfa') || al.includes('সালফা')) &&
+          /\b(sulfamethoxazole|cotrimoxazole|sulfasalazine|furosemide|celecoxib)\b/i.test(comb);
+        const nsaidCluster =
+          (al.includes('nsaid') || al.includes('painkiller') || al.includes('ব্যথানাশক') || al.includes('aspirin')) &&
+          /\b(ketorolac|diclofenac|naproxen|ibuprofen|aceclofenac|aspirin|etoricoxib)\b/i.test(comb);
+        if (comb.includes(al) || penicillinCluster || sulfaCluster || nsaidCluster) {
+          const id = `allergy_${item.brandName}_${al}`;
+          if (!seenIds.has(id)) {
+            seenIds.add(id);
+            alerts.push({
+              id,
+              severity: 'danger',
+              category: 'allergy',
+              titleBn: `রোগীর এলার্জি সতর্কতা (${item.brandName})`,
+              messageBn: `রোগীর প্রোফাইলে "${al}" এলার্জি সংরক্ষিত আছে — ${item.brandName} (${item.genericName}) দেওয়ার আগে নিশ্চিত হোন।`,
+              involvedDrugs: [item.brandName],
+            });
+          }
+        }
+      }
+    }
+  }
+
+  // 7. Age & Weight Dose Guidance
+  if (patientWeightKg && patientWeightKg > 0) {
+    const guides = calculateWeightBasedDoseGuidance(activeItems, patientWeightKg);
+    if (guides.length > 0 && !seenIds.has('weight_dose_guide')) {
+      seenIds.add('weight_dose_guide');
+      alerts.push({
+        id: 'weight_dose_guide',
+        severity: 'info',
+        category: 'dosage',
+        titleBn: `ওজন অনুযায়ী ডোজ (${patientWeightKg} kg)`,
+        messageBn: guides.map((g) => `${g.labelBn}: ${g.calculatedDailyRangeBn} (${g.maxSingleDoseNoteBn})`).join(' · '),
+        involvedDrugs: guides.map((g) => g.drugKey),
+      });
+    }
+  }
+
+  // 8. Controlled / Antibiotic advisory tag
   const controlledList = activeItems.filter((it) => classifyControlledDrug(it.genericName, it.therapeuticClass, it.brandName));
   if (controlledList.length > 0 && !seenIds.has('ctrl_info')) {
     seenIds.add('ctrl_info');
@@ -290,3 +429,4 @@ export function checkCartDrugSafety(params: {
 
   return alerts;
 }
+

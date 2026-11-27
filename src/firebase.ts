@@ -523,6 +523,8 @@ export async function registerNewShopOwnerAccount(params: {
       counterName: 'কাউন্টার ১ (Owner)',
       active: true,
       updatedAtMs: Date.now(),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
     };
 
     const writePromises: Promise<any>[] = [];

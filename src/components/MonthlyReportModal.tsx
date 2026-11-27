@@ -25,6 +25,7 @@ import {
   parseTxDateMs,
   ShopProfile,
   Transaction,
+  TransactionLegacyItem,
 } from '../types';
 
 export const toBengaliDigits = (num: number | string): string => {
@@ -46,6 +47,7 @@ interface MonthlyReportModalProps {
   inventory?: InventoryItem[];
   shopProfile?: ShopProfile;
   initialMonth?: string; // YYYY-MM
+  canViewCostsAndProfit?: boolean;
 }
 
 // Helper to format English YYYY-MM to Bengali Month Name
@@ -78,6 +80,7 @@ export const MonthlyReportModal: React.FC<MonthlyReportModalProps> = ({
   inventory = [],
   shopProfile,
   initialMonth,
+  canViewCostsAndProfit = true,
 }) => {
   // Current month in YYYY-MM
   const currentYm = useMemo(() => {
@@ -182,8 +185,7 @@ export const MonthlyReportModal: React.FC<MonthlyReportModalProps> = ({
         };
       }
 
-      const txAny = tx as any;
-      const txAmount = tx.grandTotal || txAny.finalTotal || txAny.totalAmount || 0;
+      const txAmount = tx.grandTotal || tx.finalTotal || tx.totalAmount || 0;
 
       if (tx.txType === 'sale') {
         salesCount++;
@@ -199,8 +201,8 @@ export const MonthlyReportModal: React.FC<MonthlyReportModalProps> = ({
         dailyMap[d].salesDue += tx.dueAmount || 0;
 
         // Extract items if available
-        if (Array.isArray(txAny.items)) {
-          txAny.items.forEach((item: any) => {
+        if (Array.isArray(tx.items)) {
+          tx.items.forEach((item: TransactionLegacyItem) => {
             const bName = item.brandName || item.medicineName || item.name || 'ঔষধ আইটেম';
             const qty = item.qty || item.quantity || 1;
             const rev = (item.unitPrice || item.price || 0) * qty;
@@ -229,7 +231,7 @@ export const MonthlyReportModal: React.FC<MonthlyReportModalProps> = ({
         dailyMap[d].purchasesPaid += tx.paidAmount || 0;
         dailyMap[d].purchasesDue += tx.dueAmount || 0;
 
-        const comp = tx.partyName || txAny.companyName || 'সাপ্লায়ার / কোম্পানি';
+        const comp = tx.partyName || 'সাপ্লায়ার / কোম্পানি';
         if (!supplierPurchasesMap[comp]) {
           supplierPurchasesMap[comp] = {
             companyName: comp,
@@ -461,11 +463,11 @@ export const MonthlyReportModal: React.FC<MonthlyReportModalProps> = ({
                 <TrendingDown className="w-4 h-4" />
               </div>
               <div className="text-lg sm:text-xl font-black text-blue-950 font-mono mt-1">
-                {formatBengaliCurrency(monthlyMetrics.totalPurchases)}
+                {canViewCostsAndProfit ? formatBengaliCurrency(monthlyMetrics.totalPurchases) : '🔒 অনুমোদিত নয়'}
               </div>
               <div className="text-[11px] text-blue-700 font-medium mt-1 flex justify-between">
                 <span>ভাউচার: {toBengaliDigits(monthlyMetrics.purchasesCount)} টি</span>
-                <span>পরিশোধ: {toBengaliDigits(Math.round(monthlyMetrics.purchasesPaid))}৳</span>
+                <span>পরিশোধ: {canViewCostsAndProfit ? `${toBengaliDigits(Math.round(monthlyMetrics.purchasesPaid))}৳` : '—'}</span>
               </div>
             </div>
 
@@ -476,10 +478,10 @@ export const MonthlyReportModal: React.FC<MonthlyReportModalProps> = ({
                 <DollarSign className="w-4 h-4" />
               </div>
               <div className="text-lg sm:text-xl font-black text-emerald-950 font-mono mt-1">
-                {formatBengaliCurrency(monthlyMetrics.grossMargin)}
+                {canViewCostsAndProfit ? formatBengaliCurrency(monthlyMetrics.grossMargin) : '🔒 অনুমোদিত নয়'}
               </div>
               <div className="text-[11px] text-emerald-700 font-medium mt-1">
-                মার্জিন অনুপাত: {toBengaliDigits(monthlyMetrics.marginPercent.toFixed(1))}%
+                মার্জিন অনুপাত: {canViewCostsAndProfit ? `${toBengaliDigits(monthlyMetrics.marginPercent.toFixed(1))}%` : '—'}
               </div>
             </div>
 
@@ -528,22 +530,26 @@ export const MonthlyReportModal: React.FC<MonthlyReportModalProps> = ({
                     <span className="font-semibold text-slate-700">মোট কোম্পানি ক্রয় ভাউচার সংখ্যা</span>
                     <span className="font-mono font-bold text-slate-900">{toBengaliDigits(monthlyMetrics.purchasesCount)} টি</span>
                   </div>
-                  <div className="flex items-center justify-between px-4 py-2.5 bg-slate-50/50">
-                    <span className="font-semibold text-slate-700">মোট ঔষধ ক্রয় ব্যয় (Total Purchases)</span>
-                    <span className="font-mono font-bold text-blue-800">{formatBengaliCurrency(monthlyMetrics.totalPurchases)}</span>
-                  </div>
-                  <div className="flex items-center justify-between px-4 py-2.5">
-                    <span className="font-semibold text-slate-700">কোম্পানিকে পরিশোধিত অর্থ (Paid Amount)</span>
-                    <span className="font-mono font-bold text-slate-900">{formatBengaliCurrency(monthlyMetrics.purchasesPaid)}</span>
-                  </div>
-                  <div className="flex items-center justify-between px-4 py-2.5 bg-slate-50/50">
-                    <span className="font-semibold text-slate-700">কোম্পানির কাছে দেনা (Payables Due)</span>
-                    <span className="font-mono font-bold text-rose-700">{formatBengaliCurrency(monthlyMetrics.purchasesDue)}</span>
-                  </div>
-                  <div className="flex items-center justify-between px-4 py-3 bg-teal-50/80 font-bold text-sm text-teal-950">
-                    <span>নেট পরিচালন উদ্বৃত্ত (বিক্রয় - ক্রয়)</span>
-                    <span className="font-mono font-black">{formatBengaliCurrency(monthlyMetrics.grossMargin)}</span>
-                  </div>
+                  {canViewCostsAndProfit && (
+                    <>
+                      <div className="flex items-center justify-between px-4 py-2.5 bg-slate-50/50">
+                        <span className="font-semibold text-slate-700">মোট ঔষধ ক্রয় ব্যয় (Total Purchases)</span>
+                        <span className="font-mono font-bold text-blue-800">{formatBengaliCurrency(monthlyMetrics.totalPurchases)}</span>
+                      </div>
+                      <div className="flex items-center justify-between px-4 py-2.5">
+                        <span className="font-semibold text-slate-700">কোম্পানিকে পরিশোধিত অর্থ (Paid Amount)</span>
+                        <span className="font-mono font-bold text-slate-900">{formatBengaliCurrency(monthlyMetrics.purchasesPaid)}</span>
+                      </div>
+                      <div className="flex items-center justify-between px-4 py-2.5 bg-slate-50/50">
+                        <span className="font-semibold text-slate-700">কোম্পানির কাছে দেনা (Payables Due)</span>
+                        <span className="font-mono font-bold text-rose-700">{formatBengaliCurrency(monthlyMetrics.purchasesDue)}</span>
+                      </div>
+                      <div className="flex items-center justify-between px-4 py-3 bg-teal-50/80 font-bold text-sm text-teal-950">
+                        <span>নেট পরিচালন উদ্বৃত্ত (বিক্রয় - ক্রয়)</span>
+                        <span className="font-mono font-black">{formatBengaliCurrency(monthlyMetrics.grossMargin)}</span>
+                      </div>
+                    </>
+                  )}
                 </div>
               </div>
             </div>
@@ -773,7 +779,7 @@ export const MonthlyReportModal: React.FC<MonthlyReportModalProps> = ({
                             {tx.invoiceNo || 'INV-01'}
                           </td>
                           <td className="p-2 sm:p-2.5 text-slate-600 font-sans text-[11px]">
-                            {tx.dateStr} {(tx as any).timeStr || ''}
+                            {tx.dateStr} {tx.timeStr || ''}
                           </td>
                           <td className="p-2 sm:p-2.5">
                             <span
@@ -800,7 +806,7 @@ export const MonthlyReportModal: React.FC<MonthlyReportModalProps> = ({
                             {tx.partyName || (tx.txType === 'sale' ? 'সাধারণ ক্রেতা' : 'সাপ্লায়ার')}
                           </td>
                           <td className="p-2 sm:p-2.5 text-right font-bold text-slate-900">
-                            ৳{(tx.grandTotal || (tx as any).finalTotal || (tx as any).totalAmount || 0).toFixed(0)}
+                            ৳{(tx.grandTotal || tx.finalTotal || tx.totalAmount || 0).toFixed(0)}
                           </td>
                           <td className="p-2 sm:p-2.5 text-right text-emerald-700">
                             ৳{(tx.paidAmount || 0).toFixed(0)}

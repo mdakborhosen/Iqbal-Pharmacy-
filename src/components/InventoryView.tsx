@@ -1,12 +1,16 @@
 import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowLeftRight,
   Building2,
   Check,
   ChevronDown,
+  ClipboardCheck,
   Download,
   Edit3,
+  FileSpreadsheet,
   FlaskConical,
+  History,
   Package,
   PackagePlus,
   Pill,
@@ -27,18 +31,30 @@ import {
   getShortDosageForm,
   getUnitLabelForForm,
   isCoreDatabaseMedicineId,
-  matchesMedicineQuery,
   mergeMedexItemWithCatalogMatch,
   normalizePharmaSearchText,
-  searchAndRankMedicines,
   searchCatalogVariantsForInvoice,
   formatCleanMoney,
 } from '../data/bdMedicines';
-import { InventoryItem, MedicineCatalogItem } from '../types';
+import {
+  InventoryItem,
+  MedicineCatalogItem,
+  PurchaseOrderRecord,
+  ShopBranch,
+  StockTransferRecord,
+  Transaction,
+} from '../types';
+import { generateSafeId, generateSafeInvoiceSuffix } from '../utils/safeId';
+import { computeSupplierPriceHistory } from '../utils/pharmacyIntelligence';
 
 interface InventoryViewProps {
   inventory: InventoryItem[];
   catalog: MedicineCatalogItem[];
+  canViewCostsAndProfit?: boolean;
+  transactions?: Transaction[];
+  branches?: ShopBranch[];
+  stockTransfers?: StockTransferRecord[];
+  purchaseOrders?: PurchaseOrderRecord[];
   onSaveInventoryItem: (
     item: Omit<InventoryItem, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>,
     existingId?: string
@@ -51,18 +67,47 @@ interface InventoryViewProps {
     query: string,
     opts?: { limit?: number; refresh?: boolean; signal?: AbortSignal; silent?: boolean }
   ) => Promise<MedicineCatalogItem[]>;
+  onRecordStockAdjustment?: (params: {
+    item: InventoryItem;
+    countedQty: number;
+    reason: 'physical_count' | 'damaged' | 'expired' | 'lost' | 'other';
+    note?: string;
+  }) => Promise<void> | void;
+  onTransferStock?: (params: {
+    item: InventoryItem;
+    fromBranch: string;
+    toBranch: string;
+    qty: number;
+    note?: string;
+  }) => Promise<void> | void;
+  onCreatePurchaseOrder?: (
+    po: Omit<PurchaseOrderRecord, 'id' | 'createdAtMs' | 'updatedAtMs'>
+  ) => Promise<void> | void;
+  onReceivePurchaseOrder?: (poId: string) => Promise<void> | void;
 }
 
 export const InventoryView: React.FC<InventoryViewProps> = ({
   inventory,
   catalog,
+  canViewCostsAndProfit = true,
+  transactions = [],
+  branches = [],
+  stockTransfers = [],
+  purchaseOrders = [],
   onSaveInventoryItem,
   onDeleteInventoryItem,
   onQuickRestock,
   onAddToPosCart,
   onAddToPurchaseCart,
   onSearchMedexLive,
+  onRecordStockAdjustment,
+  onTransferStock,
+  onCreatePurchaseOrder,
+  onReceivePurchaseOrder,
 }) => {
+  const [invMode, setInvMode] = useState<
+    'stock_list' | 'stock_count' | 'branch_transfer' | 'supplier_prices' | 'po_grn'
+  >('stock_list');
   const [searchQuery, setSearchQuery] = useState('');
   const deferredSearchQuery = useDeferredValue(searchQuery);
   const [filterMode, setFilterMode] = useState<'all' | 'low_stock' | 'expiring'>('all');
@@ -73,6 +118,32 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   const [saving, setSaving] = useState(false);
   const [medexLiveSearchItems, setMedexLiveSearchItems] = useState<MedicineCatalogItem[]>([]);
   const [medexLiveSearching, setMedexLiveSearching] = useState(false);
+
+  // Stock Count / Write-off states
+  const [countItemId, setCountItemId] = useState<string>(inventory[0]?.id || '');
+  const [countedQtyStr, setCountedQtyStr] = useState<string>('0');
+  const [adjustReason, setAdjustReason] = useState<'physical_count' | 'damaged' | 'expired' | 'lost' | 'other'>('physical_count');
+  const [adjustNote, setAdjustNote] = useState<string>('');
+  const [adjustSaving, setAdjustSaving] = useState(false);
+  const [adjustFeedback, setAdjustFeedback] = useState<string | null>(null);
+
+  // Branch Stock Transfer states
+  const [transferItemId, setTransferItemId] = useState<string>(inventory[0]?.id || '');
+  const [transferFromBranch, setTransferFromBranch] = useState<string>(branches[0]?.name || 'প্রধান শাখা');
+  const [transferToBranch, setTransferToBranch] = useState<string>(branches[1]?.name || 'শাখা ২');
+  const [transferQtyStr, setTransferQtyStr] = useState<string>('10');
+  const [transferNote, setTransferNote] = useState<string>('');
+  const [transferSaving, setTransferSaving] = useState(false);
+  const [transferFeedback, setTransferFeedback] = useState<string | null>(null);
+
+  // PO & GRN states
+  const [poSupplierName, setPoSupplierName] = useState('');
+  const [poSupplierPhone, setPoSupplierPhone] = useState('');
+  const [poSelectedInvId, setPoSelectedInvId] = useState<string>(inventory[0]?.id || '');
+  const [poOrderQtyStr, setPoOrderQtyStr] = useState<string>('50');
+  const [poNotes, setPoNotes] = useState('');
+  const [poSaving, setPoSaving] = useState(false);
+  const [poFeedback, setPoFeedback] = useState<string | null>(null);
 
   // Modal Search & Dropdown states for Medicine Name, Company Name, Generic Name
   const [modalCatalogSearch, setModalCatalogSearch] = useState('');
@@ -92,6 +163,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   const [packSize, setPackSize] = useState('10 × 10 (100 pcs)');
   const [purchasePrice, setPurchasePrice] = useState('5.28');
   const [unitPrice, setUnitPrice] = useState('6.00');
+  const [wholesalePrice, setWholesalePrice] = useState('5.60');
   const [stripPrice, setStripPrice] = useState('60.00');
   const [stockQty, setStockQty] = useState('100');
   const [minStockLevel, setMinStockLevel] = useState('50');
@@ -221,8 +293,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         if (!controller.signal.aborted) {
           setMedexLiveSearchItems(items);
         }
-      } catch {
-        // fallback cleanly
+      } catch (err) {
+        console.warn('MedEx live search warning:', err);
       } finally {
         if (!controller.signal.aborted) {
           setMedexLiveSearching(false);
@@ -530,6 +602,11 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     return false;
   };
 
+  const supplierPriceHistory = useMemo(
+    () => computeSupplierPriceHistory(transactions, catalog),
+    [transactions, catalog]
+  );
+
   const applyMedicineSelection = (found: MedicineCatalogItem) => {
     setSelectedMedId(found.id);
     setBrandName(found.brandName);
@@ -540,6 +617,11 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     setPackSize(found.packSize);
     setPurchasePrice(getMedPurchasePrice(found).toFixed(2));
     setUnitPrice(found.unitPrice.toFixed(2));
+    const ws =
+      typeof found.wholesalePrice === 'number' && found.wholesalePrice > 0
+        ? found.wholesalePrice
+        : Number((found.unitPrice * 0.93).toFixed(2));
+    setWholesalePrice(ws.toFixed(2));
     setStripPrice(found.stripPrice.toFixed(2));
     setShowBrandListDropdown(false);
   };
@@ -557,7 +639,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     }
     setStockQty('100');
     setMinStockLevel('50');
-    setBatchNo(`B-${Math.floor(1000 + Math.random() * 9000)}`);
+    setBatchNo(`B-26${generateSafeInvoiceSuffix()}`);
     setExpiryDate('2028-06-30');
     setShelfLocation('Rack A-1');
     setBarcode(first?.barcode || '');
@@ -580,6 +662,13 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     setPackSize(item.packSize);
     setPurchasePrice(String(item.purchasePrice));
     setUnitPrice(String(item.unitPrice));
+    setWholesalePrice(
+      String(
+        typeof item.wholesalePrice === 'number' && item.wholesalePrice > 0
+          ? item.wholesalePrice
+          : Number((item.unitPrice * 0.93).toFixed(2))
+      )
+    );
     setStripPrice(String(item.stripPrice));
     setStockQty(String(item.stockQty));
     setMinStockLevel(String(item.minStockLevel));
@@ -605,9 +694,10 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     e.preventDefault();
     setSaving(true);
     try {
+      const parsedWholesale = Math.max(0, parseFloat(wholesalePrice) || 0);
       await onSaveInventoryItem(
         {
-          medicineId: selectedMedId || `med-${Date.now()}`,
+          medicineId: selectedMedId || generateSafeId('med'),
           brandName: brandName.trim(),
           genericName: genericName.trim(),
           companyName: companyName.trim(),
@@ -616,6 +706,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
           packSize: packSize.trim(),
           purchasePrice: Math.max(0, parseFloat(purchasePrice) || 0),
           unitPrice: Math.max(0, parseFloat(unitPrice) || 0),
+          ...(parsedWholesale > 0 ? { wholesalePrice: parsedWholesale } : {}),
           stripPrice: Math.max(0, parseFloat(stripPrice) || 0),
           stockQty: Math.max(0, parseInt(stockQty, 10) || 0),
           minStockLevel: Math.max(0, parseInt(minStockLevel, 10) || 10),
@@ -644,15 +735,17 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
           <div className="text-xs text-emerald-300/60 mt-1">ফার্মেসি র‍্যাক ও কাউন্টার স্টক</div>
         </div>
 
-        <div className="bg-[#112620] border border-emerald-800/50 rounded-2xl p-4">
-          <div className="text-xs font-medium text-emerald-300/75">স্টকের মোট ক্রয়মূল্য (Purchase Value)</div>
-          <div className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-[#45EBBE] mt-1">
-            ৳{metrics.totalPurchaseValuation.toLocaleString('en-BD', { maximumFractionDigits: 0 })}
+        {canViewCostsAndProfit && (
+          <div className="bg-[#112620] border border-emerald-800/50 rounded-2xl p-4">
+            <div className="text-xs font-medium text-emerald-300/75">স্টকের মোট ক্রয়মূল্য (Purchase Value)</div>
+            <div className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-[#45EBBE] mt-1">
+              ৳{metrics.totalPurchaseValuation.toLocaleString('en-BD', { maximumFractionDigits: 0 })}
+            </div>
+            <div className="text-xs text-emerald-300/70 mt-1 font-mono tabular-nums">
+              বিক্রয়মূল্য (MRP): ৳{metrics.totalMrpValuation.toLocaleString('en-BD', { maximumFractionDigits: 0 })}
+            </div>
           </div>
-          <div className="text-xs text-emerald-300/70 mt-1 font-mono tabular-nums">
-            বিক্রয়মূল্য (MRP): ৳{metrics.totalMrpValuation.toLocaleString('en-BD', { maximumFractionDigits: 0 })}
-          </div>
-        </div>
+        )}
 
         <div className="bg-[#112620] border border-emerald-800/50 rounded-2xl p-4">
           <div className="text-xs font-medium text-emerald-300/75">স্টক স্বল্পতা (Low Stock Alert)</div>
@@ -730,7 +823,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                         brandName: item.brandName,
                         genericName: item.genericName,
                         companyName: item.companyName,
-                        dosageForm: item.dosageForm as any,
+                        dosageForm: (item.dosageForm as MedicineCatalogItem['dosageForm']) || 'Tablet',
                         strength: item.strength,
                         packSize: item.packSize,
                         unitPrice: item.unitPrice,
@@ -755,7 +848,536 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         </div>
       )}
 
+      {/* Operational Mode Sub-Tabs */}
+      <div className="flex flex-wrap items-center gap-1.5 bg-[#112620] border border-emerald-800/50 p-1.5 rounded-2xl">
+        <button
+          type="button"
+          onClick={() => setInvMode('stock_list')}
+          className={`px-3.5 py-2 text-xs font-bold rounded-xl flex items-center gap-1.5 cursor-pointer transition-colors ${
+            invMode === 'stock_list'
+              ? 'bg-[#24CFA4] text-[#042A21]'
+              : 'text-emerald-200/80 hover:text-white hover:bg-[#153D32]'
+          }`}
+        >
+          <Package className="w-3.5 h-3.5" />
+          <span>স্টক তালিকা ({inventory.length})</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setInvMode('stock_count')}
+          className={`px-3.5 py-2 text-xs font-bold rounded-xl flex items-center gap-1.5 cursor-pointer transition-colors ${
+            invMode === 'stock_count'
+              ? 'bg-[#24CFA4] text-[#042A21]'
+              : 'text-emerald-200/80 hover:text-white hover:bg-[#153D32]'
+          }`}
+        >
+          <ClipboardCheck className="w-3.5 h-3.5" />
+          <span>ফিজিক্যাল কাউন্ট ও রাইট-অফ</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setInvMode('branch_transfer')}
+          className={`px-3.5 py-2 text-xs font-bold rounded-xl flex items-center gap-1.5 cursor-pointer transition-colors ${
+            invMode === 'branch_transfer'
+              ? 'bg-[#24CFA4] text-[#042A21]'
+              : 'text-emerald-200/80 hover:text-white hover:bg-[#153D32]'
+          }`}
+        >
+          <ArrowLeftRight className="w-3.5 h-3.5" />
+          <span>ব্রাঞ্চ ট্রান্সফার ({stockTransfers.length})</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setInvMode('supplier_prices')}
+          className={`px-3.5 py-2 text-xs font-bold rounded-xl flex items-center gap-1.5 cursor-pointer transition-colors ${
+            invMode === 'supplier_prices'
+              ? 'bg-[#24CFA4] text-[#042A21]'
+              : 'text-emerald-200/80 hover:text-white hover:bg-[#153D32]'
+          }`}
+        >
+          <History className="w-3.5 h-3.5" />
+          <span>সাপ্লায়ার দর তুলনা</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setInvMode('po_grn')}
+          className={`px-3.5 py-2 text-xs font-bold rounded-xl flex items-center gap-1.5 cursor-pointer transition-colors ${
+            invMode === 'po_grn'
+              ? 'bg-[#24CFA4] text-[#042A21]'
+              : 'text-emerald-200/80 hover:text-white hover:bg-[#153D32]'
+          }`}
+        >
+          <FileSpreadsheet className="w-3.5 h-3.5" />
+          <span>PO ও GRN ({purchaseOrders.length})</span>
+        </button>
+      </div>
+
+      {/* SUB-MODE: Physical Stock Count & Damaged/Lost Write-off */}
+      {invMode === 'stock_count' && (
+        <div className="bg-[#112620] border border-emerald-800/50 rounded-2xl p-5 space-y-4">
+          <div>
+            <h2 className="text-base font-bold text-white flex items-center gap-2">
+              <ClipboardCheck className="w-4 h-4 text-[#45EBBE]" />
+              <span>ফিজিক্যাল স্টক কাউন্ট ও নষ্ট/মেয়াদোত্তীর্ণ স্টক রাইট-অফ</span>
+            </h2>
+            <p className="text-xs text-emerald-300/75 mt-0.5">
+              র‍্যাক গুনে প্রকৃত মজুদ মিলিয়ে নিন অথবা নষ্ট/মেয়াদোত্তীর্ণ ওষুধ কারণসহ রাইট-অফ করে হিসাব ঠিক রাখুন
+            </p>
+          </div>
+
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const target = inventory.find((i) => i.id === countItemId);
+              if (!target || !onRecordStockAdjustment) return;
+              const qtyVal = Math.max(0, parseInt(countedQtyStr, 10) || 0);
+              setAdjustSaving(true);
+              try {
+                await onRecordStockAdjustment({
+                  item: target,
+                  countedQty: qtyVal,
+                  reason: adjustReason,
+                  note: adjustNote.trim() || undefined,
+                });
+                setAdjustFeedback(
+                  `${target.brandName} স্টক ${target.stockQty} → ${qtyVal} পিসে আপডেট ও সমন্বয় হয়েছে ✓`
+                );
+                setAdjustNote('');
+                setTimeout(() => setAdjustFeedback(null), 3500);
+              } finally {
+                setAdjustSaving(false);
+              }
+            }}
+            className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end"
+          >
+            <div className="sm:col-span-4">
+              <label className="block text-xs font-semibold text-emerald-200 mb-1">ওষুধ নির্বাচন করুন *</label>
+              <select
+                value={countItemId}
+                onChange={(e) => {
+                  const id = e.target.value;
+                  setCountItemId(id);
+                  const found = inventory.find((i) => i.id === id);
+                  if (found) setCountedQtyStr(String(found.stockQty));
+                }}
+                className="w-full px-3 py-2 text-xs text-white bg-[#0A1915] border border-emerald-800/60 rounded-xl focus:border-[#24CFA4] focus:outline-none"
+              >
+                {inventory.map((i) => (
+                  <option key={i.id} value={i.id}>
+                    {i.brandName} {i.strength} (সিস্টেম: {i.stockQty} · {i.shelfLocation})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-semibold text-emerald-200 mb-1">প্রকৃত গণনা (পিস) *</label>
+              <input
+                type="number"
+                min={0}
+                required
+                value={countedQtyStr}
+                onChange={(e) => setCountedQtyStr(e.target.value)}
+                className="w-full px-3 py-2 text-xs font-mono tabular-nums text-white bg-[#0A1915] border border-emerald-800/60 rounded-xl focus:border-[#24CFA4] focus:outline-none"
+              />
+            </div>
+            <div className="sm:col-span-3">
+              <label className="block text-xs font-semibold text-emerald-200 mb-1">সমন্বয়ের কারণ *</label>
+              <select
+                value={adjustReason}
+                onChange={(e) => setAdjustReason(e.target.value as 'physical_count' | 'damaged' | 'expired' | 'lost' | 'other')}
+                className="w-full px-3 py-2 text-xs text-white bg-[#0A1915] border border-emerald-800/60 rounded-xl focus:border-[#24CFA4] focus:outline-none"
+              >
+                <option value="physical_count">তাক গণনা ঘাটতি/অতিরিক্ত</option>
+                <option value="damaged">নষ্ট / ভেঙে যাওয়া (Damaged)</option>
+                <option value="expired">মেয়াদোত্তীর্ণ রাইট-অফ</option>
+                <option value="lost">হারিয়ে যাওয়া / অজ্ঞাত</option>
+                <option value="other">অন্যান্য</option>
+              </select>
+            </div>
+            <div className="sm:col-span-3 flex gap-2">
+              <input
+                type="text"
+                value={adjustNote}
+                onChange={(e) => setAdjustNote(e.target.value)}
+                placeholder="সংক্ষিপ্ত নোট..."
+                className="flex-1 min-w-0 px-3 py-2 text-xs text-white bg-[#0A1915] border border-emerald-800/60 rounded-xl focus:border-[#24CFA4] focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={adjustSaving || !onRecordStockAdjustment}
+                className="px-4 py-2 text-xs font-extrabold text-[#042A21] bg-[#24CFA4] hover:bg-[#1EC097] rounded-xl cursor-pointer disabled:opacity-50 whitespace-nowrap"
+              >
+                {adjustSaving ? 'সেভ হচ্ছে...' : 'সমন্বয় করুন'}
+              </button>
+            </div>
+          </form>
+
+          {adjustFeedback && (
+            <div className="p-3 rounded-xl bg-[#153D32] border border-emerald-700/60 text-xs font-bold text-[#45EBBE]">
+              {adjustFeedback}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* SUB-MODE: Inter-Branch Stock Transfer */}
+      {invMode === 'branch_transfer' && (
+        <div className="bg-[#112620] border border-emerald-800/50 rounded-2xl p-5 space-y-4">
+          <div>
+            <h2 className="text-base font-bold text-white flex items-center gap-2">
+              <ArrowLeftRight className="w-4 h-4 text-[#45EBBE]" />
+              <span>ব্রাঞ্চ / শাখা স্টক ট্রান্সফার</span>
+            </h2>
+            <p className="text-xs text-emerald-300/75 mt-0.5">
+              প্রধান ফার্মেসী ও ডেন্টাল চেম্বার/শাখার মধ্যে স্টক স্থানান্তর ও রেকর্ড সংরক্ষণ করুন
+            </p>
+          </div>
+
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const target = inventory.find((i) => i.id === transferItemId);
+              const qtyVal = Math.max(1, parseInt(transferQtyStr, 10) || 1);
+              if (!target || !onTransferStock) return;
+              setTransferSaving(true);
+              try {
+                await onTransferStock({
+                  item: target,
+                  fromBranch: transferFromBranch,
+                  toBranch: transferToBranch,
+                  qty: qtyVal,
+                  note: transferNote.trim() || undefined,
+                });
+                setTransferFeedback(
+                  `${target.brandName} (${qtyVal} পিস) ${transferFromBranch} → ${transferToBranch} ট্রান্সফার রেকর্ড হয়েছে ✓`
+                );
+                setTransferNote('');
+                setTimeout(() => setTransferFeedback(null), 3500);
+              } finally {
+                setTransferSaving(false);
+              }
+            }}
+            className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end"
+          >
+            <div className="sm:col-span-4">
+              <label className="block text-xs font-semibold text-emerald-200 mb-1">ওষুধ *</label>
+              <select
+                value={transferItemId}
+                onChange={(e) => setTransferItemId(e.target.value)}
+                className="w-full px-3 py-2 text-xs text-white bg-[#0A1915] border border-emerald-800/60 rounded-xl focus:border-[#24CFA4] focus:outline-none"
+              >
+                {inventory.map((i) => (
+                  <option key={i.id} value={i.id}>
+                    {i.brandName} {i.strength} (মজুদ: {i.stockQty})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="sm:col-span-3">
+              <label className="block text-xs font-semibold text-emerald-200 mb-1">কোন শাখা থেকে</label>
+              <input
+                type="text"
+                list="branch-names-list"
+                value={transferFromBranch}
+                onChange={(e) => setTransferFromBranch(e.target.value)}
+                className="w-full px-3 py-2 text-xs text-white bg-[#0A1915] border border-emerald-800/60 rounded-xl focus:border-[#24CFA4] focus:outline-none"
+              />
+            </div>
+            <div className="sm:col-span-3">
+              <label className="block text-xs font-semibold text-emerald-200 mb-1">কোন শাখায় যাবে</label>
+              <input
+                type="text"
+                list="branch-names-list"
+                value={transferToBranch}
+                onChange={(e) => setTransferToBranch(e.target.value)}
+                className="w-full px-3 py-2 text-xs text-white bg-[#0A1915] border border-emerald-800/60 rounded-xl focus:border-[#24CFA4] focus:outline-none"
+              />
+            </div>
+            <div className="sm:col-span-2 flex gap-2">
+              <input
+                type="number"
+                min={1}
+                value={transferQtyStr}
+                onChange={(e) => setTransferQtyStr(e.target.value)}
+                className="w-20 px-2.5 py-2 text-xs font-mono text-white bg-[#0A1915] border border-emerald-800/60 rounded-xl focus:border-[#24CFA4] focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={transferSaving || !onTransferStock}
+                className="flex-1 px-3 py-2 text-xs font-extrabold text-[#042A21] bg-[#24CFA4] hover:bg-[#1EC097] rounded-xl cursor-pointer disabled:opacity-50 whitespace-nowrap"
+              >
+                {transferSaving ? '...' : 'ট্রান্সফার'}
+              </button>
+            </div>
+            <datalist id="branch-names-list">
+              {branches.map((b) => (
+                <option key={b.id} value={b.name} />
+              ))}
+            </datalist>
+          </form>
+
+          {transferFeedback && (
+            <div className="p-3 rounded-xl bg-[#153D32] border border-emerald-700/60 text-xs font-bold text-[#45EBBE]">
+              {transferFeedback}
+            </div>
+          )}
+
+          {stockTransfers.length > 0 && (
+            <div className="overflow-x-auto border border-emerald-800/50 rounded-xl">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead className="bg-[#0A1915] text-emerald-300/80">
+                  <tr>
+                    <th className="py-2 px-3">তারিখ</th>
+                    <th className="py-2 px-3">ওষুধ</th>
+                    <th className="py-2 px-3">হতে → গন্তব্য</th>
+                    <th className="py-2 px-3 text-right">পরিমাণ</th>
+                    <th className="py-2 px-3">অপারেটর</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-emerald-800/40">
+                  {stockTransfers.slice(0, 20).map((tr) => (
+                    <tr key={tr.id}>
+                      <td className="py-2 px-3 font-mono">{tr.dateStr}</td>
+                      <td className="py-2 px-3 font-bold text-white">{tr.brandName}</td>
+                      <td className="py-2 px-3 text-emerald-200/85">
+                        {tr.fromBranchName} → {tr.toBranchName}
+                      </td>
+                      <td className="py-2 px-3 text-right font-mono font-bold text-[#45EBBE]">{tr.qty}</td>
+                      <td className="py-2 px-3 text-emerald-300/75">{tr.transferredBy}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* SUB-MODE: Supplier Price History Comparison */}
+      {invMode === 'supplier_prices' && (
+        <div className="bg-[#112620] border border-emerald-800/50 rounded-2xl p-5 space-y-4">
+          <div>
+            <h2 className="text-base font-bold text-white flex items-center gap-2">
+              <History className="w-4 h-4 text-[#45EBBE]" />
+              <span>সাপ্লায়ার অনুযায়ী ক্রয়মূল্য তুলনা (Supplier Price History)</span>
+            </h2>
+            <p className="text-xs text-emerald-300/75 mt-0.5">
+              আগের ক্রয় চালানগুলো বিশ্লেষণ করে কোন সাপ্লায়ার সবচেয়ে কম দামে ওষুধ দিয়েছে তা দেখুন
+            </p>
+          </div>
+          {!canViewCostsAndProfit ? (
+            <div className="p-6 text-center text-xs text-amber-300 bg-amber-950/30 border border-amber-800/50 rounded-xl">
+              ক্রয়মূল্যের ইতিহাস দেখার অনুমতি শুধুমাত্র মালিক ও ম্যানেজার পদের জন্য সংরক্ষিত।
+            </div>
+          ) : supplierPriceHistory.length === 0 ? (
+            <div className="p-8 text-center text-xs text-emerald-300/70">
+              তুলনার জন্য পর্যাপ্ত ক্রয় চালান এখনো রেকর্ড করা হয়নি।
+            </div>
+          ) : (
+            <div className="overflow-x-auto border border-emerald-800/50 rounded-xl">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead className="bg-[#0A1915] text-emerald-300/80">
+                  <tr>
+                    <th className="py-2.5 px-3">ওষুধ</th>
+                    <th className="py-2.5 px-3">সর্বনিম্ন দরদাতা সাপ্লায়ার</th>
+                    <th className="py-2.5 px-3 text-right">সর্বনিম্ন একক ক্রয়মূল্য</th>
+                    <th className="py-2.5 px-3 text-right">সর্বোচ্চ দর</th>
+                    <th className="py-2.5 px-3">সাম্প্রতিক চালানসমূহ</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-emerald-800/40">
+                  {supplierPriceHistory.map((sp) => (
+                    <tr key={sp.brandKey} className="hover:bg-[#0E241E]">
+                      <td className="py-2.5 px-3 font-bold text-white">{sp.brandName}</td>
+                      <td className="py-2.5 px-3 text-[#45EBBE] font-semibold">{sp.lowestSupplier}</td>
+                      <td className="py-2.5 px-3 text-right font-mono font-bold text-[#45EBBE]">৳{sp.lowestCost.toFixed(2)}</td>
+                      <td className="py-2.5 px-3 text-right font-mono text-amber-300">৳{sp.highestCost.toFixed(2)}</td>
+                      <td className="py-2.5 px-3 text-[11px] text-emerald-200/75">
+                        {sp.entries.slice(0, 3).map((e, idx) => (
+                          <span key={idx} className="inline-block mr-2">
+                            {e.supplierName} (৳{e.unitCost})
+                          </span>
+                        ))}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* SUB-MODE: Purchase Order & GRN Matching */}
+      {invMode === 'po_grn' && (
+        <div className="bg-[#112620] border border-emerald-800/50 rounded-2xl p-5 space-y-4">
+          <div>
+            <h2 className="text-base font-bold text-white flex items-center gap-2">
+              <FileSpreadsheet className="w-4 h-4 text-[#45EBBE]" />
+              <span>পারচেজ অর্ডার (PO) ও মালামাল রিসিভ (GRN)</span>
+            </h2>
+            <p className="text-xs text-emerald-300/75 mt-0.5">
+              সাপ্লায়ার অর্ডার তৈরি করুন এবং মাল বুঝে পাওয়ার পর ১-ক্লিকে GRN সম্পন্ন করে স্টক আপডেট করুন
+            </p>
+          </div>
+
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const target = inventory.find((i) => i.id === poSelectedInvId);
+              if (!poSupplierName.trim() || !target || !onCreatePurchaseOrder) return;
+              const qtyVal = Math.max(1, parseInt(poOrderQtyStr, 10) || 10);
+              setPoSaving(true);
+              try {
+                await onCreatePurchaseOrder({
+                  poNumber: `PO-${new Date().toISOString().slice(2, 10).replace(/-/g, '')}-${generateSafeInvoiceSuffix()}`,
+                  dateStr: new Date().toISOString().slice(0, 10),
+                  supplierName: poSupplierName.trim(),
+                  supplierPhone: poSupplierPhone.trim() || undefined,
+                  items: [
+                    {
+                      medicineId: target.medicineId,
+                      brandName: target.brandName,
+                      strength: target.strength,
+                      dosageForm: target.dosageForm,
+                      orderedQty: qtyVal,
+                      receivedQty: 0,
+                      estimatedUnitCost: target.purchasePrice,
+                    },
+                  ],
+                  status: 'ordered',
+                  notes: poNotes.trim() || undefined,
+                });
+                setPoSupplierName('');
+                setPoNotes('');
+                setPoFeedback('নতুন পারচেজ অর্ডার (PO) সফলভাবে তৈরি হয়েছে ✓');
+                setTimeout(() => setPoFeedback(null), 3500);
+              } finally {
+                setPoSaving(false);
+              }
+            }}
+            className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end"
+          >
+            <div className="sm:col-span-3">
+              <label className="block text-xs font-semibold text-emerald-200 mb-1">সাপ্লায়ার / কোম্পানি *</label>
+              <input
+                type="text"
+                required
+                value={poSupplierName}
+                onChange={(e) => setPoSupplierName(e.target.value)}
+                placeholder="যেমন: স্কয়ার ডিপো"
+                className="w-full px-3 py-2 text-xs text-white bg-[#0A1915] border border-emerald-800/60 rounded-xl focus:border-[#24CFA4] focus:outline-none"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-semibold text-emerald-200 mb-1">মোবাইল</label>
+              <input
+                type="text"
+                value={poSupplierPhone}
+                onChange={(e) => setPoSupplierPhone(e.target.value)}
+                placeholder="017..."
+                className="w-full px-3 py-2 text-xs font-mono text-white bg-[#0A1915] border border-emerald-800/60 rounded-xl focus:border-[#24CFA4] focus:outline-none"
+              />
+            </div>
+            <div className="sm:col-span-4">
+              <label className="block text-xs font-semibold text-emerald-200 mb-1">ওষুধ *</label>
+              <select
+                value={poSelectedInvId}
+                onChange={(e) => setPoSelectedInvId(e.target.value)}
+                className="w-full px-3 py-2 text-xs text-white bg-[#0A1915] border border-emerald-800/60 rounded-xl focus:border-[#24CFA4] focus:outline-none"
+              >
+                {inventory.map((i) => (
+                  <option key={i.id} value={i.id}>
+                    {i.brandName} {i.strength} (বর্তমান: {i.stockQty})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="sm:col-span-3 flex gap-2">
+              <input
+                type="number"
+                min={1}
+                value={poOrderQtyStr}
+                onChange={(e) => setPoOrderQtyStr(e.target.value)}
+                placeholder="পরিমাণ"
+                className="w-20 px-2.5 py-2 text-xs font-mono text-white bg-[#0A1915] border border-emerald-800/60 rounded-xl focus:border-[#24CFA4] focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={poSaving || !onCreatePurchaseOrder}
+                className="flex-1 px-3 py-2 text-xs font-extrabold text-[#042A21] bg-[#24CFA4] hover:bg-[#1EC097] rounded-xl cursor-pointer disabled:opacity-50 whitespace-nowrap"
+              >
+                {poSaving ? '...' : '+ PO তৈরি'}
+              </button>
+            </div>
+          </form>
+
+          {poFeedback && (
+            <div className="p-3 rounded-xl bg-[#153D32] border border-emerald-700/60 text-xs font-bold text-[#45EBBE]">
+              {poFeedback}
+            </div>
+          )}
+
+          {purchaseOrders.length > 0 && (
+            <div className="overflow-x-auto border border-emerald-800/50 rounded-xl">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead className="bg-[#0A1915] text-emerald-300/80">
+                  <tr>
+                    <th className="py-2 px-3">PO নং ও তারিখ</th>
+                    <th className="py-2 px-3">সাপ্লায়ার</th>
+                    <th className="py-2 px-3">আইটেম ও সংখ্যা</th>
+                    <th className="py-2 px-3">স্ট্যাটাস</th>
+                    <th className="py-2 px-3 text-right">GRN অ্যাকশন</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-emerald-800/40">
+                  {purchaseOrders.map((po) => (
+                    <tr key={po.id} className="hover:bg-[#0E241E]">
+                      <td className="py-2 px-3 font-mono">
+                        <div className="font-bold text-white">{po.poNumber}</div>
+                        <div className="text-emerald-300/70">{po.dateStr}</div>
+                      </td>
+                      <td className="py-2 px-3 font-semibold text-white">{po.supplierName}</td>
+                      <td className="py-2 px-3">
+                        {po.items.map((it, idx) => (
+                          <div key={idx}>
+                            {it.brandName} {it.strength} — {it.orderedQty} পিস
+                          </div>
+                        ))}
+                      </td>
+                      <td className="py-2 px-3">
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                            po.status === 'received_grn'
+                              ? 'bg-[#153D32] text-[#45EBBE]'
+                              : 'bg-amber-950/70 text-amber-300'
+                          }`}
+                        >
+                          {po.status === 'received_grn' ? 'GRN সম্পন্ন' : 'অপেক্ষমান'}
+                        </span>
+                      </td>
+                      <td className="py-2 px-3 text-right">
+                        {po.status !== 'received_grn' && onReceivePurchaseOrder && (
+                          <button
+                            type="button"
+                            onClick={() => onReceivePurchaseOrder(po.id)}
+                            className="px-3 py-1 text-xs font-extrabold text-[#042A21] bg-[#24CFA4] hover:bg-[#1EC097] rounded-lg cursor-pointer"
+                          >
+                            GRN রিসিভ ও স্টক যোগ
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Inventory Controls & Table */}
+      {invMode === 'stock_list' && (
       <div className="bg-[#112620] border border-emerald-800/50 rounded-2xl overflow-hidden">
         <div className="p-4 sm:p-5 border-b border-emerald-800/50 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
@@ -911,7 +1533,9 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                 <th className="py-2.5 px-3">কোম্পানি</th>
                 <th className="py-2.5 px-3">র‍্যাক ও ব্যাচ</th>
                 <th className="py-2.5 px-3">মেয়াদ (Expiry)</th>
-                <th className="py-2.5 px-3 text-right">একক ক্রয়মূল্য (৳)</th>
+                {canViewCostsAndProfit && (
+                  <th className="py-2.5 px-3 text-right">একক ক্রয়মূল্য (৳)</th>
+                )}
                 <th className="py-2.5 px-3 text-right">একক বিক্রয় MRP (৳)</th>
                 <th className="py-2.5 px-3 text-right">বর্তমান স্টক</th>
                 <th className="py-2.5 px-3 text-right">স্টক অনুপাতে মোট দাম (৳)</th>
@@ -921,7 +1545,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
             <tbody className="divide-y divide-emerald-800/40 text-sm">
               {filteredItems.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-12 px-4 text-center text-emerald-300/70">
+                  <td colSpan={canViewCostsAndProfit ? 9 : 8} className="py-12 px-4 text-center text-emerald-300/70">
                     কোনো ইনভেন্টরি স্টক আইটেম পাওয়া যায়নি। উপরে &ldquo;নতুন স্টক এন্ট্রি করুন&rdquo; বাটনে ক্লিক করে স্টক যোগ করুন।
                   </td>
                 </tr>
@@ -1033,10 +1657,12 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                           </div>
                         )}
                       </td>
-                      <td className="py-2.5 px-3 text-right font-mono tabular-nums">
-                        <div className="font-bold text-sky-300">৳{item.purchasePrice.toFixed(2)}</div>
-                        <div className="text-[10px] text-emerald-300/65">ক্রয় / প্রতি {unitLbl}</div>
-                      </td>
+                      {canViewCostsAndProfit && (
+                        <td className="py-2.5 px-3 text-right font-mono tabular-nums">
+                          <div className="font-bold text-sky-300">৳{item.purchasePrice.toFixed(2)}</div>
+                          <div className="text-[10px] text-emerald-300/65">ক্রয় / প্রতি {unitLbl}</div>
+                        </td>
+                      )}
                       <td className="py-2.5 px-3 text-right font-mono tabular-nums">
                         <div className="font-bold text-[#45EBBE]">৳{item.unitPrice.toFixed(2)}</div>
                         <div className="text-[11px] text-emerald-300/65">
@@ -1061,9 +1687,11 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                         <div className="font-bold text-white">
                           ৳{totalStockMrp.toLocaleString('en-BD', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </div>
-                        <div className="text-[11px] text-emerald-300/65">
-                          ক্রয়: ৳{totalStockCost.toLocaleString('en-BD', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                        </div>
+                        {canViewCostsAndProfit && (
+                          <div className="text-[11px] text-emerald-300/65">
+                            ক্রয়: ৳{totalStockCost.toLocaleString('en-BD', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </div>
+                        )}
                       </td>
                       <td className="py-2.5 px-4 text-right">
                         <div className="flex items-center justify-end gap-1.5">
@@ -1116,6 +1744,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
           </div>
         )}
       </div>
+      )}
 
       {/* Add / Edit Inventory Modal with Searchable & Selectable Medicine Name, Company Name & Generic Name */}
       {showModal && (
@@ -1219,8 +1848,12 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                             </div>
                           </div>
                           <div className="text-right font-mono tabular-nums shrink-0">
-                            <span className="font-bold text-sky-300">ক্রয় ৳{getMedPurchasePrice(m).toFixed(2)}</span>
-                            <span className="mx-1 text-emerald-700">|</span>
+                            {canViewCostsAndProfit && (
+                              <>
+                                <span className="font-bold text-sky-300">ক্রয় ৳{getMedPurchasePrice(m).toFixed(2)}</span>
+                                <span className="mx-1 text-emerald-700">|</span>
+                              </>
+                            )}
                             <span className="font-bold text-[#45EBBE]">বিক্রয় ৳{m.unitPrice.toFixed(2)}</span>
                             <div className="text-[10px] text-emerald-300/60">সিলেক্ট করুন</div>
                           </div>
@@ -1240,7 +1873,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                   >
                     {filteredModalCatalog.map((c) => (
                       <option key={c.id} value={c.id}>
-                        {c.brandName} {c.strength} ({c.genericName}) — {c.companyName} — ক্রয় ৳{getMedPurchasePrice(c).toFixed(2)} | বিক্রয় ৳{c.unitPrice.toFixed(2)}
+                        {c.brandName} {c.strength} ({c.genericName}) — {c.companyName} — {canViewCostsAndProfit ? `ক্রয় ৳${getMedPurchasePrice(c).toFixed(2)} | ` : ''}বিক্রয় ৳{c.unitPrice.toFixed(2)}
                       </option>
                     ))}
                   </select>
@@ -1573,7 +2206,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                                 isSelected ? 'text-[#042A21] font-extrabold' : 'text-[#45EBBE] font-bold'
                               }
                             >
-                              — ক্রয় ৳{getMedPurchasePrice(v).toFixed(2)} | বিক্রয় ৳{v.unitPrice.toFixed(2)}
+                              — {canViewCostsAndProfit ? `ক্রয় ৳${getMedPurchasePrice(v).toFixed(2)} | ` : ''}বিক্রয় ৳{v.unitPrice.toFixed(2)}
                             </span>
                           </button>
                         );
@@ -1630,40 +2263,44 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               <div className="p-3.5 bg-[#0E241E] border border-emerald-800/50 rounded-xl space-y-2.5">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <span className="text-xs font-bold text-white">
-                    প্রোডাক্টের ক্রয় মূল্য এবং বিক্রয় মূল্য (পরিবর্তনযোগ্য)
+                    প্রোডাক্টের বিক্রয়, পাইকারি ও ক্রয় মূল্য (পরিবর্তনযোগ্য)
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const val = parseFloat(unitPrice) || 0;
-                      if (val > 0) {
-                        setPurchasePrice((val * 0.88).toFixed(2));
-                      }
-                    }}
-                    className="text-[11px] font-semibold text-sky-300 hover:underline cursor-pointer"
-                  >
-                    বিক্রয় মূল্যের ৮৮% অটো-ক্রয়মূল্য বসাও
-                  </button>
+                  {canViewCostsAndProfit && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const val = parseFloat(unitPrice) || 0;
+                        if (val > 0) {
+                          setPurchasePrice((val * 0.88).toFixed(2));
+                        }
+                      }}
+                      className="text-[11px] font-semibold text-sky-300 hover:underline cursor-pointer"
+                    >
+                      বিক্রয় মূল্যের ৮৮% অটো-ক্রয়মূল্য বসাও
+                    </button>
+                  )}
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-sky-300 mb-1">
-                      প্রতি {getUnitLabelForForm(dosageForm)} ক্রয় মূল্য (৳) *
-                    </label>
-                    <input
-                      type="number"
-                      step="any"
-                      min="0"
-                      required
-                      value={purchasePrice}
-                      onChange={(e) => setPurchasePrice(e.target.value)}
-                      className="w-full px-3 py-2 text-sm font-mono tabular-nums font-bold text-sky-200 bg-[#0A1915] border border-sky-700/60 rounded-lg focus:border-sky-400 focus:outline-none"
-                    />
-                  </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  {canViewCostsAndProfit && (
+                    <div>
+                      <label className="block text-xs font-semibold text-sky-300 mb-1">
+                        প্রতি {getUnitLabelForForm(dosageForm)} ক্রয় মূল্য (৳) *
+                      </label>
+                      <input
+                        type="number"
+                        step="any"
+                        min="0"
+                        required
+                        value={purchasePrice}
+                        onChange={(e) => setPurchasePrice(e.target.value)}
+                        className="w-full px-3 py-2 text-sm font-mono tabular-nums font-bold text-sky-200 bg-[#0A1915] border border-sky-700/60 rounded-lg focus:border-sky-400 focus:outline-none"
+                      />
+                    </div>
+                  )}
                   <div>
                     <label className="block text-xs font-semibold text-[#45EBBE] mb-1">
-                      প্রতি {getUnitLabelForForm(dosageForm)} বিক্রয় মূল্য (৳) *
+                      প্রতি {getUnitLabelForForm(dosageForm)} খুচরা MRP (৳) *
                     </label>
                     <input
                       type="number"
@@ -1683,8 +2320,21 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                     />
                   </div>
                   <div>
+                    <label className="block text-xs font-semibold text-amber-300 mb-1">
+                      পাইকারি দর / ইউনিট (৳)
+                    </label>
+                    <input
+                      type="number"
+                      step="any"
+                      min="0"
+                      value={wholesalePrice}
+                      onChange={(e) => setWholesalePrice(e.target.value)}
+                      className="w-full px-3 py-2 text-sm font-mono tabular-nums font-bold text-amber-200 bg-[#0A1915] border border-amber-700/60 rounded-lg focus:border-amber-400 focus:outline-none"
+                    />
+                  </div>
+                  <div>
                     <label className="block text-xs font-medium text-emerald-200 mb-1">
-                      প্রতি {currentFormMeta.packLabelBn} বিক্রয় মূল্য (৳) *
+                      প্রতি {currentFormMeta.packLabelBn} বিক্রয় (৳) *
                     </label>
                     <input
                       type="number"
@@ -1736,16 +2386,18 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                     {brandName || 'ওষুধ'} ({getShortDosageForm(dosageForm)} — {strength})
                   </strong>
                   <div className="text-[11px] text-emerald-300/65 mt-0.5 font-mono tabular-nums">
-                    প্রতি {getUnitLabelForForm(dosageForm)} বিক্রয়: ৳{(parseFloat(unitPrice) || 0).toFixed(2)} · ক্রয়: ৳{(parseFloat(purchasePrice) || 0).toFixed(2)} · স্টক: {parseInt(stockQty, 10) || 0} {getUnitLabelForForm(dosageForm)}
+                    প্রতি {getUnitLabelForForm(dosageForm)} বিক্রয়: ৳{(parseFloat(unitPrice) || 0).toFixed(2)} {canViewCostsAndProfit ? `· ক্রয়: ৳${(parseFloat(purchasePrice) || 0).toFixed(2)} ` : ''}· স্টক: {parseInt(stockQty, 10) || 0} {getUnitLabelForForm(dosageForm)}
                   </div>
                 </div>
                 <div className="sm:text-right font-mono tabular-nums">
                   <div className="text-sm font-bold text-[#45EBBE]">
                     মোট স্টক বিক্রয়মূল্য: ৳{((parseInt(stockQty, 10) || 0) * (parseFloat(unitPrice) || 0)).toLocaleString('en-BD', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </div>
-                  <div className="text-[11px] text-emerald-200/80">
-                    মোট ক্রয়মূল্য: ৳{((parseInt(stockQty, 10) || 0) * (parseFloat(purchasePrice) || 0)).toLocaleString('en-BD', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                  </div>
+                  {canViewCostsAndProfit && (
+                    <div className="text-[11px] text-emerald-200/80">
+                      মোট ক্রয়মূল্য: ৳{((parseInt(stockQty, 10) || 0) * (parseFloat(purchasePrice) || 0)).toLocaleString('en-BD', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </div>
+                  )}
                 </div>
               </div>
 

@@ -35,6 +35,10 @@ interface InvoiceVerificationModalProps {
   onClose: () => void;
   initialQuery?: string;
   transactions?: Transaction[];
+  onSendToPurchaseCart?: (
+    items: ReturnType<typeof parseTransactionItemsDetailed>,
+    partyName?: string
+  ) => void;
 }
 
 export const InvoiceVerificationModal: React.FC<InvoiceVerificationModalProps> = ({
@@ -42,6 +46,7 @@ export const InvoiceVerificationModal: React.FC<InvoiceVerificationModalProps> =
   onClose,
   initialQuery = '',
   transactions = [],
+  onSendToPurchaseCart,
 }) => {
   const [searchTerm, setSearchTerm] = useState(initialQuery);
   const [isSearching, setIsSearching] = useState(false);
@@ -189,7 +194,8 @@ export const InvoiceVerificationModal: React.FC<InvoiceVerificationModalProps> =
       // 3. Fallback to universal backend server state so public verification works on any mobile device
       if (allFound.length === 0) {
         try {
-          const snap = await withAsyncTimeout(fetchServerPharmacyState(), 2500, null as any);
+          const fallbackNull: Awaited<ReturnType<typeof fetchServerPharmacyState>> | null = null;
+          const snap = await withAsyncTimeout(fetchServerPharmacyState(), 2500, fallbackNull);
           const serverTxs = snap?.hasData && Array.isArray(snap.state?.transactions)
             ? snap.state.transactions
             : [];
@@ -451,7 +457,21 @@ export const InvoiceVerificationModal: React.FC<InvoiceVerificationModalProps> =
                   </span>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {onSendToPurchaseCart && parsedItems.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSendToPurchaseCart(parsedItems, activeInvoice.partyName);
+                        onClose();
+                      }}
+                      className="px-3 py-1.5 bg-indigo-500/20 hover:bg-indigo-500/35 text-indigo-200 border border-indigo-500/50 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <Layers className="w-3.5 h-3.5" />
+                      <span>ক্রয় কার্টে যুক্ত করুন</span>
+                    </button>
+                  )}
+
                   <button
                     type="button"
                     onClick={() => handleCopyVerificationLink(activeInvoice.invoiceNo)}
@@ -561,8 +581,8 @@ export const InvoiceVerificationModal: React.FC<InvoiceVerificationModalProps> =
                     <div className="space-y-1">
                       {(activeInvoice.selectedSeal === 'dental_care_1' ||
                       activeInvoice.selectedSeal === 'dental_care_2' ||
-                      activeInvoice.selectedSeal === 'dental_1' ||
-                      activeInvoice.selectedSeal === 'dental_2'
+                      String(activeInvoice.selectedSeal || '') === 'dental_1' ||
+                      String(activeInvoice.selectedSeal || '') === 'dental_2'
                         ? [
                             'Pereocoronaties',
                             'Pulpitis',

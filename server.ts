@@ -127,6 +127,37 @@ function requireServerAuth(req: AuthedRequest, res: Response, next: NextFunction
   next();
 }
 
+function createRateLimiter(maxRequests: number, windowMs: number) {
+  const buckets = new Map<string, number[]>();
+  return (req: AuthedRequest, res: Response, next: NextFunction): void => {
+    const key = req.authUser?.uid || req.ip || 'unknown';
+    const now = Date.now();
+    const recent = (buckets.get(key) || []).filter((ts) => now - ts < windowMs);
+    if (recent.length >= maxRequests) {
+      res.status(429).json({
+        ok: false,
+        error: 'অনুগ্রহ করে কিছুক্ষণ অপেক্ষা করে আবার চেষ্টা করুন (Rate limit reached)।',
+      });
+      return;
+    }
+    recent.push(now);
+    buckets.set(key, recent);
+    if (buckets.size > 2000) {
+      for (const [k, list] of buckets.entries()) {
+        if (list.every((ts) => now - ts >= windowMs)) buckets.delete(k);
+      }
+    }
+    next();
+  };
+}
+
+function scopeRecordsByShop<T extends Record<string, any>>(items: T[], authUser?: AuthTokenPayload): T[] {
+  if (!Array.isArray(items)) return [];
+  if (isStrictSuperAdminSession(authUser)) return items;
+  const shopId = authUser?.shopId || 'shop_iqbal_pharmacy';
+  return items.filter((item) => !item?.shopId || item.shopId === shopId);
+}
+
 function sanitizePublicUser(u: any): Record<string, any> {
   if (!u || typeof u !== 'object') return {};
   const { password: _p, passwordHash: _ph, ...rest } = u;
@@ -366,8 +397,8 @@ function writePersistentDb(payload: unknown): boolean {
     fs.renameSync(tempPath, DB_FILE_PATH);
     try {
       fs.writeFileSync(DB_BACKUP_FILE_PATH, serialized, 'utf-8');
-    } catch {
-      // ignore backup write error
+    } catch (backupErr) {
+      console.warn('Warning writing DB backup file:', backupErr);
     }
     return true;
   } catch (err) {
@@ -382,8 +413,8 @@ function readSnapshotsStore(): any[] {
       const parsed = JSON.parse(fs.readFileSync(SNAPSHOTS_FILE_PATH, 'utf-8'));
       if (Array.isArray(parsed)) return parsed;
     }
-  } catch {
-    // ignore
+  } catch (err) {
+    console.warn('Warning reading snapshots store:', err);
   }
   return [];
 }
@@ -408,15 +439,15 @@ function saveAutoSnapshot(state: Record<string, any>, reason: string): void {
     };
     const next = [entry, ...existing].slice(0, 12);
     fs.writeFileSync(SNAPSHOTS_FILE_PATH, JSON.stringify(next), 'utf-8');
-  } catch {
-    // ignore snapshot write errors
+  } catch (err) {
+    console.warn('Warning saving auto snapshot:', err);
   }
 }
 
 function appendServerAuditLog(record: PersistentDbRecord, entry: Record<string, any>): void {
   const logs = Array.isArray(record.auditLogs) ? [...record.auditLogs] : [];
   logs.unshift({
-    id: entry.id || `audit_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    id: entry.id || `audit_${Date.now()}_${crypto.randomUUID().slice(0, 6)}`,
     timestampMs: entry.timestampMs || Date.now(),
     dateStr: entry.dateStr || new Date().toISOString().slice(0, 10),
     ...entry,
@@ -471,7 +502,11 @@ function mergeEntityArray(
 
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: '25mb' }));
+  app.use(express.json({ limit: '4mb' }));
+
+  const loginRateLimiter = createRateLimiter(25, 60 * 1000);
+  const aiRateLimiter = createRateLimiter(15, 60 * 1000);
+  const deliveryOrderRateLimiter = createRateLimiter(15, 60 * 1000);
 
   // CORS Middleware: Allow all cross-origin requests from any client domain (including Cloudflare Pages, mobile browsers, etc.)
   app.use((req, res, next) => {
@@ -872,7 +907,7 @@ async function startServer() {
   });
 
   // Multi-Device Cloud Auth: Verify scrypt hash (or ADMIN_PASSCODE env var for master admin) & issue JWT
-  app.post('/api/auth/login', (req, res) => {
+  app.post('/api/auth/login', loginRateLimiter, (req, res) => {
     try {
       const { ident, password } = req.body || {};
       const cleanIdent = String(ident || '').trim();
@@ -956,11 +991,13 @@ async function startServer() {
         const nowMs = Date.now();
         const safeUser = {
           ...sanitizePublicUser(matched),
-          uid: matched.ownerId || matched.id || 'shop_owner_default',
-          shopId: matched.shopId || 'shop_iqbal_pharmacy',
-          staffId: matched.staffId || matched.id,
-          displayName: matched.ownerName || matched.name || 'Owner',
-          shopName: matched.shopName || 'ইকবাল ফার্মেসী',
+          uid: String(matched.ownerId || matched.id || 'shop_owner_default'),
+          shopId: String(matched.shopId || 'shop_iqbal_pharmacy'),
+          staffId: String(matched.staffId || matched.id || ''),
+          email: String(matched.email || ''),
+          phone: String(matched.phone || ''),
+          displayName: String(matched.ownerName || matched.name || 'Owner'),
+          shopName: String(matched.shopName || 'ইকবাল ফার্মেসী'),
           operatorRole: matched.role === 'owner' || matched.roleTitle === 'owner' ? 'owner' : 'staff',
           status: 'approved',
           isApproved: true,
@@ -1099,7 +1136,7 @@ async function startServer() {
     }
   });
 
-  app.get('/api/pharmacy-state', (_req, res) => {
+  app.get('/api/pharmacy-state', requireServerAuth, (req: AuthedRequest, res) => {
     const record = readPersistentDb();
     if (!record || !record.state) {
       res.json({ hasData: false, updatedAtMs: 0, serverRevision: 0, state: null });
@@ -1107,20 +1144,34 @@ async function startServer() {
     }
     const rawState = record.state;
     const deletedSet = new Set<string>(Array.isArray(rawState.deletedIds) ? rawState.deletedIds : []);
-    // Strip any credentials/sessions from shared state; staffList passwords are never sent
+    // Strip any credentials/sessions from shared state and scope by tenant shopId
     const cleanState = {
       ...rawState,
-      inventory: mergeEntityArray([], rawState.inventory, deletedSet, { isInventory: true }),
-      customers: mergeEntityArray([], rawState.customers, deletedSet),
-      transactions: mergeEntityArray([], rawState.transactions, deletedSet),
-      staffList: deduplicateStaffArray(mergeEntityArray([], rawState.staffList, deletedSet)),
-      customMedicines: mergeEntityArray([], rawState.customMedicines, deletedSet),
-      priceWatches: mergeEntityArray([], rawState.priceWatches, deletedSet),
-      priceAlerts: mergeEntityArray([], rawState.priceAlerts, deletedSet),
-      supplierPharmacies: mergeEntityArray([], rawState.supplierPharmacies, deletedSet),
-      auditLogs: Array.isArray(record.auditLogs) ? record.auditLogs.slice(0, 200) : (Array.isArray(rawState.auditLogs) ? rawState.auditLogs : []),
-      cashClosings: Array.isArray(record.cashClosings) ? record.cashClosings.slice(0, 90) : (Array.isArray(rawState.cashClosings) ? rawState.cashClosings : []),
-      deliveryOrders: Array.isArray(record.deliveryOrders) ? record.deliveryOrders.slice(0, 200) : (Array.isArray(rawState.deliveryOrders) ? rawState.deliveryOrders : []),
+      inventory: scopeRecordsByShop(mergeEntityArray([], rawState.inventory, deletedSet, { isInventory: true }), req.authUser),
+      customers: scopeRecordsByShop(mergeEntityArray([], rawState.customers, deletedSet), req.authUser),
+      transactions: scopeRecordsByShop(mergeEntityArray([], rawState.transactions, deletedSet), req.authUser),
+      staffList: scopeRecordsByShop(deduplicateStaffArray(mergeEntityArray([], rawState.staffList, deletedSet)), req.authUser),
+      customMedicines: scopeRecordsByShop(mergeEntityArray([], rawState.customMedicines, deletedSet), req.authUser),
+      priceWatches: scopeRecordsByShop(mergeEntityArray([], rawState.priceWatches, deletedSet), req.authUser),
+      priceAlerts: scopeRecordsByShop(mergeEntityArray([], rawState.priceAlerts, deletedSet), req.authUser),
+      supplierPharmacies: scopeRecordsByShop(mergeEntityArray([], rawState.supplierPharmacies, deletedSet), req.authUser),
+      expenses: scopeRecordsByShop(mergeEntityArray([], rawState.expenses, deletedSet), req.authUser),
+      stockTransfers: scopeRecordsByShop(mergeEntityArray([], rawState.stockTransfers, deletedSet), req.authUser),
+      purchaseOrders: scopeRecordsByShop(mergeEntityArray([], rawState.purchaseOrders, deletedSet), req.authUser),
+      attendance: scopeRecordsByShop(mergeEntityArray([], rawState.attendance, deletedSet), req.authUser),
+      appointments: scopeRecordsByShop(mergeEntityArray([], rawState.appointments, deletedSet), req.authUser),
+      auditLogs: scopeRecordsByShop(
+        Array.isArray(record.auditLogs) ? record.auditLogs.slice(0, 200) : (Array.isArray(rawState.auditLogs) ? rawState.auditLogs : []),
+        req.authUser
+      ),
+      cashClosings: scopeRecordsByShop(
+        Array.isArray(record.cashClosings) ? record.cashClosings.slice(0, 90) : (Array.isArray(rawState.cashClosings) ? rawState.cashClosings : []),
+        req.authUser
+      ),
+      deliveryOrders: scopeRecordsByShop(
+        Array.isArray(record.deliveryOrders) ? record.deliveryOrders.slice(0, 200) : (Array.isArray(rawState.deliveryOrders) ? rawState.deliveryOrders : []),
+        req.authUser
+      ),
       cloudSession: null,
     };
     res.json({
@@ -1156,7 +1207,6 @@ async function startServer() {
       const nowMs = Date.now();
       const nextRevision = (existingRecord.serverRevision || 0) + 1;
 
-      // Merge auditLogs, cashClosings, and deliveryOrders cleanly
       const mergeSimpleRecords = (srv: any[], inc: any[], tsField = 'updatedAtMs') => {
         const m = new Map<string, any>();
         for (const r of [...(Array.isArray(srv) ? srv : []), ...(Array.isArray(inc) ? inc : [])]) {
@@ -1196,6 +1246,11 @@ async function startServer() {
           priceWatches: mergeEntityArray([], incomingState.priceWatches, deletedSet),
           priceAlerts: mergeEntityArray([], incomingState.priceAlerts, deletedSet),
           supplierPharmacies: mergeEntityArray([], incomingState.supplierPharmacies, deletedSet),
+          expenses: mergeEntityArray([], incomingState.expenses, deletedSet),
+          stockTransfers: mergeEntityArray([], incomingState.stockTransfers, deletedSet),
+          purchaseOrders: mergeEntityArray([], incomingState.purchaseOrders, deletedSet),
+          attendance: mergeEntityArray([], incomingState.attendance, deletedSet),
+          appointments: mergeEntityArray([], incomingState.appointments, deletedSet),
           auditLogs: mergedAuditLogs,
           cashClosings: mergedCashClosings,
           deliveryOrders: mergedDeliveryOrders,
@@ -1290,6 +1345,11 @@ async function startServer() {
           incomingState.supplierPharmacies,
           mergedDeletedSet
         ),
+        expenses: mergeEntityArray(serverState.expenses, incomingState.expenses, mergedDeletedSet),
+        stockTransfers: mergeEntityArray(serverState.stockTransfers, incomingState.stockTransfers, mergedDeletedSet),
+        purchaseOrders: mergeEntityArray(serverState.purchaseOrders, incomingState.purchaseOrders, mergedDeletedSet),
+        attendance: mergeEntityArray(serverState.attendance, incomingState.attendance, mergedDeletedSet),
+        appointments: mergeEntityArray(serverState.appointments, incomingState.appointments, mergedDeletedSet),
         auditLogs: mergedAuditLogs,
         cashClosings: mergedCashClosings,
         deliveryOrders: mergedDeliveryOrders,
@@ -1361,9 +1421,10 @@ async function startServer() {
     }
   });
 
-  app.get('/api/cash-closings', requireServerAuth, (_req, res) => {
+  app.get('/api/cash-closings', requireServerAuth, (req: AuthedRequest, res) => {
     const record = readPersistentDb() || {};
-    res.json({ ok: true, closings: Array.isArray(record.cashClosings) ? record.cashClosings : [] });
+    const list = Array.isArray(record.cashClosings) ? record.cashClosings : [];
+    res.json({ ok: true, closings: scopeRecordsByShop(list, req.authUser) });
   });
 
   app.post('/api/cash-closing', requireServerAuth, (req: AuthedRequest, res) => {
@@ -1442,13 +1503,14 @@ async function startServer() {
     }
   });
 
-  app.get('/api/delivery-orders', requireServerAuth, (_req, res) => {
+  app.get('/api/delivery-orders', requireServerAuth, (req: AuthedRequest, res) => {
     const record = readPersistentDb() || {};
-    res.json({ ok: true, orders: Array.isArray(record.deliveryOrders) ? record.deliveryOrders : [] });
+    const orders = Array.isArray(record.deliveryOrders) ? record.deliveryOrders : [];
+    res.json({ ok: true, orders: scopeRecordsByShop(orders, req.authUser) });
   });
 
-  // Public customer home delivery order submission with strict field limits
-  app.post('/api/delivery-orders', (req, res) => {
+  // Public customer home delivery order submission with strict field limits & rate limiting
+  app.post('/api/delivery-orders', deliveryOrderRateLimiter, (req, res) => {
     try {
       const body = req.body || {};
       const customerName = String(body.customerName || '').trim().slice(0, 120);
@@ -1469,9 +1531,9 @@ async function startServer() {
       }
 
       const nowMs = Date.now();
-      const orderNo = `DLV-${new Date(nowMs).toISOString().slice(2, 10).replace(/-/g, '')}-${Math.floor(100 + Math.random() * 900)}`;
+      const orderNo = `DLV-${new Date(nowMs).toISOString().slice(2, 10).replace(/-/g, '')}-${crypto.randomInt(100, 1000)}`;
       const entry = {
-        id: `dlv_${nowMs}`,
+        id: `dlv_${nowMs}_${crypto.randomUUID().slice(0, 6)}`,
         shopId: String(body.shopId || 'shop_iqbal_pharmacy').slice(0, 128),
         orderNo,
         customerName,
@@ -1539,7 +1601,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/scan-medicine-box', async (req, res) => {
+  app.post('/api/scan-medicine-box', requireServerAuth, aiRateLimiter, async (req: AuthedRequest, res) => {
     try {
       const { image } = req.body || {};
       if (!image || typeof image !== 'string') {
@@ -1548,6 +1610,10 @@ async function startServer() {
       }
 
       const base64Data = image.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/, '');
+      if (base64Data.length > 4_000_000) {
+        res.status(413).json({ ok: false, error: 'ছবির আকার অনেক বড় (সর্বোচ্চ ৩-৪ MB অনুমোদিত)।' });
+        return;
+      }
       const mimeMatch = image.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,/);
       const mimeType = mimeMatch ? mimeMatch[1] : 'image/jpeg';
 
@@ -1557,7 +1623,7 @@ async function startServer() {
         return;
       }
 
-      const ai = new GoogleGenAI();
+      const ai = new GoogleGenAI({ httpOptions: { headers: { 'User-Agent': 'aistudio-build' } } });
       const prompt = `You are a precision pharmaceutical OCR engine for medicine packages, blister strips, and bottles in Bangladesh pharmacies.
 Carefully examine this image taken directly by a pharmacy camera.
 CRITICAL RULES:
@@ -1583,7 +1649,7 @@ Always prioritize the EXACT letters printed on the medicine box.
 Return STRICTLY a JSON object matching these keys.`;
 
       const response = await ai.models.generateContent({
-        model: 'gemini-3.8-flash',
+        model: 'gemini-4-hydrogen',
         contents: [
           {
             role: 'user',
@@ -1609,22 +1675,135 @@ Return STRICTLY a JSON object matching these keys.`;
       });
 
       const responseText = response.text || '';
-      let parsed = null;
+      let parsed: Record<string, unknown> | null = null;
       try {
-        parsed = JSON.parse(responseText);
+        parsed = JSON.parse(responseText) as Record<string, unknown>;
       } catch {
         const jsonMatch = responseText.match(/\{[\s\S]*\}/);
-        if (jsonMatch) parsed = JSON.parse(jsonMatch[0]);
+        if (jsonMatch) parsed = JSON.parse(jsonMatch[0]) as Record<string, unknown>;
       }
 
       if (parsed) {
         res.json({ ok: true, data: parsed });
       } else {
-        res.status(500).json({ ok: false, error: 'Could not parse response', raw: responseText });
+        res.status(500).json({ ok: false, error: 'Could not parse response' });
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Vision scan failed';
       console.error('Error in /api/scan-medicine-box:', err);
-      res.status(500).json({ ok: false, error: err?.message || 'Vision scan failed' });
+      res.status(500).json({ ok: false, error: msg });
+    }
+  });
+
+  // Authenticated AI Handwritten Prescription Reader (Rx Photo -> Structured Medicine List)
+  app.post('/api/ai/read-prescription', requireServerAuth, aiRateLimiter, async (req: AuthedRequest, res) => {
+    try {
+      const { image } = req.body || {};
+      if (!image || typeof image !== 'string') {
+        res.status(400).json({ ok: false, error: 'প্রেসক্রিপশনের ছবি প্রদান করুন।' });
+        return;
+      }
+      const base64Data = image.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/, '');
+      if (base64Data.length > 4_000_000) {
+        res.status(413).json({ ok: false, error: 'ছবির আকার অনেক বড় (সর্বোচ্চ ৩-৪ MB অনুমোদিত)।' });
+        return;
+      }
+      const mimeMatch = image.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,/);
+      const mimeType = mimeMatch ? mimeMatch[1] : 'image/jpeg';
+
+      if (!process.env.GEMINI_API_KEY) {
+        res.status(500).json({ ok: false, error: 'GEMINI_API_KEY is not configured' });
+        return;
+      }
+
+      const ai = new GoogleGenAI({ httpOptions: { headers: { 'User-Agent': 'aistudio-build' } } });
+      const prompt = `You are a pharmacist assistant in Bangladesh reading a handwritten or printed medical/dental prescription.
+Extract ONLY medicine items visible in the prescription. Do NOT invent items not present.
+Return a strict JSON object with key "items": an array of objects:
+{
+  "brandName": "e.g. Seclo",
+  "strength": "e.g. 20 mg or 500 mg or empty string",
+  "dosageForm": "Tablet | Capsule | Syrup | Suspension | Drop | Injection | Ointment",
+  "dosageInstruction": "e.g. 1+0+1",
+  "durationDays": number or 5,
+  "suggestedQty": integer total pieces (e.g. 1+0+1 for 7 days = 14)
+}`;
+
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              { inlineData: { mimeType, data: base64Data } },
+              { text: prompt },
+            ],
+          },
+        ],
+        config: {
+          responseMimeType: 'application/json',
+          thinkingConfig: { thinkingBudget: 0 },
+        },
+      });
+
+      const responseText = response.text || '';
+      let parsed: { items?: unknown[] } | null = null;
+      try {
+        parsed = JSON.parse(responseText) as { items?: unknown[] };
+      } catch {
+        const match = responseText.match(/\{[\s\S]*\}/);
+        if (match) parsed = JSON.parse(match[0]) as { items?: unknown[] };
+      }
+      const items = Array.isArray(parsed?.items) ? parsed.items.slice(0, 30) : [];
+      res.json({ ok: true, items });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Prescription reading failed';
+      console.error('Error in /api/ai/read-prescription:', err);
+      res.status(500).json({ ok: false, error: msg });
+    }
+  });
+
+  // Authenticated AI Pharmacy Business Assistant (grounded strictly on summary metrics passed by role-authorized user)
+  app.post('/api/ai/assistant', requireServerAuth, aiRateLimiter, async (req: AuthedRequest, res) => {
+    try {
+      const rawQuestion = String(req.body?.question || '').trim().slice(0, 500);
+      const contextSummary = req.body?.contextSummary && typeof req.body.contextSummary === 'object'
+        ? JSON.stringify(req.body.contextSummary).slice(0, 8000)
+        : '{}';
+
+      if (!rawQuestion) {
+        res.status(400).json({ ok: false, error: 'অনুগ্রহ করে আপনার প্রশ্ন লিখুন।' });
+        return;
+      }
+
+      if (!process.env.GEMINI_API_KEY) {
+        res.status(500).json({ ok: false, error: 'GEMINI_API_KEY is not configured' });
+        return;
+      }
+
+      const ai = new GoogleGenAI({ httpOptions: { headers: { 'User-Agent': 'aistudio-build' } } });
+      const prompt = `তুমি "ইকবাল ফার্মেসী" ম্যানেজমেন্ট সফটওয়্যারের একজন নির্ভুল ও পেশাদার বাংলা অ্যাসিস্ট্যান্ট।
+ব্যবহারকারীর ভূমিকা: ${req.authUser?.operatorRole || 'staff'}।
+শুধুমাত্র নিচের প্রদত্ত ফার্মেসী ডেটা ব্যবহার করে সংক্ষেপে, স্পষ্টভাবে বাংলায় উত্তর দাও। প্রদত্ত ডেটায় কোনো তথ্য না থাকলে অনুমান করে সংখ্যা বানিও না — পরিষ্কার বলে দাও ডেটায় নেই। লাভ বা ক্রয়মূল্য সম্পর্কিত তথ্য যদি contextSummary-তে না থাকে, তাহলে জানাবে যে আপনার বর্তমান একাউন্ট রোলে ক্রয়মূল্য বা লাভের তথ্য দেখার অনুমতি নেই।
+
+ফার্মেসী ডেটা (JSON):
+${contextSummary}
+
+প্রশ্ন: ${rawQuestion}`;
+
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        config: {
+          thinkingConfig: { thinkingBudget: 0 },
+        },
+      });
+
+      res.json({ ok: true, answer: (response.text || '').trim() || 'উত্তর তৈরি করা যায়নি।' });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Assistant query failed';
+      console.error('Error in /api/ai/assistant:', err);
+      res.status(500).json({ ok: false, error: msg });
     }
   });
 

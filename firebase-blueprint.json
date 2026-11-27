@@ -230,7 +230,7 @@
         },
         "txType": {
           "type": "string",
-          "enum": ["sale", "purchase", "due_payment", "due_collection"]
+          "enum": ["sale", "purchase", "due_payment", "due_collection", "sales_return", "stock_adjustment"]
         },
         "category": {
           "type": "string",
@@ -329,6 +329,23 @@
         "reconciledIntoTxId": {
           "type": "string",
           "maxLength": 128
+        },
+        "vat": {
+          "type": "number"
+        },
+        "vatPercent": {
+          "type": "number"
+        },
+        "updatedAtMs": {
+          "type": "number"
+        },
+        "patientAge": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "patientSex": {
+          "type": "string",
+          "maxLength": 30
         },
         "createdAt": {
           "type": "string",
@@ -708,14 +725,38 @@
           "minLength": 1,
           "maxLength": 120
         },
-        "password": {
+        "hasPassword": {
+          "type": "boolean"
+        },
+        "shopId": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 100
+          "maxLength": 128
+        },
+        "staffId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 120
         },
         "role": {
           "type": "string",
           "maxLength": 30
+        },
+        "roleTitle": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending_approval", "approved", "rejected", "suspended"]
+        },
+        "isApproved": {
+          "type": "boolean"
+        },
+        "updatedAtMs": {
+          "type": "number"
         },
         "createdAt": {
           "type": "string",
@@ -731,10 +772,7 @@
         "email",
         "phone",
         "ownerName",
-        "shopName",
-        "password",
-        "createdAt",
-        "updatedAt"
+        "shopName"
       ]
     },
     "ShopRegistration": {
@@ -843,6 +881,29 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "ShopNotice": {
+      "title": "ShopNotice",
+      "description": "Live announcement banner displayed on the pharmacy portal",
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "isActive": {
+          "type": "boolean"
+        },
+        "updatedAtMs": {
+          "type": "number"
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 100
+        }
+      },
+      "required": ["text", "isActive", "updatedAtMs"]
     }
   },
   "firestore": {
@@ -889,6 +950,10 @@
     "/registered_users/{userId}": {
       "schema": { "$ref": "#/entities/RegisteredUser" },
       "description": "Registered pharmacy users indexed by phone or email"
+    },
+    "/shop_notices/{noticeId}": {
+      "schema": { "$ref": "#/entities/ShopNotice" },
+      "description": "Public pharmacy portal live announcements"
     }
   }
 }

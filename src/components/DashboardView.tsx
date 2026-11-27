@@ -45,11 +45,13 @@ import {
   MedicineCatalogItem,
   CartItem,
   PurchaseCartItem,
+  ShopExpense,
   ShopProfile,
   ShopNotice,
   Transaction,
   compareTransactionsByDate,
 } from '../types';
+import { generateSafeId } from '../utils/safeId';
 
 interface DashboardViewProps {
   transactions: Transaction[];
@@ -59,7 +61,11 @@ interface DashboardViewProps {
   posCart: CartItem[];
   purchaseCart: PurchaseCartItem[];
   shopProfile?: ShopProfile;
-  onNavigate: (section: any, subTab?: string, scrollTargetId?: string) => void;
+  onNavigate: (
+    section: 'dashboard' | 'pos_accounts' | 'inventory' | 'customer_ledger' | 'compare' | 'staff_shop' | 'public_portal',
+    subTab?: string,
+    scrollTargetId?: string
+  ) => void;
   onOpenScanner?: () => void;
   onUpdateNotice?: (notice: ShopNotice | null) => Promise<void> | void;
   onQuickRestock?: (item: InventoryItem, addQty: number) => Promise<void>;
@@ -69,6 +75,10 @@ interface DashboardViewProps {
   onOpenDeliveryOrders?: () => void;
   onOpenExpiryReorder?: () => void;
   pendingDeliveryCount?: number;
+  canViewCostsAndProfit?: boolean;
+  expenses?: ShopExpense[];
+  waitingAppointmentsCount?: number;
+  anomalyCount?: number;
 }
 
 export const toBengaliDigits = (num: number | string): string => {
@@ -146,6 +156,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onOpenDeliveryOrders,
   onOpenExpiryReorder,
   pendingDeliveryCount = 0,
+  canViewCostsAndProfit = true,
+  expenses = [],
+  waitingAppointmentsCount = 0,
+  anomalyCount = 0,
 }) => {
   // Live Scrolling Notice State
   const [noticeText, setNoticeText] = useState(shopProfile?.notice?.text || '');
@@ -179,8 +193,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         }
       );
       return () => unsub();
-    } catch {
-      // ignore
+    } catch (err) {
+      console.warn('Notice listener error:', err);
     }
   }, [shopProfile?.notice]);
 
@@ -214,9 +228,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           ? 'নোটিশটি সফলভাবে সংরক্ষিত ও ওয়েবসাইটে লাইভ প্রকাশ করা হয়েছে!'
           : 'নোটিশ সংরক্ষিত হয়েছে (বর্তমানে প্রদর্শনী বন্ধ রাখা হয়েছে)'
       );
-    } catch {
+    } catch (err) {
+      console.warn('handleSaveNotice Firestore fallback:', err);
       if (onUpdateNotice) {
-        await Promise.resolve(onUpdateNotice(updatedNotice)).catch(() => {});
+        await Promise.resolve(onUpdateNotice(updatedNotice)).catch((innerErr) =>
+          console.warn('onUpdateNotice fallback warning:', innerErr)
+        );
       }
       setNoticeFeedback('নোটিশ সংরক্ষিত হয়েছে!');
     } finally {
@@ -249,9 +266,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       setNoticeFeedback(
         'নির্বাচিত নোটিশটি তাৎক্ষণিকভাবে ওয়েবসাইটে প্রকাশ ও চালু করা হয়েছে!'
       );
-    } catch {
+    } catch (err) {
+      console.warn('handleDirectPublishPreset Firestore fallback:', err);
       if (onUpdateNotice) {
-        await Promise.resolve(onUpdateNotice(updatedNotice)).catch(() => {});
+        await Promise.resolve(onUpdateNotice(updatedNotice)).catch((innerErr) =>
+          console.warn('onUpdateNotice preset fallback warning:', innerErr)
+        );
       }
       setNoticeFeedback('নোটিশটি চালু করা হয়েছে!');
     } finally {
@@ -292,9 +312,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       setNoticeFeedback(
         'নোটিশটি বাদ দেওয়া হয়েছে! ওয়েবসাইটে এখন আর নোটিশ দেখাবে না।'
       );
-    } catch {
+    } catch (err) {
+      console.warn('handleDeleteNotice Firestore fallback:', err);
       if (onUpdateNotice) {
-        await Promise.resolve(onUpdateNotice(null)).catch(() => {});
+        await Promise.resolve(onUpdateNotice(null)).catch((innerErr) =>
+          console.warn('onUpdateNotice delete fallback warning:', innerErr)
+        );
       }
       setNoticeText('');
       setNoticeActive(false);
@@ -316,8 +339,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) return parsed;
       }
-    } catch {
-      // fallback
+    } catch (err) {
+      console.warn('Failed to parse tasks from localStorage:', err);
     }
     return DEFAULT_TASKS;
   });
@@ -328,8 +351,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   useEffect(() => {
     try {
       localStorage.setItem('pharma_pos_bd_today_tasks', JSON.stringify(tasks));
-    } catch {
-      // ignore
+    } catch (err) {
+      console.warn('Failed to save tasks to localStorage:', err);
     }
   }, [tasks]);
 
@@ -343,7 +366,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     e.preventDefault();
     if (!newTaskInput.trim()) return;
     const newTask: TodoTask = {
-      id: `task-${Date.now()}`,
+      id: generateSafeId('task'),
       text: newTaskInput.trim(),
       completed: false,
     };
@@ -459,8 +482,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         }
       }
 
+      const todayExpensesSum = expenses
+        .filter((e) => (e.dateStr || '').startsWith(todayStr))
+        .reduce((s, e) => s + Math.max(0, e.amount || 0), 0);
+
       const profit = Number(
-        (salesRev - salesReconciled - salesCost).toFixed(2)
+        (salesRev - salesReconciled - salesCost - todayExpensesSum).toFixed(2)
       );
       const dueSum = customers.reduce(
         (sum, c) => sum + Math.max(0, c.totalDue || 0),
@@ -473,7 +500,28 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         todayInvoicesCount: invoicesCount,
         totalCustomerDue: dueSum,
       };
-    }, [transactions, inventory, customers, catalog, todayStr]);
+    }, [transactions, inventory, customers, catalog, todayStr, expenses]);
+
+  const licenseAlerts = useMemo(() => {
+    const out: string[] = [];
+    const drugDays = getDaysUntilExpiry(shopProfile?.drugLicenseExpiry);
+    if (drugDays !== null && drugDays <= 60) {
+      out.push(
+        drugDays <= 0
+          ? 'ড্রাগ লাইসেন্সের মেয়াদ শেষ হয়েছে!'
+          : `ড্রাগ লাইসেন্স নবায়ন বাকি ${toBengaliDigits(drugDays)} দিন`
+      );
+    }
+    const tradeDays = getDaysUntilExpiry(shopProfile?.tradeLicenseExpiry);
+    if (tradeDays !== null && tradeDays <= 60) {
+      out.push(
+        tradeDays <= 0
+          ? 'ট্রেড লাইসেন্সের মেয়াদ শেষ হয়েছে!'
+          : `ট্রেড লাইসেন্স নবায়ন বাকি ${toBengaliDigits(tradeDays)} দিন`
+      );
+    }
+    return out;
+  }, [shopProfile?.drugLicenseExpiry, shopProfile?.tradeLicenseExpiry]);
 
   // Real Low / Out-of-Stock Inventory Items (no fake fallback items)
   const belowMinStockItems = useMemo(() => {
@@ -672,7 +720,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         day: 'numeric',
         month: 'long',
       });
-    } catch {
+    } catch (err) {
+      console.warn('toLocaleDateString fallback:', err);
       return todayStr;
     }
   }, [todayStr]);
@@ -882,32 +931,71 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
           </button>
 
-          {/* 2. আজকের মুনাফা */}
-          <button
-            type="button"
-            onClick={() =>
-              onNavigate('pos_accounts', 'sale_pos', 'daily-accounts-ledger')
-            }
-            className="text-left rounded-2xl bg-[#112620] hover:bg-[#163029] p-3.5 sm:p-4 border border-emerald-800/50 flex flex-col justify-between gap-2.5 transition-all active:scale-[0.99] cursor-pointer min-h-[104px]"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs sm:text-sm font-semibold text-emerald-200/80">
-                আজকের মুনাফা
-              </span>
-              <TrendingUp
-                className={`w-4 h-4 shrink-0 ${
-                  todayProfit >= 0 ? 'text-[#3BE5B9]' : 'text-rose-400'
-                }`}
-              />
+          {/* Operational Alerts Strip (License Expiry / Clinic Queue / Anomalies) */}
+          {(licenseAlerts.length > 0 || waitingAppointmentsCount > 0 || anomalyCount > 0) && (
+            <div className="col-span-2 flex flex-wrap items-center gap-2">
+              {licenseAlerts.map((msg) => (
+                <button
+                  key={msg}
+                  type="button"
+                  onClick={() => onNavigate('staff_shop')}
+                  className="px-3 py-1.5 rounded-xl bg-rose-950/75 border border-rose-700/60 text-rose-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <ShieldAlert className="w-3.5 h-3.5 text-rose-400" />
+                  <span>{msg}</span>
+                </button>
+              ))}
+              {waitingAppointmentsCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('customer_ledger')}
+                  className="px-3 py-1.5 rounded-xl bg-[#153D32] border border-emerald-700/60 text-[#45EBBE] text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Clock className="w-3.5 h-3.5" />
+                  <span>ক্লিনিক সিরিয়ালে অপেক্ষমান: {toBengaliDigits(waitingAppointmentsCount)} জন</span>
+                </button>
+              )}
+              {anomalyCount > 0 && onOpenAnalytics && (
+                <button
+                  type="button"
+                  onClick={onOpenAnalytics}
+                  className="px-3 py-1.5 rounded-xl bg-amber-950/70 border border-amber-700/60 text-amber-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <AlertTriangle className="w-3.5 h-3.5 text-amber-300" />
+                  <span>অসঙ্গতি সতর্কতা: {toBengaliDigits(anomalyCount)}টি</span>
+                </button>
+              )}
             </div>
-            <div
-              className={`text-2xl sm:text-3xl font-extrabold font-mono tabular-nums tracking-tight ${
-                todayProfit < 0 ? 'text-rose-400' : 'text-white'
-              }`}
+          )}
+
+          {/* 2. আজকের মুনাফা (RBAC Protected) */}
+          {canViewCostsAndProfit && (
+            <button
+              type="button"
+              onClick={() =>
+                onNavigate('pos_accounts', 'sale_pos', 'daily-accounts-ledger')
+              }
+              className="text-left rounded-2xl bg-[#112620] hover:bg-[#163029] p-3.5 sm:p-4 border border-emerald-800/50 flex flex-col justify-between gap-2.5 transition-all active:scale-[0.99] cursor-pointer min-h-[104px]"
             >
-              {formatBengaliCurrency(todayProfit)}
-            </div>
-          </button>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs sm:text-sm font-semibold text-emerald-200/80">
+                  আজকের নিট মুনাফা
+                </span>
+                <TrendingUp
+                  className={`w-4 h-4 shrink-0 ${
+                    todayProfit >= 0 ? 'text-[#3BE5B9]' : 'text-rose-400'
+                  }`}
+                />
+              </div>
+              <div
+                className={`text-2xl sm:text-3xl font-extrabold font-mono tabular-nums tracking-tight ${
+                  todayProfit < 0 ? 'text-rose-400' : 'text-white'
+                }`}
+              >
+                {formatBengaliCurrency(todayProfit)}
+              </div>
+            </button>
+          )}
 
           {/* 3. মোট বাকি */}
           <button
@@ -2078,7 +2166,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                               <span>
                                 ঘাটতি: {toBengaliDigits(shortage)} পিস
                               </span>
-                              {med.purchasePrice > 0 && (
+                              {canViewCostsAndProfit && med.purchasePrice > 0 && (
                                 <span>
                                   সম্ভাব্য খরচ:{' '}
                                   {formatBengaliCurrency(

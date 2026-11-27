@@ -23,6 +23,7 @@ import {
   Phone,
   Plus,
   Printer,
+  Receipt,
   RefreshCw,
   Search,
   Settings,
@@ -35,6 +36,7 @@ import {
   Upload,
   UserCheck,
   Users,
+  Wallet,
   X,
   XCircle,
 } from 'lucide-react';
@@ -46,12 +48,17 @@ import {
   isMandatoryOwner,
   isStrictPlatformAdmin,
   ShopBranch,
+  ShopExpense,
   ShopProfile,
   ShopRegistration,
+  ShopSaasPlan,
+  StaffAttendanceRecord,
   StaffMember,
+  StaffRoleTitle,
   SupplierPharmacy,
   Transaction,
 } from '../types';
+import { generateSafeId } from '../utils/safeId';
 import { getTelHref, getWhatsAppChatHref } from '../utils/whatsappShare';
 
 interface StaffAndShopViewProps {
@@ -93,6 +100,13 @@ interface StaffAndShopViewProps {
     password: string;
     autoApprove?: boolean;
   }) => Promise<void>;
+  expenses?: ShopExpense[];
+  onCreateExpense?: (exp: Omit<ShopExpense, 'id' | 'createdAtMs'>) => Promise<void> | void;
+  onDeleteExpense?: (id: string) => Promise<void> | void;
+  attendance?: StaffAttendanceRecord[];
+  onMarkAttendance?: (rec: Omit<StaffAttendanceRecord, 'id' | 'updatedAtMs'>) => Promise<void> | void;
+  accessibilityMode?: boolean;
+  onToggleAccessibilityMode?: () => void;
 }
 
 export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
@@ -119,15 +133,36 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
   onApproveShopRegistration,
   onRejectShopRegistration,
   onCreateShopAccountByAdmin,
+  expenses = [],
+  onCreateExpense,
+  onDeleteExpense,
+  attendance = [],
+  onMarkAttendance,
+  accessibilityMode = false,
+  onToggleAccessibilityMode,
 }) => {
   // Navigation Sub-Tabs
   const isStrictOwnerBoot = isCloudLoggedIn && isStrictPlatformAdmin(cloudSession);
-  const [activeTab, setActiveTab] = useState<'staff' | 'suppliers' | 'branches' | 'invoice_designer' | 'admin_approvals'>(() =>
+  const [activeTab, setActiveTab] = useState<'staff' | 'suppliers' | 'expenses' | 'branches' | 'invoice_designer' | 'admin_approvals'>(() =>
     isStrictOwnerBoot &&
     shopRegistrations.some((r) => r.status === 'pending_approval')
       ? 'admin_approvals'
       : 'staff'
   );
+
+  // Expenses form states
+  const [expCategory, setExpCategory] = useState<ShopExpense['category']>('দোকান ভাড়া');
+  const [expAmount, setExpAmount] = useState('');
+  const [expNote, setExpNote] = useState('');
+  const [expDate, setExpDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [savingExpense, setSavingExpense] = useState(false);
+
+  // License expiry & SaaS plan states
+  const [drugLicenseExpiry, setDrugLicenseExpiry] = useState(shopProfile.drugLicenseExpiry || '');
+  const [tradeLicenseExpiry, setTradeLicenseExpiry] = useState(shopProfile.tradeLicenseExpiry || '');
+  const [saasTier, setSaasTier] = useState<ShopSaasPlan['tier']>(shopProfile.saasPlan?.tier || 'pro');
+  const [savingCompliance, setSavingCompliance] = useState(false);
+  const [complianceSavedMsg, setComplianceSavedMsg] = useState<string | null>(null);
 
   // Supplier Pharmacies State (সকল কোম্পানির ঔষধ সরবরাহকারী ফার্মেসী)
   const [supplierSearch, setSupplierSearch] = useState('');
@@ -225,6 +260,8 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
   const [showModalPassword, setShowModalPassword] = useState(false);
   const [shift, setShift] = useState('সকাল ৯টা - বিকাল ৫টা');
   const [counterName, setCounterName] = useState('কাউন্টার ২ (স্টাফ)');
+  const [staffSalary, setStaffSalary] = useState('');
+  const [staffCommissionPct, setStaffCommissionPct] = useState('');
   const [savingStaff, setSavingStaff] = useState(false);
   const [copiedStaffId, setCopiedStaffId] = useState<string | null>(null);
 
@@ -237,6 +274,9 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
     setLicenseNo(shopProfile.licenseNo || '');
     setPhone(shopProfile.phone || '');
     setAddress(shopProfile.address || '');
+    setDrugLicenseExpiry(shopProfile.drugLicenseExpiry || '');
+    setTradeLicenseExpiry(shopProfile.tradeLicenseExpiry || '');
+    setSaasTier(shopProfile.saasPlan?.tier || 'pro');
   }, [shopProfile, defaultBranches, defaultInvoiceSettings]);
 
   // Admin Create New Shop Account Form State (STRICTLY ONLY for 01629845006 / mhakbor2001@gmail.com)
@@ -349,6 +389,15 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
         branches,
         activeBranchId,
         customInvoiceSettings: invoiceSettings,
+        drugLicenseExpiry: drugLicenseExpiry || undefined,
+        tradeLicenseExpiry: tradeLicenseExpiry || undefined,
+        saasPlan: {
+          tier: saasTier,
+          status: shopProfile.saasPlan?.status || 'active',
+          renewalDate: shopProfile.saasPlan?.renewalDate,
+          monthlyFeeBdt: saasTier === 'enterprise' ? 1499 : saasTier === 'pro' ? 699 : 299,
+        },
+        notice: shopProfile.notice,
       });
       setShopSaved(true);
       setTimeout(() => setShopSaved(false), 2000);
@@ -370,11 +419,66 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
         branches,
         activeBranchId,
         customInvoiceSettings: invoiceSettings,
+        drugLicenseExpiry: drugLicenseExpiry || undefined,
+        tradeLicenseExpiry: tradeLicenseExpiry || undefined,
+        saasPlan: shopProfile.saasPlan,
+        notice: shopProfile.notice,
       });
       setInvoiceSettingsSaved(true);
       setTimeout(() => setInvoiceSettingsSaved(false), 2000);
     } finally {
       setSavingInvoiceSettings(false);
+    }
+  };
+
+  const handleSaveComplianceAndPlan = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingCompliance(true);
+    setComplianceSavedMsg(null);
+    try {
+      await onUpdateShopProfile({
+        shopName: shopProfile.shopName,
+        licenseNo: shopProfile.licenseNo,
+        phone: shopProfile.phone,
+        address: shopProfile.address,
+        branches,
+        activeBranchId,
+        customInvoiceSettings: invoiceSettings,
+        drugLicenseExpiry: drugLicenseExpiry || undefined,
+        tradeLicenseExpiry: tradeLicenseExpiry || undefined,
+        saasPlan: {
+          tier: saasTier,
+          status: 'active',
+          renewalDate: shopProfile.saasPlan?.renewalDate || new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10),
+          monthlyFeeBdt: saasTier === 'enterprise' ? 1499 : saasTier === 'pro' ? 699 : 299,
+        },
+        notice: shopProfile.notice,
+      });
+      setComplianceSavedMsg('লাইসেন্স নবায়ন তারিখ ও প্ল্যান সংরক্ষিত হয়েছে!');
+      setTimeout(() => setComplianceSavedMsg(null), 3000);
+    } finally {
+      setSavingCompliance(false);
+    }
+  };
+
+  const handleCreateExpenseSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onCreateExpense) return;
+    const amt = parseFloat(expAmount);
+    if (!Number.isFinite(amt) || amt <= 0) return;
+    setSavingExpense(true);
+    try {
+      await onCreateExpense({
+        dateStr: expDate,
+        category: expCategory,
+        amount: amt,
+        note: expNote.trim() || expCategory,
+        paidBy: activeStaff.roleTitle === 'owner' ? 'Owner' : activeStaff.name,
+      });
+      setExpAmount('');
+      setExpNote('');
+    } finally {
+      setSavingExpense(false);
     }
   };
 
@@ -483,7 +587,7 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
         );
       } else {
         const newBranch: ShopBranch = {
-          id: `branch-${Date.now()}`,
+          id: generateSafeId('branch'),
           name: branchName.trim(),
           branchCode: branchCode.trim() || `BR-${branches.length + 1}`,
           address: branchAddress.trim(),
@@ -503,6 +607,10 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
         branches: updatedBranches,
         activeBranchId: activeBranchId || updatedBranches[0]?.id,
         customInvoiceSettings: invoiceSettings,
+        drugLicenseExpiry: shopProfile.drugLicenseExpiry,
+        tradeLicenseExpiry: shopProfile.tradeLicenseExpiry,
+        saasPlan: shopProfile.saasPlan,
+        notice: shopProfile.notice,
       });
       setShowBranchModal(false);
     } finally {
@@ -521,6 +629,10 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
       branches,
       activeBranchId: branchId,
       customInvoiceSettings: invoiceSettings,
+      drugLicenseExpiry: shopProfile.drugLicenseExpiry,
+      tradeLicenseExpiry: shopProfile.tradeLicenseExpiry,
+      saasPlan: shopProfile.saasPlan,
+      notice: shopProfile.notice,
     });
   };
 
@@ -544,6 +656,10 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
       branches: updated,
       activeBranchId: nextActive,
       customInvoiceSettings: invoiceSettings,
+      drugLicenseExpiry: shopProfile.drugLicenseExpiry,
+      tradeLicenseExpiry: shopProfile.tradeLicenseExpiry,
+      saasPlan: shopProfile.saasPlan,
+      notice: shopProfile.notice,
     });
   };
 
@@ -615,6 +731,8 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
     setShowModalPassword(false);
     setShift('সকাল ৯টা - বিকাল ৫টা');
     setCounterName('কাউন্টার ২ (স্টাফ)');
+    setStaffSalary('');
+    setStaffCommissionPct('');
     setShowStaffModal(true);
   };
 
@@ -630,6 +748,8 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
     setShowModalPassword(false);
     setShift(st.shift);
     setCounterName(st.counterName);
+    setStaffSalary(st.salaryBdt ? String(st.salaryBdt) : '');
+    setStaffCommissionPct(st.commissionPct ? String(st.commissionPct) : '');
     setShowStaffModal(true);
   };
 
@@ -654,6 +774,9 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
       return;
     }
 
+    const salaryNum = parseFloat(staffSalary);
+    const commNum = parseFloat(staffCommissionPct);
+
     setStaffModalError(null);
     setSavingStaff(true);
     try {
@@ -666,6 +789,8 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
           ...(trimmedPass ? { password: trimmedPass, hasPassword: true } : { hasPassword: editingStaff?.hasPassword ?? true }),
           shift: shift.trim(),
           counterName: counterName.trim(),
+          salaryBdt: Number.isFinite(salaryNum) && salaryNum >= 0 ? salaryNum : undefined,
+          commissionPct: Number.isFinite(commNum) && commNum >= 0 ? commNum : undefined,
           active: true,
         },
         editingStaff?.id
@@ -801,6 +926,19 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
 
         <button
           type="button"
+          onClick={() => setActiveTab('expenses')}
+          className={`min-h-[40px] flex items-center gap-2 px-4 py-2 text-xs font-bold whitespace-nowrap shrink-0 rounded-xl transition-colors cursor-pointer ${
+            activeTab === 'expenses'
+              ? 'bg-[#153D32] text-[#45EBBE] border border-emerald-700/50'
+              : 'text-emerald-200/70 hover:text-white hover:bg-[#112620]'
+          }`}
+        >
+          <Wallet className="w-4 h-4 text-[#3BE5B9]" />
+          <span>দৈনিক খরচ খাতা ({expenses.length})</span>
+        </button>
+
+        <button
+          type="button"
           onClick={() => setActiveTab('branches')}
           className={`min-h-[40px] flex items-center gap-2 px-4 py-2 text-xs font-bold whitespace-nowrap shrink-0 rounded-xl transition-colors cursor-pointer ${
             activeTab === 'branches'
@@ -809,7 +947,7 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
           }`}
         >
           <Building2 className="w-4 h-4 text-[#3BE5B9]" />
-          <span>প্রতিষ্ঠান ও শাখা ({branches.length})</span>
+          <span>প্রতিষ্ঠান, লাইসেন্স ও শাখা ({branches.length})</span>
         </button>
 
         <button
@@ -980,6 +1118,13 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
                         <td className="py-3 px-3 text-emerald-100/80">
                           <div>{st.counterName}</div>
                           <div className="text-[11px] text-emerald-200/55">{st.shift}</div>
+                          {(st.salaryBdt || st.commissionPct) ? (
+                            <div className="text-[10.5px] font-mono text-[#45EBBE] mt-0.5">
+                              {st.salaryBdt ? `বেতন: ৳${st.salaryBdt}` : ''}
+                              {st.salaryBdt && st.commissionPct ? ' · ' : ''}
+                              {st.commissionPct ? `কমিশন: ${st.commissionPct}%` : ''}
+                            </div>
+                          ) : null}
                         </td>
 
                         <td className="py-3 px-3 text-right font-mono tabular-nums">
@@ -1049,6 +1194,84 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
               </table>
             </div>
           </div>
+
+          {/* Daily Staff Attendance Strip */}
+          {onMarkAttendance && (
+            <div className="bg-[#112620] border border-emerald-800/50 rounded-2xl p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                    <Clock className="w-4 h-4 text-[#45EBBE]" />
+                    দৈনিক স্টাফ হাজিরা ({new Date().toISOString().slice(0, 10)})
+                  </h3>
+                  <p className="text-xs text-emerald-200/65">
+                    প্রতিদিন স্টাফদের উপস্থিতি (Present / Late / Absent / Leave) রেকর্ড করুন
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                {staffList.map((st) => {
+                  const todayStr = new Date().toISOString().slice(0, 10);
+                  const rec = attendance.find(
+                    (a) => a.staffId === st.id && a.dateStr === todayStr
+                  );
+                  return (
+                    <div
+                      key={st.id}
+                      className="p-3 rounded-xl bg-[#0E201B] border border-emerald-800/50 flex flex-wrap items-center justify-between gap-2 text-xs"
+                    >
+                      <div>
+                        <div className="font-bold text-white">
+                          {isMandatoryOwner(st) ? 'Owner' : st.name}
+                        </div>
+                        <div className="text-[11px] text-emerald-200/60">
+                          {rec ? `চেক-ইন: ${rec.checkInTime || '-'} · ${rec.status}` : 'আজ হাজিরা মার্ক হয়নি'}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        {(
+                          [
+                            { id: 'present', label: 'উপস্থিত' },
+                            { id: 'late', label: 'বিলম্ব' },
+                            { id: 'absent', label: 'অনুপস্থিত' },
+                            { id: 'leave', label: 'ছুটি' },
+                          ] as const
+                        ).map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() =>
+                              onMarkAttendance({
+                                staffId: st.id,
+                                staffName: isMandatoryOwner(st) ? 'Owner' : st.name,
+                                dateStr: todayStr,
+                                status: opt.id,
+                                checkInTime:
+                                  opt.id === 'present' || opt.id === 'late'
+                                    ? new Date().toLocaleTimeString('en-GB', {
+                                        hour: '2-digit',
+                                        minute: '2-digit',
+                                      })
+                                    : undefined,
+                              })
+                            }
+                            className={`px-2 py-1 rounded-lg text-[10.5px] font-bold border cursor-pointer ${
+                              rec?.status === opt.id
+                                ? 'bg-[#24CFA4] text-[#042A21] border-[#24CFA4]'
+                                : 'bg-[#0A1915] text-emerald-200/75 border-emerald-800/60 hover:text-white'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -1283,6 +1506,122 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
         </div>
       )}
 
+      {/* TAB 1C: DAILY OPERATING EXPENSES (দৈনিক খরচ খাতা) */}
+      {activeTab === 'expenses' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          <div className="lg:col-span-5 bg-[#112620] border border-emerald-800/50 rounded-2xl p-5 space-y-4">
+            <div>
+              <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                <Receipt className="w-4 h-4 text-[#45EBBE]" />
+                নতুন পরিচালন খরচ এন্ট্রি
+              </h3>
+              <p className="text-xs text-emerald-200/65 mt-0.5">
+                দোকান ভাড়া, বিদ্যুৎ বিল, স্টাফ বেতন বা অন্যান্য খরচ যোগ করলে নিট লাভ স্বয়ংক্রিয়ভাবে সমন্বয় হবে
+              </p>
+            </div>
+            <form onSubmit={handleCreateExpenseSubmit} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold text-emerald-200/80 mb-1">তারিখ</label>
+                <input
+                  type="date"
+                  value={expDate}
+                  onChange={(e) => setExpDate(e.target.value)}
+                  className="w-full px-3 py-2 bg-[#0A1915] border border-emerald-800/70 text-white rounded-xl font-mono focus:border-[#24CFA4] focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-emerald-200/80 mb-1">খরচের খাত *</label>
+                <select
+                  value={expCategory}
+                  onChange={(e) => setExpCategory(e.target.value as ShopExpense['category'])}
+                  className="w-full px-3 py-2 bg-[#0A1915] border border-emerald-800/70 text-white rounded-xl focus:border-[#24CFA4] focus:outline-none"
+                >
+                  <option value="দোকান ভাড়া">দোকান ভাড়া</option>
+                  <option value="বিদ্যুৎ বিল">বিদ্যুৎ বিল</option>
+                  <option value="স্টাফ বেতন">স্টাফ বেতন</option>
+                  <option value="পরিবহন">পরিবহন</option>
+                  <option value="ডেন্টাল সামগ্রী">ডেন্টাল সামগ্রী</option>
+                  <option value="অন্যান্য">অন্যান্য</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold text-emerald-200/80 mb-1">টাকার পরিমাণ (৳) *</label>
+                <input
+                  type="number"
+                  required
+                  min="1"
+                  step="any"
+                  value={expAmount}
+                  onChange={(e) => setExpAmount(e.target.value)}
+                  placeholder="যেমন: 1500"
+                  className="w-full px-3 py-2 bg-[#0A1915] border border-emerald-800/70 text-white rounded-xl font-mono focus:border-[#24CFA4] focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-emerald-200/80 mb-1">বিবরণ / নোট</label>
+                <input
+                  type="text"
+                  value={expNote}
+                  onChange={(e) => setExpNote(e.target.value)}
+                  placeholder="যেমন: নভেম্বর মাসের বিদ্যুৎ বিল"
+                  className="w-full px-3 py-2 bg-[#0A1915] border border-emerald-800/70 text-white rounded-xl focus:border-[#24CFA4] focus:outline-none"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={savingExpense || !onCreateExpense}
+                className="w-full py-2.5 bg-[#24CFA4] hover:bg-[#1EC097] text-[#042A21] font-extrabold rounded-xl flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <Plus className="w-4 h-4" />
+                <span>{savingExpense ? 'যোগ হচ্ছে...' : 'খরচ লিপিবদ্ধ করুন'}</span>
+              </button>
+            </form>
+          </div>
+
+          <div className="lg:col-span-7 bg-[#112620] border border-emerald-800/50 rounded-2xl overflow-hidden">
+            <div className="p-4 border-b border-emerald-800/50 bg-[#0E201B] flex items-center justify-between">
+              <h3 className="text-sm font-bold text-white">খরচের তালিকা ({expenses.length}টি)</h3>
+              <span className="text-xs font-mono font-bold text-rose-300">
+                মোট: ৳{expenses.reduce((s, e) => s + (e.amount || 0), 0).toFixed(2)}
+              </span>
+            </div>
+            <div className="divide-y divide-emerald-800/40 max-h-[460px] overflow-y-auto">
+              {expenses.length === 0 ? (
+                <div className="py-12 text-center text-xs text-emerald-200/60">
+                  এখনো কোনো খরচ এন্ট্রি করা হয়নি।
+                </div>
+              ) : (
+                expenses.map((exp) => (
+                  <div key={exp.id} className="p-3.5 flex items-center justify-between gap-3 text-xs">
+                    <div>
+                      <div className="font-bold text-white">{exp.category}</div>
+                      <div className="text-[11px] text-emerald-200/65">
+                        {exp.dateStr} · {exp.note} · এন্ট্রি: {exp.paidBy}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="font-mono font-extrabold text-rose-300 text-sm">
+                        ৳{exp.amount.toFixed(2)}
+                      </span>
+                      {onDeleteExpense && (
+                        <button
+                          type="button"
+                          onClick={() => onDeleteExpense(exp.id)}
+                          className="p-1.5 text-rose-400 hover:bg-rose-950/70 rounded-lg cursor-pointer"
+                          title="মুছে ফেলুন"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* TAB 2: MULTI-INSTITUTION / BRANCHES MANAGEMENT */}
       {activeTab === 'branches' && (
         <div className="space-y-5">
@@ -1420,6 +1759,83 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
                 </div>
               );
             })}
+          </div>
+
+          {/* License Expiry, SaaS Plan & Accessibility Settings Card */}
+          <div className="bg-[#112620] border border-emerald-800/50 rounded-2xl p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                  <Settings className="w-4 h-4 text-[#3BE5B9]" />
+                  লাইসেন্স নবায়ন, SaaS প্ল্যান ও অ্যাক্সেসিবিলিটি
+                </h3>
+                <p className="text-xs text-emerald-200/70 mt-0.5">
+                  ড্রাগ ও ট্রেড লাইসেন্সের মেয়াদ শেষ হওয়ার ৬০ দিন আগে ড্যাশবোর্ডে সতর্কবার্তা দেখাবে
+                </p>
+              </div>
+              {onToggleAccessibilityMode && (
+                <button
+                  type="button"
+                  onClick={onToggleAccessibilityMode}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-extrabold border cursor-pointer transition-colors ${
+                    accessibilityMode
+                      ? 'bg-[#24CFA4] text-[#042A21] border-[#24CFA4]'
+                      : 'bg-[#0A1915] text-emerald-100 border-emerald-700/60 hover:bg-[#153D32]'
+                  }`}
+                >
+                  {accessibilityMode ? '✓ বড় ফন্ট ও হাই-কন্ট্রাস্ট চালু' : 'বড় ফন্ট ও হাই-কন্ট্রাস্ট চালু করুন'}
+                </button>
+              )}
+            </div>
+
+            <form onSubmit={handleSaveComplianceAndPlan} className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs items-end">
+              <div>
+                <label className="block font-semibold text-emerald-200/80 mb-1">
+                  ড্রাগ লাইসেন্স নবায়ন তারিখ
+                </label>
+                <input
+                  type="date"
+                  value={drugLicenseExpiry}
+                  onChange={(e) => setDrugLicenseExpiry(e.target.value)}
+                  className="w-full px-3 py-2 bg-[#0A1915] border border-emerald-800/70 text-white rounded-xl font-mono focus:border-[#24CFA4] focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-emerald-200/80 mb-1">
+                  ট্রেড লাইসেন্স নবায়ন তারিখ
+                </label>
+                <input
+                  type="date"
+                  value={tradeLicenseExpiry}
+                  onChange={(e) => setTradeLicenseExpiry(e.target.value)}
+                  className="w-full px-3 py-2 bg-[#0A1915] border border-emerald-800/70 text-white rounded-xl font-mono focus:border-[#24CFA4] focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-emerald-200/80 mb-1">
+                  SaaS সাবস্ক্রিপশন প্ল্যান
+                </label>
+                <select
+                  value={saasTier}
+                  onChange={(e) => setSaasTier(e.target.value as ShopSaasPlan['tier'])}
+                  className="w-full px-3 py-2 bg-[#0A1915] border border-emerald-800/70 text-white rounded-xl focus:border-[#24CFA4] focus:outline-none"
+                >
+                  <option value="starter">Starter (৳২৯৯/মাস)</option>
+                  <option value="pro">Pro Pharma (৳৬৯৯/মাস)</option>
+                  <option value="enterprise">Enterprise Multi-Branch (৳১৪৯৯/মাস)</option>
+                </select>
+              </div>
+              <button
+                type="submit"
+                disabled={savingCompliance}
+                className="px-4 py-2 bg-[#24CFA4] hover:bg-[#1EC097] text-[#042A21] font-extrabold rounded-xl cursor-pointer disabled:opacity-50"
+              >
+                {savingCompliance ? 'সেভ হচ্ছে...' : 'লাইসেন্স ও প্ল্যান সেভ'}
+              </button>
+            </form>
+            {complianceSavedMsg && (
+              <div className="text-xs font-semibold text-[#45EBBE]">{complianceSavedMsg}</div>
+            )}
           </div>
         </div>
       )}
@@ -1605,7 +2021,7 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
                       onChange={(e) =>
                         setInvoiceSettings({
                           ...invoiceSettings,
-                          sealType: e.target.value as any,
+                          sealType: e.target.value as CustomInvoiceSettings['sealType'],
                           customSealText:
                             e.target.value === 'paid'
                               ? 'PAID · পরিশোধিত'
@@ -2301,7 +2717,7 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
                   <label className="block text-xs font-semibold text-emerald-200/80 mb-1">ভূমিকা / পদবী *</label>
                   <select
                     value={roleTitle}
-                    onChange={(e) => setRoleTitle(e.target.value as any)}
+                    onChange={(e) => setRoleTitle(e.target.value as StaffRoleTitle)}
                     className="w-full px-2.5 py-2 text-xs border border-emerald-800/70 rounded-xl bg-[#0A1915] text-white font-medium focus:border-[#24CFA4] focus:outline-none"
                   >
                     <option value="sub_owner">সাব-মালিক (Sub Owner)</option>
@@ -2381,6 +2797,33 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
                     onChange={(e) => setCounterName(e.target.value)}
                     placeholder="কাউন্টার ২"
                     className="w-full px-3 py-2 text-xs bg-[#0A1915] border border-emerald-800/70 text-white placeholder:text-emerald-200/40 rounded-xl focus:border-[#24CFA4] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-emerald-200/80 mb-1">মাসিক বেতন (৳)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={staffSalary}
+                    onChange={(e) => setStaffSalary(e.target.value)}
+                    placeholder="যেমন: 12000"
+                    className="w-full px-3 py-2 text-xs bg-[#0A1915] border border-emerald-800/70 text-white font-mono placeholder:text-emerald-200/40 rounded-xl focus:border-[#24CFA4] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-emerald-200/80 mb-1">বিক্রয় কমিশন (%)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="0.1"
+                    value={staffCommissionPct}
+                    onChange={(e) => setStaffCommissionPct(e.target.value)}
+                    placeholder="যেমন: 1.5"
+                    className="w-full px-3 py-2 text-xs bg-[#0A1915] border border-emerald-800/70 text-white font-mono placeholder:text-emerald-200/40 rounded-xl focus:border-[#24CFA4] focus:outline-none"
                   />
                 </div>
               </div>

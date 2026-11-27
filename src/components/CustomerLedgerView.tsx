@@ -1,31 +1,50 @@
 import React, { useDeferredValue, useMemo, useRef, useState } from 'react';
 import {
+  Activity,
   BookOpen,
   Building2,
+  CalendarClock,
   CheckCircle2,
   CreditCard,
   Download,
   Edit3,
+  HeartPulse,
   MessageCircle,
+  Plus,
   RotateCcw,
   Search,
   Sparkles,
+  Stethoscope,
   Trash2,
   UserPlus,
   Wallet,
   X,
 } from 'lucide-react';
+import {
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  Tooltip,
+  CartesianGrid,
+  ResponsiveContainer,
+} from 'recharts';
 import { formatCleanMoney, formatTransactionItemsList } from '../data/bdMedicines';
 import {
+  ClinicalAppointment,
   compareTransactionsByDate,
   Customer,
+  DentalClinicalRecord,
   getDueTransactionKind,
+  InvoiceSealType,
   StaffMember,
   SupplierPharmacy,
   Transaction,
 } from '../types';
 import { getAllSupplierDueSummaries, SupplierDueSummary } from '../utils/dueReconciliation';
 import { exportCustomerDueCsv, exportSupplierDueCsv } from '../utils/exportReports';
+import { extractPatientVitalsHistory } from '../utils/pharmacyIntelligence';
+import { generateSafeId } from '../utils/safeId';
 import {
   findMatchingSupplierPharmacy,
   formatWhatsAppPhoneDigits,
@@ -48,6 +67,11 @@ interface CustomerLedgerViewProps {
       totalDue: number;
       creditLimit?: number;
       loyaltyPoints?: number;
+      pricingTier?: 'retail' | 'wholesale';
+      allergies?: string[];
+      chronicConditions?: string[];
+      nextFollowUpDate?: string;
+      dentalRecords?: DentalClinicalRecord[];
     },
     existingId?: string
   ) => Promise<void>;
@@ -69,6 +93,9 @@ interface CustomerLedgerViewProps {
   onRepeatCustomerOrder?: (tx: Transaction) => void;
   onStartEditInvoice?: (tx: Transaction) => void;
   onDeleteTransaction: (tx: Transaction) => Promise<void>;
+  appointments?: ClinicalAppointment[];
+  onSaveAppointment?: (appt: Omit<ClinicalAppointment, 'id' | 'createdAtMs'>) => Promise<void> | void;
+  onUpdateAppointmentStatus?: (id: string, status: ClinicalAppointment['status']) => Promise<void> | void;
 }
 
 export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
@@ -84,8 +111,11 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
   onRepeatCustomerOrder,
   onStartEditInvoice,
   onDeleteTransaction,
+  appointments = [],
+  onSaveAppointment,
+  onUpdateAppointmentStatus,
 }) => {
-  const [ledgerTab, setLedgerTab] = useState<'customer' | 'supplier'>('customer');
+  const [ledgerTab, setLedgerTab] = useState<'customer' | 'supplier' | 'appointments'>('customer');
   const [searchQuery, setSearchQuery] = useState('');
   const deferredSearchQuery = useDeferredValue(searchQuery);
   const [dueFilter, setDueFilter] = useState<'ALL' | 'DUE_ONLY'>('ALL');
@@ -105,7 +135,29 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
   const [custDue, setCustDue] = useState('0');
   const [custCreditLimit, setCustCreditLimit] = useState('');
   const [custLoyaltyPoints, setCustLoyaltyPoints] = useState('0');
+  const [custPricingTier, setCustPricingTier] = useState<'retail' | 'wholesale'>('retail');
+  const [custAllergiesStr, setCustAllergiesStr] = useState('');
+  const [custChronicStr, setCustChronicStr] = useState('');
+  const [custFollowUpDate, setCustFollowUpDate] = useState('');
   const [savingCustomer, setSavingCustomer] = useState(false);
+
+  // Dental treatment inline quick-add state
+  const [showDentalForm, setShowDentalForm] = useState(false);
+  const [dentalTooth, setDentalTooth] = useState('');
+  const [dentalProcedure, setDentalProcedure] = useState('');
+  const [dentalNotes, setDentalNotes] = useState('');
+  const [dentalNextVisit, setDentalNextVisit] = useState('');
+  const [dentalFee, setDentalFee] = useState('');
+  const [dentalPaid, setDentalPaid] = useState('');
+  const [savingDental, setSavingDental] = useState(false);
+
+  // Clinic Appointment Queue states
+  const [apptChamber, setApptChamber] = useState<InvoiceSealType>('dental_care_1');
+  const [apptName, setApptName] = useState('');
+  const [apptPhone, setApptPhone] = useState('');
+  const [apptAge, setApptAge] = useState('');
+  const [apptComplaint, setApptComplaint] = useState('');
+  const [savingAppt, setSavingAppt] = useState(false);
 
   // Collect Due Payment states
   const [collectAmountStr, setCollectAmountStr] = useState('');
@@ -224,6 +276,16 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
       .sort((a, b) => compareTransactionsByDate(a, b, 'desc'));
   }, [transactions, activeSupplier]);
 
+  const vitalsHistory = useMemo(() => {
+    if (!activeCustomer) return [];
+    return extractPatientVitalsHistory(transactions, activeCustomer.id, activeCustomer.phone);
+  }, [transactions, activeCustomer]);
+
+  const waitingAppointmentsCount = useMemo(
+    () => appointments.filter((a) => a.status === 'waiting' || a.status === 'in_consultation').length,
+    [appointments]
+  );
+
   const openAddCustomerModal = () => {
     setEditingCustomer(null);
     setCustName('');
@@ -234,6 +296,10 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
     setCustDue('0');
     setCustCreditLimit('');
     setCustLoyaltyPoints('0');
+    setCustPricingTier('retail');
+    setCustAllergiesStr('');
+    setCustChronicStr('');
+    setCustFollowUpDate('');
     setShowCustModal(true);
   };
 
@@ -247,6 +313,10 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
     setCustDue(String(cust.totalDue));
     setCustCreditLimit(cust.creditLimit ? String(cust.creditLimit) : '');
     setCustLoyaltyPoints(String(cust.loyaltyPoints || 0));
+    setCustPricingTier(cust.pricingTier || 'retail');
+    setCustAllergiesStr((cust.allergies || []).join(', '));
+    setCustChronicStr((cust.chronicConditions || []).join(', '));
+    setCustFollowUpDate(cust.nextFollowUpDate || '');
     setShowCustModal(true);
   };
 
@@ -262,6 +332,14 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
         : dueVal;
       const limitVal = parseFloat(custCreditLimit);
       const loyaltyVal = Math.max(0, parseInt(custLoyaltyPoints, 10) || 0);
+      const allergies = custAllergiesStr
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const chronicConditions = custChronicStr
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
 
       await onSaveCustomer(
         {
@@ -273,12 +351,92 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
           totalDue: dueVal,
           creditLimit: Number.isFinite(limitVal) && limitVal > 0 ? limitVal : undefined,
           loyaltyPoints: loyaltyVal,
+          pricingTier: custPricingTier,
+          allergies,
+          chronicConditions,
+          nextFollowUpDate: custFollowUpDate.trim() || undefined,
+          dentalRecords: editingCustomer?.dentalRecords,
         },
         editingCustomer?.id
       );
       setShowCustModal(false);
     } finally {
       setSavingCustomer(false);
+    }
+  };
+
+  const handleSaveDentalRecord = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeCustomer || !dentalProcedure.trim()) return;
+    setSavingDental(true);
+    try {
+      const todayStr = new Date().toISOString().slice(0, 10);
+      const feeNum = parseFloat(dentalFee);
+      const paidNum = parseFloat(dentalPaid);
+      const newRec: DentalClinicalRecord = {
+        id: generateSafeId('dental'),
+        dateStr: todayStr,
+        toothNumber: dentalTooth.trim() || undefined,
+        procedure: dentalProcedure.trim(),
+        notes: dentalNotes.trim() || undefined,
+        nextVisitDate: dentalNextVisit.trim() || undefined,
+        feeBdt: Number.isFinite(feeNum) ? feeNum : undefined,
+        paidBdt: Number.isFinite(paidNum) ? paidNum : undefined,
+      };
+      const nextRecords = [newRec, ...(activeCustomer.dentalRecords || [])];
+      await onSaveCustomer(
+        {
+          name: activeCustomer.name,
+          phone: activeCustomer.phone,
+          address: activeCustomer.address,
+          totalPurchased: activeCustomer.totalPurchased,
+          totalPaid: activeCustomer.totalPaid,
+          totalDue: activeCustomer.totalDue,
+          creditLimit: activeCustomer.creditLimit,
+          loyaltyPoints: activeCustomer.loyaltyPoints,
+          pricingTier: activeCustomer.pricingTier,
+          allergies: activeCustomer.allergies,
+          chronicConditions: activeCustomer.chronicConditions,
+          nextFollowUpDate: dentalNextVisit.trim() || activeCustomer.nextFollowUpDate,
+          dentalRecords: nextRecords,
+        },
+        activeCustomer.id
+      );
+      setDentalTooth('');
+      setDentalProcedure('');
+      setDentalNotes('');
+      setDentalNextVisit('');
+      setDentalFee('');
+      setDentalPaid('');
+      setShowDentalForm(false);
+    } finally {
+      setSavingDental(false);
+    }
+  };
+
+  const handleCreateAppointmentSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onSaveAppointment || !apptName.trim() || !apptPhone.trim()) return;
+    setSavingAppt(true);
+    try {
+      const todayStr = new Date().toISOString().slice(0, 10);
+      const todayCount = appointments.filter((a) => a.dateStr === todayStr).length;
+      await onSaveAppointment({
+        serialNo: todayCount + 1,
+        dateStr: todayStr,
+        chamber: apptChamber,
+        patientName: apptName.trim(),
+        patientPhone: apptPhone.trim(),
+        patientAge: apptAge.trim() || undefined,
+        complaint: apptComplaint.trim() || undefined,
+        status: 'waiting',
+      });
+      setApptName('');
+      setApptPhone('');
+      setApptAge('');
+      setApptComplaint('');
+    } finally {
+      setSavingAppt(false);
     }
   };
 
@@ -357,9 +515,9 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
 
   return (
     <div className="space-y-5 text-emerald-50">
-      {/* Top Mode Switcher: Customer Receivable vs Supplier Payable + CSV Export */}
+      {/* Top Mode Switcher: Customer Receivable vs Supplier Payable vs Clinic Appointments + CSV Export */}
       <div className="flex flex-wrap items-center justify-between gap-3 bg-[#112620] border border-emerald-800/50 rounded-2xl p-3">
-        <div className="inline-flex items-center gap-1 bg-[#0A1915] border border-emerald-800/60 p-1 rounded-xl">
+        <div className="inline-flex flex-wrap items-center gap-1 bg-[#0A1915] border border-emerald-800/60 p-1 rounded-xl">
           <button
             type="button"
             onClick={() => setLedgerTab('customer')}
@@ -384,14 +542,26 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
             <Building2 className="w-3.5 h-3.5" />
             <span>সাপ্লায়ার বাকি খাতা ({supplierPayableTotals.supplierCount})</span>
           </button>
+          <button
+            type="button"
+            onClick={() => setLedgerTab('appointments')}
+            className={`px-3.5 py-2 text-xs font-bold rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 ${
+              ledgerTab === 'appointments'
+                ? 'bg-[#24CFA4] text-[#042A21]'
+                : 'text-emerald-200/80 hover:text-white'
+            }`}
+          >
+            <Stethoscope className="w-3.5 h-3.5" />
+            <span>ক্লিনিক সিরিয়াল ({waitingAppointmentsCount})</span>
+          </button>
         </div>
 
         <button
           type="button"
           onClick={() =>
-            ledgerTab === 'customer'
-              ? exportCustomerDueCsv(customers)
-              : exportSupplierDueCsv(supplierDueSummaries)
+            ledgerTab === 'supplier'
+              ? exportSupplierDueCsv(supplierDueSummaries)
+              : exportCustomerDueCsv(customers)
           }
           className="px-3.5 py-2 text-xs font-bold text-[#45EBBE] bg-[#153D32] hover:bg-[#1B4E40] border border-emerald-700/60 rounded-xl flex items-center gap-1.5 cursor-pointer transition-colors"
         >
@@ -400,7 +570,161 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
         </button>
       </div>
 
-      {ledgerTab === 'supplier' ? (
+      {ledgerTab === 'appointments' ? (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          {/* New Appointment Form */}
+          <div className="lg:col-span-5 bg-[#112620] border border-emerald-800/50 rounded-2xl p-5 space-y-4">
+            <div>
+              <h2 className="text-base font-bold text-white flex items-center gap-2">
+                <CalendarClock className="w-4 h-4 text-[#45EBBE]" />
+                নতুন রোগীর ক্লিনিক / ডেন্টাল সিরিয়াল
+              </h2>
+              <p className="text-xs text-emerald-200/70 mt-0.5">
+                চেম্বার ভিত্তিক রোগীর সিরিয়াল ও সাক্ষাৎ কিউ পরিচালনা করুন
+              </p>
+            </div>
+            <form onSubmit={handleCreateAppointmentSubmit} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold text-emerald-200/80 mb-1">চেম্বার নির্বাচন *</label>
+                <select
+                  value={apptChamber}
+                  onChange={(e) => setApptChamber(e.target.value as InvoiceSealType)}
+                  className="w-full px-3 py-2 bg-[#0A1915] border border-emerald-800/70 text-white rounded-xl focus:border-[#24CFA4] focus:outline-none"
+                >
+                  <option value="dental_care_1">ইকবাল ডেন্টাল কেয়ার-১ (নতুনহাট)</option>
+                  <option value="dental_care_2">ইকবাল ডেন্টাল কেয়ার-২ (ওদারহাট)</option>
+                  <option value="iqbal_pharmacy">ইকবাল ফার্মেসী কনসালটেশন</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold text-emerald-200/80 mb-1">রোগীর নাম *</label>
+                <input
+                  type="text"
+                  required
+                  value={apptName}
+                  onChange={(e) => setApptName(e.target.value)}
+                  placeholder="রোগীর পূর্ণ নাম"
+                  className="w-full px-3 py-2 bg-[#0A1915] border border-emerald-800/70 text-white rounded-xl focus:border-[#24CFA4] focus:outline-none"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block font-semibold text-emerald-200/80 mb-1">মোবাইল *</label>
+                  <input
+                    type="text"
+                    required
+                    value={apptPhone}
+                    onChange={(e) => setApptPhone(e.target.value)}
+                    placeholder="017XXXXXXXX"
+                    className="w-full px-3 py-2 bg-[#0A1915] border border-emerald-800/70 text-white rounded-xl font-mono focus:border-[#24CFA4] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-emerald-200/80 mb-1">বয়স</label>
+                  <input
+                    type="text"
+                    value={apptAge}
+                    onChange={(e) => setApptAge(e.target.value)}
+                    placeholder="যেমন: ৩২ বছর"
+                    className="w-full px-3 py-2 bg-[#0A1915] border border-emerald-800/70 text-white rounded-xl focus:border-[#24CFA4] focus:outline-none"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block font-semibold text-emerald-200/80 mb-1">সমস্যা / বিবরণ</label>
+                <input
+                  type="text"
+                  value={apptComplaint}
+                  onChange={(e) => setApptComplaint(e.target.value)}
+                  placeholder="যেমন: দাঁতে ব্যথা, স্কেলিং, চেকআপ"
+                  className="w-full px-3 py-2 bg-[#0A1915] border border-emerald-800/70 text-white rounded-xl focus:border-[#24CFA4] focus:outline-none"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={savingAppt || !onSaveAppointment}
+                className="w-full py-2.5 bg-[#24CFA4] hover:bg-[#1EC097] text-[#042A21] font-extrabold rounded-xl flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <Plus className="w-4 h-4" />
+                <span>{savingAppt ? 'যুক্ত হচ্ছে...' : 'সিরিয়াল যুক্ত করুন'}</span>
+              </button>
+            </form>
+          </div>
+
+          {/* Appointment Queue List */}
+          <div className="lg:col-span-7 bg-[#112620] border border-emerald-800/50 rounded-2xl overflow-hidden">
+            <div className="p-4 border-b border-emerald-800/50 bg-[#0E241E] flex items-center justify-between">
+              <h3 className="text-sm font-bold text-white">আজকের ও চলমান সিরিয়াল তালিকা ({appointments.length}টি)</h3>
+            </div>
+            <div className="divide-y divide-emerald-800/40 max-h-[520px] overflow-y-auto">
+              {appointments.length === 0 ? (
+                <div className="py-12 text-center text-xs text-emerald-200/60">
+                  এখনো কোনো ক্লিনিক সিরিয়াল নেওয়া হয়নি।
+                </div>
+              ) : (
+                appointments.map((appt) => (
+                  <div key={appt.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="px-2 py-0.5 rounded-lg bg-[#24CFA4] text-[#042A21] font-mono text-xs font-extrabold">
+                          #{appt.serialNo}
+                        </span>
+                        <span className="font-bold text-sm text-white">{appt.patientName}</span>
+                        {appt.patientAge && (
+                          <span className="text-xs text-emerald-200/70">({appt.patientAge})</span>
+                        )}
+                        <span className="px-2 py-0.5 rounded bg-[#0A1915] border border-emerald-800/60 text-[10px] text-[#45EBBE]">
+                          {appt.chamber === 'dental_care_1'
+                            ? 'ডেন্টাল কেয়ার-১'
+                            : appt.chamber === 'dental_care_2'
+                            ? 'ডেন্টাল কেয়ার-২'
+                            : 'ফার্মেসী চেম্বার'}
+                        </span>
+                      </div>
+                      <div className="text-xs font-mono text-emerald-200/75">
+                        {appt.patientPhone} · {appt.dateStr}
+                        {appt.complaint ? ` · ${appt.complaint}` : ''}
+                      </div>
+                    </div>
+
+                    {onUpdateAppointmentStatus && (
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                        {(
+                          [
+                            { id: 'waiting', label: 'অপেক্ষমান' },
+                            { id: 'in_consultation', label: 'ভেতরে' },
+                            { id: 'completed', label: 'সম্পন্ন' },
+                            { id: 'cancelled', label: 'বাতিল' },
+                          ] as const
+                        ).map((st) => (
+                          <button
+                            key={st.id}
+                            type="button"
+                            onClick={() => onUpdateAppointmentStatus(appt.id, st.id)}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer border transition-colors ${
+                              appt.status === st.id
+                                ? st.id === 'completed'
+                                  ? 'bg-[#24CFA4] text-[#042A21] border-[#24CFA4]'
+                                  : st.id === 'in_consultation'
+                                  ? 'bg-sky-500 text-white border-sky-400'
+                                  : st.id === 'cancelled'
+                                  ? 'bg-rose-600 text-white border-rose-500'
+                                  : 'bg-amber-400 text-[#042A21] border-amber-300'
+                                : 'bg-[#0A1915] text-emerald-200/75 border-emerald-800/60 hover:text-white'
+                            }`}
+                          >
+                            {st.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      ) : ledgerTab === 'supplier' ? (
         <div className="space-y-5">
           {/* Supplier Payable Summary Strip */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
@@ -850,6 +1174,15 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
                           {activeCustomer.address}
                         </div>
                         <div className="flex flex-wrap items-center gap-2 mt-2">
+                          <span
+                            className={`px-2 py-0.5 rounded text-[11px] font-bold border ${
+                              activeCustomer.pricingTier === 'wholesale'
+                                ? 'bg-sky-950/70 border-sky-700/60 text-sky-300'
+                                : 'bg-[#0A1915] border-emerald-800/60 text-emerald-200'
+                            }`}
+                          >
+                            {activeCustomer.pricingTier === 'wholesale' ? 'পাইকারি ক্রেতা (Wholesale)' : 'খুচরা ক্রেতা (Retail)'}
+                          </span>
                           <span className="px-2 py-0.5 bg-[#0A1915] border border-emerald-800/60 rounded text-[11px] font-mono text-[#45EBBE] inline-flex items-center gap-1">
                             <Sparkles className="w-3 h-3" />
                             লয়্যালটি পয়েন্ট: {activeCustomer.loyaltyPoints || 0}
@@ -859,6 +1192,27 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
                               বাকির সীমা: ৳{activeCustomer.creditLimit}
                             </span>
                           ) : null}
+                          {activeCustomer.nextFollowUpDate && (
+                            <span className="px-2 py-0.5 bg-[#153D32] border border-emerald-700/60 rounded text-[11px] font-mono text-[#45EBBE]">
+                              ফলো-আপ: {activeCustomer.nextFollowUpDate}
+                            </span>
+                          )}
+                          {(activeCustomer.allergies || []).map((al) => (
+                            <span
+                              key={al}
+                              className="px-2 py-0.5 bg-rose-950/80 border border-rose-700/60 rounded text-[11px] font-bold text-rose-200"
+                            >
+                              অ্যালার্জি: {al}
+                            </span>
+                          ))}
+                          {(activeCustomer.chronicConditions || []).map((ch) => (
+                            <span
+                              key={ch}
+                              className="px-2 py-0.5 bg-amber-950/70 border border-amber-700/60 rounded text-[11px] font-semibold text-amber-200"
+                            >
+                              {ch}
+                            </span>
+                          ))}
                           {activeCustomerDueWaHref && activeCustomer.totalDue > 0 && (
                             <a
                               href={activeCustomerDueWaHref}
@@ -966,6 +1320,145 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
                         {activeStaff.roleTitle === 'owner' ? 'Owner' : activeStaff.name})।
                       </div>
                     )}
+                  </div>
+
+                  {/* Patient Vitals Trend & Dental Treatment Log */}
+                  <div className="p-4 border-b border-emerald-800/50 bg-[#0D1E19] space-y-4">
+                    {vitalsHistory.length > 0 && (
+                      <div className="bg-[#112620] border border-emerald-800/50 rounded-xl p-3 space-y-2">
+                        <div className="text-xs font-bold text-white flex items-center gap-1.5">
+                          <HeartPulse className="w-4 h-4 text-[#45EBBE]" />
+                          রোগীর ভাইটালস ট্রেন্ড (BP / Pulse / Sugar / Weight)
+                        </div>
+                        <div className="h-[170px] w-full">
+                          <ResponsiveContainer width="100%" height="100%">
+                            <LineChart data={vitalsHistory}>
+                              <CartesianGrid strokeDasharray="3 3" stroke="#134E4A" opacity={0.4} />
+                              <XAxis dataKey="dateStr" stroke="#A7F3D0" fontSize={10} />
+                              <YAxis stroke="#A7F3D0" fontSize={10} />
+                              <Tooltip
+                                contentStyle={{
+                                  backgroundColor: '#0A1915',
+                                  borderColor: '#15803D',
+                                  borderRadius: '10px',
+                                  color: '#ECFDF5',
+                                  fontSize: '11px',
+                                }}
+                              />
+                              <Line type="monotone" dataKey="bpSystolic" name="BP (Systolic)" stroke="#24CFA4" strokeWidth={2} dot={{ r: 3 }} />
+                              <Line type="monotone" dataKey="pulse" name="Pulse" stroke="#38BDF8" strokeWidth={2} dot={{ r: 3 }} />
+                              <Line type="monotone" dataKey="sugar" name="Sugar" stroke="#FBBF24" strokeWidth={2} dot={{ r: 3 }} />
+                              <Line type="monotone" dataKey="weight" name="Weight (kg)" stroke="#F472B6" strokeWidth={2} dot={{ r: 3 }} />
+                            </LineChart>
+                          </ResponsiveContainer>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Dental Treatment Continuity Log */}
+                    <div className="bg-[#112620] border border-emerald-800/50 rounded-xl p-3 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="text-xs font-bold text-white flex items-center gap-1.5">
+                          <Activity className="w-4 h-4 text-[#45EBBE]" />
+                          ডেন্টাল চিকিৎসা রেকর্ড ও পরবর্তী ভিজিট ({(activeCustomer.dentalRecords || []).length}টি)
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setShowDentalForm((p) => !p)}
+                          className="px-2.5 py-1 bg-[#153D32] hover:bg-[#1B4E40] text-[#45EBBE] border border-emerald-700/60 rounded-lg text-[11px] font-bold cursor-pointer"
+                        >
+                          {showDentalForm ? 'ফর্ম বন্ধ' : '+ চিকিৎসা রেকর্ড যোগ'}
+                        </button>
+                      </div>
+
+                      {showDentalForm && (
+                        <form onSubmit={handleSaveDentalRecord} className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-2 border-t border-emerald-800/40 text-xs">
+                          <input
+                            type="text"
+                            value={dentalTooth}
+                            onChange={(e) => setDentalTooth(e.target.value)}
+                            placeholder="দাঁত নং (যেমন: #16)"
+                            className="px-2.5 py-1.5 bg-[#0A1915] border border-emerald-800/70 rounded-lg text-white focus:border-[#24CFA4] focus:outline-none"
+                          />
+                          <input
+                            type="text"
+                            required
+                            value={dentalProcedure}
+                            onChange={(e) => setDentalProcedure(e.target.value)}
+                            placeholder="প্রসিডিউর * (যেমন: RCT, Scaling)"
+                            className="px-2.5 py-1.5 bg-[#0A1915] border border-emerald-800/70 rounded-lg text-white focus:border-[#24CFA4] focus:outline-none col-span-1 sm:col-span-2"
+                          />
+                          <input
+                            type="date"
+                            value={dentalNextVisit}
+                            onChange={(e) => setDentalNextVisit(e.target.value)}
+                            title="পরবর্তী ভিজিট তারিখ"
+                            className="px-2.5 py-1.5 bg-[#0A1915] border border-emerald-800/70 rounded-lg text-white font-mono focus:border-[#24CFA4] focus:outline-none"
+                          />
+                          <input
+                            type="number"
+                            min="0"
+                            value={dentalFee}
+                            onChange={(e) => setDentalFee(e.target.value)}
+                            placeholder="ফি (৳)"
+                            className="px-2.5 py-1.5 bg-[#0A1915] border border-emerald-800/70 rounded-lg text-white font-mono focus:border-[#24CFA4] focus:outline-none"
+                          />
+                          <input
+                            type="number"
+                            min="0"
+                            value={dentalPaid}
+                            onChange={(e) => setDentalPaid(e.target.value)}
+                            placeholder="জমা (৳)"
+                            className="px-2.5 py-1.5 bg-[#0A1915] border border-emerald-800/70 rounded-lg text-white font-mono focus:border-[#24CFA4] focus:outline-none"
+                          />
+                          <input
+                            type="text"
+                            value={dentalNotes}
+                            onChange={(e) => setDentalNotes(e.target.value)}
+                            placeholder="নোট..."
+                            className="px-2.5 py-1.5 bg-[#0A1915] border border-emerald-800/70 rounded-lg text-white focus:border-[#24CFA4] focus:outline-none col-span-2"
+                          />
+                          <button
+                            type="submit"
+                            disabled={savingDental}
+                            className="px-3 py-1.5 bg-[#24CFA4] hover:bg-[#1EC097] text-[#042A21] font-extrabold rounded-lg cursor-pointer disabled:opacity-50"
+                          >
+                            {savingDental ? 'সংরক্ষণ হচ্ছে...' : 'রেকর্ড সেভ'}
+                          </button>
+                        </form>
+                      )}
+
+                      {(activeCustomer.dentalRecords || []).length > 0 && (
+                        <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                          {(activeCustomer.dentalRecords || []).map((rec) => (
+                            <div
+                              key={rec.id}
+                              className="p-2 rounded-lg bg-[#0A1915] border border-emerald-800/50 flex items-center justify-between gap-2 text-xs"
+                            >
+                              <div>
+                                <div className="font-bold text-white">
+                                  {rec.toothNumber ? `[${rec.toothNumber}] ` : ''}
+                                  {rec.procedure}
+                                </div>
+                                <div className="text-[11px] text-emerald-200/65">
+                                  তারিখ: {rec.dateStr}
+                                  {rec.nextVisitDate ? ` · পরবর্তী ভিজিট: ${rec.nextVisitDate}` : ''}
+                                  {rec.notes ? ` · ${rec.notes}` : ''}
+                                </div>
+                              </div>
+                              {rec.feeBdt !== undefined && (
+                                <div className="text-right font-mono shrink-0">
+                                  <div className="font-bold text-[#45EBBE]">ফি: ৳{rec.feeBdt}</div>
+                                  {rec.paidBdt !== undefined && (
+                                    <div className="text-[10px] text-emerald-200/70">জমা: ৳{rec.paidBdt}</div>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   </div>
 
                   {/* Chronological Transaction Ledger Table */}
@@ -1248,6 +1741,60 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
                     value={custLoyaltyPoints}
                     onChange={(e) => setCustLoyaltyPoints(e.target.value)}
                     className="w-full px-2.5 py-2 text-xs font-mono tabular-nums bg-[#0A1915] text-white border border-emerald-800/60 rounded-xl focus:border-[#24CFA4] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-xs font-medium text-emerald-200/80 mb-1">
+                    ক্রেতার ধরন (Pricing Tier)
+                  </label>
+                  <select
+                    value={custPricingTier}
+                    onChange={(e) => setCustPricingTier(e.target.value as 'retail' | 'wholesale')}
+                    className="w-full px-2.5 py-2 text-xs bg-[#0A1915] text-white border border-emerald-800/60 rounded-xl focus:border-[#24CFA4] focus:outline-none"
+                  >
+                    <option value="retail">খুচরা (Retail)</option>
+                    <option value="wholesale">পাইকারি (Wholesale)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-emerald-200/80 mb-1">
+                    পরবর্তী ফলো-আপ তারিখ
+                  </label>
+                  <input
+                    type="date"
+                    value={custFollowUpDate}
+                    onChange={(e) => setCustFollowUpDate(e.target.value)}
+                    className="w-full px-2.5 py-2 text-xs font-mono bg-[#0A1915] text-white border border-emerald-800/60 rounded-xl focus:border-[#24CFA4] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-xs font-medium text-emerald-200/80 mb-1">
+                    ওষুধ অ্যালার্জি (কমা দিয়ে লিখুন)
+                  </label>
+                  <input
+                    type="text"
+                    value={custAllergiesStr}
+                    onChange={(e) => setCustAllergiesStr(e.target.value)}
+                    placeholder="যেমন: Penicillin, Sulfa"
+                    className="w-full px-2.5 py-2 text-xs bg-[#0A1915] text-white border border-emerald-800/60 rounded-xl focus:border-[#24CFA4] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-emerald-200/80 mb-1">
+                    দীর্ঘমেয়াদী রোগ (কমা দিয়ে)
+                  </label>
+                  <input
+                    type="text"
+                    value={custChronicStr}
+                    onChange={(e) => setCustChronicStr(e.target.value)}
+                    placeholder="যেমন: Diabetes, Hypertension"
+                    className="w-full px-2.5 py-2 text-xs bg-[#0A1915] text-white border border-emerald-800/60 rounded-xl focus:border-[#24CFA4] focus:outline-none"
                   />
                 </div>
               </div>

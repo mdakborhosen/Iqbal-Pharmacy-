@@ -152,3 +152,35 @@ export function exportAuditLogsCsv(logs: AuditLogEntry[]): void {
   ]);
   downloadUtf8BomCsv(`iqbal-pharmacy-audit-log-${dateStr}.csv`, headers, rows);
 }
+
+export function exportVatReturnCsv(transactions: Transaction[], monthPrefix?: string): void {
+  const dateStr = new Date().toISOString().slice(0, 10);
+  const filtered = monthPrefix
+    ? transactions.filter((t) => (t.dateStr || '').startsWith(monthPrefix))
+    : transactions;
+  const headers = [
+    'তারিখ',
+    'ধরণ (Sale/Purchase)',
+    'ইনভয়েস নং',
+    'ক্রেতা/সাপ্লায়ার',
+    'মূল বিল (Subtotal)',
+    'ডিসকাউন্ট',
+    'ভ্যাট %',
+    'ভ্যাট পরিমাণ (৳)',
+    'সর্বমোট (Grand Total)',
+  ];
+  const rows = filtered
+    .filter((t) => t.txType === 'sale' || t.txType === 'purchase')
+    .map((t) => [
+      t.dateStr,
+      t.txType === 'sale' ? 'Output VAT (বিক্রয়)' : 'Input VAT (ক্রয়)',
+      t.invoiceNo,
+      t.partyName,
+      t.subTotal,
+      t.discount,
+      t.vatPercent ?? 0,
+      t.vat ?? 0,
+      t.grandTotal,
+    ]);
+  downloadUtf8BomCsv(`iqbal-pharmacy-vat-return-${monthPrefix || dateStr}.csv`, headers, rows);
+}

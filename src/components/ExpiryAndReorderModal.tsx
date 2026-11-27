@@ -181,18 +181,20 @@ export const ExpiryAndReorderModal: React.FC<ExpiryAndReorderModalProps> = ({
               {/* Filter Pills + WhatsApp Alert */}
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  {[
-                    { id: 'all90', label: `সব (≤৯০ দিন · ${buckets.expired.length + buckets.within30.length + buckets.within60.length + buckets.within90.length})` },
-                    { id: 'expired', label: `মেয়াদোত্তীর্ণ (${buckets.expired.length})` },
-                    { id: 'd30', label: `৩০ দিন (${buckets.within30.length})` },
-                    { id: 'd60', label: `৬০ দিন (${buckets.within60.length})` },
-                    { id: 'd90', label: `৯০ দিন (${buckets.within90.length})` },
-                    { id: 'depot', label: `ডিপো রিটার্ন তালিকা (${depotGroups.length} কোম্পানি)` },
-                  ].map((b) => (
+                  {(
+                    [
+                      { id: 'all90', label: `সব (≤৯০ দিন · ${buckets.expired.length + buckets.within30.length + buckets.within60.length + buckets.within90.length})` },
+                      { id: 'expired', label: `মেয়াদোত্তীর্ণ (${buckets.expired.length})` },
+                      { id: 'd30', label: `৩০ দিন (${buckets.within30.length})` },
+                      { id: 'd60', label: `৬০ দিন (${buckets.within60.length})` },
+                      { id: 'd90', label: `৯০ দিন (${buckets.within90.length})` },
+                      { id: 'depot', label: `ডিপো রিটার্ন তালিকা (${depotGroups.length} কোম্পানি)` },
+                    ] as Array<{ id: typeof expiryBucket; label: string }>
+                  ).map((b) => (
                     <button
                       key={b.id}
                       type="button"
-                      onClick={() => setExpiryBucket(b.id as any)}
+                      onClick={() => setExpiryBucket(b.id)}
                       className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer border ${
                         expiryBucket === b.id
                           ? 'bg-amber-400 text-[#042A21] border-amber-300'

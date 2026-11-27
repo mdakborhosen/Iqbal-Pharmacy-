@@ -36,6 +36,7 @@ export interface MedicineCatalogItem {
   unitsPerStrip: number;
   purchasePrice?: number; // Purchase price (ক্রয় মূল্য) per unit in BDT (৳)
   unitPrice: number; // Selling price (বিক্রয় মূল্য / MRP) per unit in BDT (৳)
+  wholesalePrice?: number; // Wholesale price (পাইকারি মূল্য) per unit in BDT (৳)
   stripPrice: number; // Selling price (বিক্রয় মূল্য / MRP) per strip in BDT (৳)
   therapeuticClass: string;
   indication: string;
@@ -110,18 +111,28 @@ export interface ShopRegistration {
   updatedAtMs?: number;
 }
 
+export interface ShopSaasPlan {
+  tier: 'starter' | 'pro' | 'enterprise';
+  status: 'active' | 'trial' | 'past_due';
+  renewalDate?: string;
+  monthlyFeeBdt?: number;
+}
+
 export interface ShopProfile {
   id: string;
   shopId?: string;
   ownerId: string;
   shopName: string;
   licenseNo: string;
+  drugLicenseExpiry?: string;
+  tradeLicenseExpiry?: string;
   phone: string;
   address: string;
   branches?: ShopBranch[];
   activeBranchId?: string;
   customInvoiceSettings?: CustomInvoiceSettings;
   notice?: ShopNotice;
+  saasPlan?: ShopSaasPlan;
   createdAt?: unknown;
   updatedAt?: unknown;
   updatedAtMs?: number;
@@ -140,6 +151,7 @@ export interface InventoryItem {
   packSize: string;
   purchasePrice: number;
   unitPrice: number;
+  wholesalePrice?: number;
   stripPrice: number;
   stockQty: number;
   minStockLevel: number;
@@ -147,9 +159,21 @@ export interface InventoryItem {
   expiryDate: string;
   shelfLocation: string;
   barcode?: string;
+  branchId?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
   updatedAtMs?: number;
+}
+
+export interface DentalClinicalRecord {
+  id: string;
+  dateStr: string;
+  toothNumber?: string;
+  procedure: string;
+  notes?: string;
+  nextVisitDate?: string;
+  feeBdt?: number;
+  paidBdt?: number;
 }
 
 export interface Customer {
@@ -159,6 +183,11 @@ export interface Customer {
   name: string;
   phone: string;
   address: string;
+  pricingTier?: 'retail' | 'wholesale';
+  allergies?: string[];
+  chronicConditions?: string[];
+  nextFollowUpDate?: string;
+  dentalRecords?: DentalClinicalRecord[];
   totalPurchased: number;
   totalPaid: number;
   totalDue: number;
@@ -183,6 +212,8 @@ export interface SupplierPharmacy {
   updatedAt?: unknown;
   updatedAtMs?: number;
 }
+
+export type PricingTier = 'retail' | 'wholesale';
 
 export type InvoiceSealType = 'iqbal_pharmacy' | 'dental_care_1' | 'dental_care_2';
 
@@ -220,27 +251,45 @@ export interface ReconciledInvoiceRef {
   amount: number;
 }
 
+export interface TransactionLegacyItem {
+  brandName?: string;
+  medicineName?: string;
+  name?: string;
+  genericName?: string;
+  companyName?: string;
+  qty?: number;
+  quantity?: number;
+  unitPrice?: number;
+  price?: number;
+}
+
 export interface Transaction {
   id: string;
   shopId?: string;
   ownerId: string;
-  txType: 'sale' | 'purchase' | 'due_payment' | 'due_collection' | 'sales_return';
+  txType: 'sale' | 'purchase' | 'due_payment' | 'due_collection' | 'sales_return' | 'expense' | 'stock_adjustment';
   invoiceNo: string;
   dateStr: string;
+  timeStr?: string;
   partyId: string;
   partyName: string;
   partyPhone: string;
   patientAge?: string;
   patientSex?: string;
+  patientWeightKg?: number;
   dentalClinical?: Record<string, string>;
   selectedSeal?: InvoiceSealType;
+  pricingTier?: 'retail' | 'wholesale';
   itemsSummary: string;
+  items?: TransactionLegacyItem[];
   totalCount: number;
   subTotal: number;
   discount: number;
   vat?: number; // Optional VAT / Tax (ভ্যাট টাকা ৳)
   vatPercent?: number; // Optional VAT % (ভ্যাট হার)
   grandTotal: number;
+  finalTotal?: number;
+  totalAmount?: number;
   totalPurchaseCost?: number; // Total purchase cost (ক্রয় খরচ) of items sold in this transaction
   amount?: number;
   category?: string;
@@ -249,6 +298,10 @@ export interface Transaction {
   paidAmount: number;
   dueAmount: number;
   paymentMethod: 'cash' | 'bkash' | 'nagad' | 'card' | 'due';
+  paymentRefTxId?: string;
+  paymentVerified?: boolean;
+  antibioticCourseDays?: number;
+  branchId?: string;
   staffName: string; // Shows "Owner" for shop owner, or specific staff name for staff
   staffRole: 'owner' | 'staff';
   counterName: string;
@@ -408,6 +461,10 @@ export function getDueTransactionKind(
 
 export type StaffRoleTitle = 'owner' | 'sub_owner' | 'manager' | 'pharmacist' | 'salesman' | 'cashier';
 
+export function canRoleViewCostAndProfit(role?: StaffRoleTitle | string): boolean {
+  return role === 'owner' || role === 'sub_owner' || role === 'manager';
+}
+
 export interface StaffMember {
   id: string;
   shopId?: string;
@@ -421,6 +478,8 @@ export interface StaffMember {
   hasPassword?: boolean;
   shift: string;
   counterName: string;
+  salaryBdt?: number;
+  commissionPct?: number;
   active: boolean;
   lastLoginAt?: number;
   createdAt?: unknown;
@@ -588,6 +647,7 @@ export interface CartItem {
   strength: string;
   dosageForm: string;
   unitPrice: number; // Editable directly in POS before creating invoice
+  wholesalePrice?: number;
   originalUnitPrice?: number;
   purchasePrice: number;
   originalPurchasePrice?: number;
@@ -598,6 +658,94 @@ export interface CartItem {
   dosageDuration?: string; // e.g. "10 Day", "7 Day", "খাওয়ার পর"
   reconcilePreviousInvoices?: boolean;
   reconcileInvoiceIds?: string[];
+}
+
+export interface HeldPosCart {
+  id: string;
+  label: string;
+  customerId: string;
+  walkInName: string;
+  walkInPhone: string;
+  pricingTier: 'retail' | 'wholesale';
+  discountStr: string;
+  items: CartItem[];
+  heldAtMs: number;
+}
+
+export interface ShopExpense {
+  id: string;
+  shopId?: string;
+  dateStr: string;
+  category: 'দোকান ভাড়া' | 'বিদ্যুৎ বিল' | 'স্টাফ বেতন' | 'পরিবহন' | 'ডেন্টাল সামগ্রী' | 'অন্যান্য';
+  amount: number;
+  note: string;
+  paidBy: string;
+  createdAtMs: number;
+}
+
+export interface StockTransferRecord {
+  id: string;
+  shopId?: string;
+  dateStr: string;
+  fromBranchId: string;
+  fromBranchName: string;
+  toBranchId: string;
+  toBranchName: string;
+  inventoryId: string;
+  brandName: string;
+  qty: number;
+  transferredBy: string;
+  note?: string;
+  createdAtMs: number;
+}
+
+export interface PurchaseOrderRecord {
+  id: string;
+  shopId?: string;
+  poNumber: string;
+  dateStr: string;
+  supplierName: string;
+  supplierPhone?: string;
+  items: Array<{
+    medicineId: string;
+    brandName: string;
+    strength: string;
+    dosageForm: string;
+    orderedQty: number;
+    receivedQty: number;
+    estimatedUnitCost: number;
+  }>;
+  status: 'ordered' | 'partial_grn' | 'received_grn' | 'cancelled';
+  notes?: string;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface StaffAttendanceRecord {
+  id: string;
+  shopId?: string;
+  staffId: string;
+  staffName: string;
+  dateStr: string;
+  status: 'present' | 'late' | 'absent' | 'leave';
+  checkInTime?: string;
+  checkOutTime?: string;
+  note?: string;
+  updatedAtMs: number;
+}
+
+export interface ClinicalAppointment {
+  id: string;
+  shopId?: string;
+  serialNo: number;
+  dateStr: string;
+  chamber: InvoiceSealType;
+  patientName: string;
+  patientPhone: string;
+  patientAge?: string;
+  complaint?: string;
+  status: 'waiting' | 'in_consultation' | 'completed' | 'cancelled';
+  createdAtMs: number;
 }
 
 export type PurchasePackUnit = 'piece' | 'strip' | 'box' | 'cartoon';
