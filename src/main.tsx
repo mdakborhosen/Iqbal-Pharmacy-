@@ -19,14 +19,14 @@ class AppErrorBoundary extends React.Component<
   render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4 font-sans">
-          <div className="max-w-md w-full bg-white border border-slate-200 rounded-2xl p-6 shadow-md text-center space-y-4">
-            <h2 className="text-lg font-bold text-slate-900">পেজটি লোড করতে সাময়িক সমস্যা হয়েছে</h2>
-            <p className="text-xs text-slate-600">{this.state.message}</p>
+        <div className="min-h-screen bg-[#0B1F1A] text-emerald-50 flex items-center justify-center p-4 font-sans">
+          <div className="max-w-md w-full bg-[#112620] border border-emerald-800/60 rounded-2xl p-6 shadow-2xl text-center space-y-4">
+            <h2 className="text-lg font-extrabold text-white">পেজটি লোড করতে সাময়িক সমস্যা হয়েছে</h2>
+            <p className="text-xs text-emerald-200/80">{this.state.message}</p>
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="px-5 py-2.5 bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold rounded-xl cursor-pointer"
+              className="px-5 py-2.5 bg-[#24CFA4] hover:bg-[#1EC097] text-[#042A21] text-xs font-extrabold rounded-xl cursor-pointer transition-all active:scale-95"
             >
               পেজ রিলোড করুন
             </button>

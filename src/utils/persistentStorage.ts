@@ -9,6 +9,7 @@ import {
   PurchaseCartItem,
   ShopProfile,
   StaffMember,
+  SupplierPharmacy,
   Transaction,
 } from '../types';
 
@@ -21,6 +22,7 @@ export interface PharmacyPersistentState {
   customMedicines: CustomMedicine[];
   priceWatches: PriceWatch[];
   priceAlerts: PriceAlert[];
+  supplierPharmacies?: SupplierPharmacy[];
   deletedIds: string[];
   posCart: CartItem[];
   purchaseCart: PurchaseCartItem[];
@@ -639,6 +641,7 @@ export function parsePharmacyBackupJson(rawText: string): PharmacyPersistentStat
         customMedicines: Array.isArray(candidate.customMedicines) ? candidate.customMedicines : [],
         priceWatches: Array.isArray(candidate.priceWatches) ? candidate.priceWatches : [],
         priceAlerts: Array.isArray(candidate.priceAlerts) ? candidate.priceAlerts : [],
+        supplierPharmacies: Array.isArray(candidate.supplierPharmacies) ? candidate.supplierPharmacies : [],
         deletedIds: Array.isArray(candidate.deletedIds) ? candidate.deletedIds : [],
         posCart: Array.isArray(candidate.posCart) ? candidate.posCart : [],
         purchaseCart: Array.isArray(candidate.purchaseCart) ? candidate.purchaseCart : [],

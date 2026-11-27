@@ -25,6 +25,23 @@
   }
 }
 
+@media screen {
+  html {
+    color-scheme: dark;
+  }
+
+  html,
+  body {
+    background-color: #081713;
+    color: #ecfdf5;
+  }
+}
+
+#printable-invoice-receipt,
+.printable-report {
+  color-scheme: light;
+}
+
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }

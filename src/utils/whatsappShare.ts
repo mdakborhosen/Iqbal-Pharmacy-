@@ -11,6 +11,7 @@ import {
 import {
   MedicineCatalogItem,
   PurchaseCartItem,
+  SupplierPharmacy,
   Transaction,
 } from '../types';
 
@@ -481,8 +482,68 @@ export function formatPurchaseQtyLabel(item: {
   return `${pcs} Pcs`;
 }
 
-export function getWhatsAppShareHref(text: string): string {
+export function formatWhatsAppPhoneDigits(phone?: string): string {
+  const raw = normalizeDigitsToEnglish(phone || '').trim();
+  if (!raw) return '';
+  const digits = raw.replace(/[^0-9]/g, '');
+  if (digits.length < 7) return '';
+  // Bangladesh standard 11-digit mobile: 01XXXXXXXXX -> 8801XXXXXXXXX
+  if (digits.length === 11 && digits.startsWith('01')) {
+    return `880${digits.slice(1)}`;
+  }
+  // 10-digit BD mobile missing leading 0: 1XXXXXXXXX -> 8801XXXXXXXXX
+  if (digits.length === 10 && digits.startsWith('1')) {
+    return `880${digits}`;
+  }
+  // Already has BD country code 8801XXXXXXXXX
+  if (digits.length === 13 && digits.startsWith('8801')) {
+    return digits;
+  }
+  return digits;
+}
+
+export function getTelHref(phone?: string): string {
+  const raw = normalizeDigitsToEnglish(phone || '').trim();
+  if (!raw) return '';
+  const digits = raw.replace(/[^0-9]/g, '');
+  if (digits.length < 7) return '';
+  const cleaned = raw.startsWith('+') ? `+${digits}` : digits;
+  return `tel:${cleaned}`;
+}
+
+export function getWhatsAppChatHref(phone?: string, text?: string): string {
+  const digits = formatWhatsAppPhoneDigits(phone);
+  if (!digits) return '';
+  return text
+    ? `https://wa.me/${digits}?text=${encodeURIComponent(text)}`
+    : `https://wa.me/${digits}`;
+}
+
+export function getWhatsAppShareHref(text: string, whatsappPhone?: string): string {
+  const digits = formatWhatsAppPhoneDigits(whatsappPhone);
+  if (digits) {
+    return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
+  }
   return `https://wa.me/?text=${encodeURIComponent(text)}`;
+}
+
+export function findMatchingSupplierPharmacy(
+  supplierPharmacies: SupplierPharmacy[] = [],
+  nameOrPhone?: string
+): SupplierPharmacy | undefined {
+  if (!nameOrPhone || supplierPharmacies.length === 0) return undefined;
+  const queryLower = nameOrPhone.trim().toLowerCase();
+  const queryDigits = formatWhatsAppPhoneDigits(nameOrPhone);
+  return supplierPharmacies.find((sp) => {
+    const spName = (sp.name || '').trim().toLowerCase();
+    if (spName && queryLower && spName === queryLower) return true;
+    const spPhoneDigits = formatWhatsAppPhoneDigits(sp.phone);
+    const spWaDigits = formatWhatsAppPhoneDigits(sp.whatsappNumber);
+    if (queryDigits && ((spPhoneDigits && spPhoneDigits === queryDigits) || (spWaDigits && spWaDigits === queryDigits))) {
+      return true;
+    }
+    return false;
+  });
 }
 
 /**

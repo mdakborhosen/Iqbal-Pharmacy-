@@ -320,21 +320,21 @@ export const InvoiceVerificationModal: React.FC<InvoiceVerificationModalProps> =
         }
       `}</style>
 
-      <div className="relative bg-white rounded-2xl max-w-3xl w-full shadow-2xl border border-slate-200 overflow-hidden my-4 sm:my-8 flex flex-col max-h-[92vh]">
+      <div className="relative bg-[#112620] rounded-2xl max-w-3xl w-full shadow-2xl border border-emerald-800/60 overflow-hidden my-4 sm:my-8 flex flex-col max-h-[92vh] text-emerald-50">
         {/* Modal Top Header */}
-        <div className="bg-gradient-to-r from-teal-900 via-teal-800 to-slate-900 text-white px-4 sm:px-6 py-3.5 flex items-center justify-between shadow-md shrink-0">
+        <div className="bg-[#0A1915] border-b border-emerald-800/60 text-white px-4 sm:px-6 py-3.5 flex items-center justify-between shadow-md shrink-0">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-teal-600/60 border border-teal-400/40 flex items-center justify-center">
-              <QrCode className="w-4 h-4 text-emerald-300" />
+            <div className="w-8 h-8 rounded-xl bg-[#153D32] border border-emerald-700/60 flex items-center justify-center">
+              <QrCode className="w-4 h-4 text-[#45EBBE]" />
             </div>
             <div>
-              <h3 className="text-sm sm:text-base font-black tracking-tight flex items-center gap-2">
+              <h3 className="text-sm sm:text-base font-black tracking-tight flex flex-wrap items-center gap-2">
                 <span>ইনভয়েস ও প্রেসক্রিপশন যাচাই</span>
-                <span className="text-[10px] bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 px-2 py-0.5 rounded-full font-bold">
+                <span className="text-[10px] bg-[#153D32] text-[#45EBBE] border border-emerald-700/60 px-2 py-0.5 rounded-full font-bold">
                   ডিজিটাল ভেরিফিকেশন
                 </span>
               </h3>
-              <p className="text-[11px] text-teal-200">
+              <p className="text-[11px] text-emerald-200/75">
                 ইকবাল ফার্মেসী ও ইকবাল ডেন্টাল কেয়ার (শাখা ১ ও ২)
               </p>
             </div>
@@ -342,7 +342,7 @@ export const InvoiceVerificationModal: React.FC<InvoiceVerificationModalProps> =
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-teal-200 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+            className="p-1.5 rounded-xl text-emerald-300/70 hover:text-white hover:bg-[#153D32] transition-colors cursor-pointer"
             aria-label="Close"
           >
             <X className="w-5 h-5" />
@@ -350,7 +350,7 @@ export const InvoiceVerificationModal: React.FC<InvoiceVerificationModalProps> =
         </div>
 
         {/* Search Input Bar (Sticky under header) */}
-        <div className="p-4 sm:p-5 bg-slate-50 border-b border-slate-200 shrink-0">
+        <div className="p-4 sm:p-5 bg-[#0E241E] border-b border-emerald-800/60 shrink-0">
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -359,19 +359,19 @@ export const InvoiceVerificationModal: React.FC<InvoiceVerificationModalProps> =
             className="flex flex-col sm:flex-row gap-2"
           >
             <div className="relative flex-1">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <Search className="w-4 h-4 text-emerald-400/60 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 placeholder="ইনভয়েস কোড (যেমন: INV-261020-187) বা পেশেন্ট আইডি / ফোন..."
-                className="w-full pl-10 pr-9 py-2.5 bg-white border border-slate-300 rounded-xl text-xs sm:text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100 transition-all shadow-xs"
+                className="w-full pl-10 pr-9 py-2.5 bg-[#0A1915] border border-emerald-800/60 rounded-xl text-xs sm:text-sm font-medium text-white placeholder:text-emerald-300/40 focus:outline-none focus:border-[#24CFA4] transition-all"
               />
               {searchTerm && (
                 <button
                   type="button"
                   onClick={() => setSearchTerm('')}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-emerald-300/60 hover:text-white cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -380,7 +380,7 @@ export const InvoiceVerificationModal: React.FC<InvoiceVerificationModalProps> =
             <button
               type="submit"
               disabled={isSearching}
-              className="px-5 py-2.5 bg-teal-700 hover:bg-teal-800 disabled:bg-slate-400 text-white rounded-xl text-xs sm:text-sm font-bold shadow-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer shrink-0"
+              className="px-5 py-2.5 bg-[#24CFA4] hover:bg-[#1EC097] disabled:opacity-50 text-[#042A21] rounded-xl text-xs sm:text-sm font-extrabold shadow-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer shrink-0"
             >
               {isSearching ? (
                 <>
@@ -397,8 +397,8 @@ export const InvoiceVerificationModal: React.FC<InvoiceVerificationModalProps> =
           </form>
 
           {/* Quick Helper / Sample Tags */}
-          <div className="mt-2.5 flex items-center flex-wrap gap-1.5 text-[11px] text-slate-500">
-            <span className="font-semibold text-slate-600">উদাহরণ:</span>
+          <div className="mt-2.5 flex items-center flex-wrap gap-1.5 text-[11px] text-emerald-200/70">
+            <span className="font-semibold text-emerald-100">উদাহরণ:</span>
             {localTransactions.filter((t) => t && t.invoiceNo).slice(0, 3).map((t) => (
               <button
                 key={t.id || t.invoiceNo}
@@ -407,24 +407,24 @@ export const InvoiceVerificationModal: React.FC<InvoiceVerificationModalProps> =
                   setSearchTerm(t.invoiceNo);
                   performSearch(t.invoiceNo);
                 }}
-                className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-teal-800 hover:border-teal-400 hover:bg-teal-50 font-mono text-[10.5px] transition-colors cursor-pointer"
+                className="px-2 py-0.5 rounded-lg bg-[#0A1915] border border-emerald-800/60 text-[#45EBBE] hover:border-[#24CFA4] hover:bg-[#153D32] font-mono text-[10.5px] transition-colors cursor-pointer"
               >
                 {t.invoiceNo}
               </button>
             ))}
-            <span className="text-slate-400">|</span>
+            <span className="text-emerald-700">|</span>
             <span className="text-[10.5px]">পেশেন্ট আইডি দিলে সকল ইনভয়েস সর্বশেষ তারিখ অনুসারে দেখতে পারবেন।</span>
           </div>
         </div>
 
         {/* Modal Main Content Area */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6 bg-slate-100/70">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6 bg-[#0B1F1A]">
           {searchError && (
-            <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs sm:text-sm flex items-start gap-3 mb-4">
-              <AlertCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+            <div className="p-4 rounded-xl bg-rose-950/50 border border-rose-700/60 text-rose-200 text-xs sm:text-sm flex items-start gap-3 mb-4">
+              <AlertCircle className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
               <div>
-                <p className="font-bold text-rose-900">ইনভয়েস তথ্য পাওয়া যায়নি</p>
-                <p className="mt-0.5 text-rose-700">{searchError}</p>
+                <p className="font-bold text-white">ইনভয়েস তথ্য পাওয়া যায়নি</p>
+                <p className="mt-0.5 text-rose-200/80">{searchError}</p>
               </div>
             </div>
           )}
@@ -433,20 +433,20 @@ export const InvoiceVerificationModal: React.FC<InvoiceVerificationModalProps> =
           {activeInvoice ? (
             <div className="space-y-4">
               {/* Top Controls Bar for Memo */}
-              <div className="flex flex-wrap items-center justify-between gap-2 bg-white p-3 rounded-xl border border-slate-200 shadow-xs no-print">
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-[#112620] p-3 rounded-xl border border-emerald-800/60 shadow-xs no-print">
                 <div className="flex items-center gap-2">
                   {matchedInvoices.length > 1 && (
                     <button
                       type="button"
                       onClick={() => setActiveInvoice(null)}
-                      className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+                      className="px-3 py-1.5 bg-[#0E241E] hover:bg-[#153D32] text-emerald-100 border border-emerald-800/60 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
                     >
                       <ArrowLeft className="w-3.5 h-3.5" />
                       <span>সকল ইনভয়েস তালিকা ({matchedInvoices.length})</span>
                     </button>
                   )}
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 text-xs font-bold border border-emerald-200">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#153D32] text-[#45EBBE] text-xs font-bold border border-emerald-700/60">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-[#24CFA4]" />
                     <span>যাচাইকৃত আসল ক্যাশ মেমো</span>
                   </span>
                 </div>
@@ -455,16 +455,16 @@ export const InvoiceVerificationModal: React.FC<InvoiceVerificationModalProps> =
                   <button
                     type="button"
                     onClick={() => handleCopyVerificationLink(activeInvoice.invoiceNo)}
-                    className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+                    className="px-3 py-1.5 bg-[#0E241E] hover:bg-[#153D32] text-emerald-100 border border-emerald-800/60 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
-                    {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                    {copiedLink ? <Check className="w-3.5 h-3.5 text-[#45EBBE]" /> : <Copy className="w-3.5 h-3.5" />}
                     <span>{copiedLink ? 'লিংক কপি হয়েছে!' : 'লিংক কপি'}</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={handlePrint}
-                    className="px-4 py-1.5 bg-teal-700 hover:bg-teal-800 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
+                    className="px-4 py-1.5 bg-[#24CFA4] hover:bg-[#1EC097] text-[#042A21] rounded-xl text-xs font-extrabold flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
                   >
                     <Printer className="w-3.5 h-3.5" />
                     <span>প্রিন্ট / ডাউনলোড</span>
@@ -745,35 +745,35 @@ export const InvoiceVerificationModal: React.FC<InvoiceVerificationModalProps> =
             /* Mode 2: Multiple Invoices / Patient Invoices sorted latest first */
             <div className="space-y-4">
               {patientSummary && (
-                <div className="bg-gradient-to-r from-teal-900 to-indigo-900 text-white p-4 rounded-xl shadow-md">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-teal-700/60">
+                <div className="bg-[#112620] border border-emerald-700/60 text-white p-4 rounded-2xl shadow-md">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-emerald-800/60">
                     <div>
-                      <span className="text-[10px] uppercase tracking-wider text-teal-300 font-bold block">
+                      <span className="text-[10px] uppercase tracking-wider text-[#45EBBE] font-bold block">
                         রোগী / গ্রাহকের প্রোফাইল ও ইনভয়েস হিস্টোরি
                       </span>
-                      <h4 className="text-base sm:text-lg font-black">{patientSummary.name}</h4>
-                      <p className="text-xs text-teal-200 font-mono">
+                      <h4 className="text-base sm:text-lg font-black text-white">{patientSummary.name}</h4>
+                      <p className="text-xs text-emerald-200/80 font-mono">
                         পেশেন্ট আইডি: <span className="font-bold text-white">{patientSummary.patientId}</span> · ফোন: {patientSummary.phone}
                       </p>
                     </div>
-                    <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 text-white text-xs font-bold self-start sm:self-auto">
-                      <Clock className="w-3.5 h-3.5 text-teal-300" />
+                    <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#153D32] border border-emerald-700/60 text-[#45EBBE] text-xs font-bold self-start sm:self-auto">
+                      <Clock className="w-3.5 h-3.5 text-[#24CFA4]" />
                       <span>সর্বশেষ তারিখের ক্রম অনুসারে ({patientSummary.totalInvoices} টি ইনভয়েস)</span>
                     </div>
                   </div>
 
                   <div className="grid grid-cols-3 gap-2 mt-3 text-center">
-                    <div className="bg-white/10 rounded-lg p-2">
-                      <p className="text-[10px] text-teal-200">মোট সেবা/বিল</p>
-                      <p className="text-sm font-black font-mono">৳{formatCleanMoney(patientSummary.totalAmount)}</p>
+                    <div className="bg-[#0A1915] border border-emerald-800/60 rounded-xl p-2.5">
+                      <p className="text-[10px] text-emerald-200/70">মোট সেবা/বিল</p>
+                      <p className="text-sm font-black font-mono tabular-nums text-white">৳{formatCleanMoney(patientSummary.totalAmount)}</p>
                     </div>
-                    <div className="bg-white/10 rounded-lg p-2">
-                      <p className="text-[10px] text-emerald-300">পরিশোধিত</p>
-                      <p className="text-sm font-black font-mono text-emerald-300">৳{formatCleanMoney(patientSummary.totalPaid)}</p>
+                    <div className="bg-[#0A1915] border border-emerald-800/60 rounded-xl p-2.5">
+                      <p className="text-[10px] text-emerald-200/70">পরিশোধিত</p>
+                      <p className="text-sm font-black font-mono tabular-nums text-[#45EBBE]">৳{formatCleanMoney(patientSummary.totalPaid)}</p>
                     </div>
-                    <div className="bg-white/10 rounded-lg p-2">
-                      <p className="text-[10px] text-rose-300">মোট বকেয়া</p>
-                      <p className={`text-sm font-black font-mono ${patientSummary.totalDue > 0 ? 'text-rose-300 font-bold' : 'text-slate-300'}`}>
+                    <div className="bg-[#0A1915] border border-emerald-800/60 rounded-xl p-2.5">
+                      <p className="text-[10px] text-emerald-200/70">মোট বকেয়া</p>
+                      <p className={`text-sm font-black font-mono tabular-nums ${patientSummary.totalDue > 0 ? 'text-rose-400 font-bold' : 'text-emerald-200/60'}`}>
                         ৳{formatCleanMoney(patientSummary.totalDue)}
                       </p>
                     </div>
@@ -782,34 +782,34 @@ export const InvoiceVerificationModal: React.FC<InvoiceVerificationModalProps> =
               )}
 
               <div className="space-y-2.5">
-                <div className="flex items-center justify-between text-xs font-bold text-slate-700 px-1">
+                <div className="flex items-center justify-between text-xs font-bold text-emerald-100 px-1">
                   <span>ইনভয়েস সমূহের তালিকা (সর্বশেষ তারিখ প্রথমে)</span>
-                  <span className="text-slate-500 font-normal">যেকোনো ইনভয়েসে ক্লিক করে মূল মেমো দেখুন</span>
+                  <span className="text-emerald-200/60 font-normal">যেকোনো ইনভয়েসে ক্লিক করে মূল মেমো দেখুন</span>
                 </div>
 
                 {matchedInvoices.map((inv) => (
                   <div
                     key={inv.id || inv.invoiceNo}
                     onClick={() => setActiveInvoice(inv)}
-                    className="bg-white p-3.5 rounded-xl border border-slate-200 hover:border-teal-500 hover:shadow-md transition-all cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-3 group"
+                    className="bg-[#112620] p-3.5 rounded-2xl border border-emerald-800/60 hover:border-[#24CFA4] hover:bg-[#0E241E] transition-all cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-3 group"
                   >
                     <div className="flex items-start gap-3">
-                      <div className="w-10 h-10 rounded-lg bg-teal-50 border border-teal-200 text-teal-700 flex items-center justify-center shrink-0 group-hover:bg-teal-700 group-hover:text-white transition-colors">
+                      <div className="w-10 h-10 rounded-xl bg-[#153D32] border border-emerald-700/60 text-[#45EBBE] flex items-center justify-center shrink-0 group-hover:bg-[#24CFA4] group-hover:text-[#042A21] transition-colors">
                         <FileText className="w-5 h-5" />
                       </div>
                       <div>
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono font-bold text-slate-900 text-sm">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono font-bold text-white text-sm">
                             {inv.invoiceNo}
                           </span>
-                          <span className="text-[10.5px] px-2 py-0.5 rounded-full font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                          <span className="text-[10.5px] px-2 py-0.5 rounded-full font-bold bg-[#0A1915] text-emerald-200 border border-emerald-800/60">
                             {getFacilityName(inv.selectedSeal)}
                           </span>
                         </div>
-                        <p className="text-xs text-slate-500 mt-0.5 flex items-center gap-2">
+                        <p className="text-xs text-emerald-200/70 mt-0.5 flex flex-wrap items-center gap-2">
                           <span className="flex items-center gap-1">
-                            <Calendar className="w-3 h-3 text-slate-400" />
-                            <span>তারিখ: {inv.dateStr}</span>
+                            <Calendar className="w-3 h-3 text-emerald-400/70" />
+                            <span className="font-mono tabular-nums">তারিখ: {inv.dateStr}</span>
                           </span>
                           <span>·</span>
                           <span>{inv.partyName || 'সাধারণ ক্রেতা'}</span>
@@ -817,18 +817,18 @@ export const InvoiceVerificationModal: React.FC<InvoiceVerificationModalProps> =
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between sm:justify-end gap-3 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100">
+                    <div className="flex items-center justify-between sm:justify-end gap-3 pt-2 sm:pt-0 border-t sm:border-t-0 border-emerald-800/50">
                       <div className="text-left sm:text-right">
-                        <p className="text-sm font-black font-mono text-slate-900">
+                        <p className="text-sm font-black font-mono tabular-nums text-white">
                           ৳{formatCleanMoney(inv.grandTotal)}
                         </p>
                         <span
                           className={`text-[10px] font-bold px-2 py-0.5 rounded-full inline-block ${
                             inv.dueAmount > 0
-                              ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                              ? 'bg-rose-950/60 text-rose-300 border border-rose-700/60'
                               : inv.reconciledIntoInvoiceNo
-                              ? 'bg-indigo-50 text-indigo-800 border border-indigo-200'
-                              : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                              ? 'bg-sky-950/60 text-sky-200 border border-sky-700/60'
+                              : 'bg-[#153D32] text-[#45EBBE] border border-emerald-700/60'
                           }`}
                         >
                           {inv.dueAmount > 0
@@ -844,7 +844,7 @@ export const InvoiceVerificationModal: React.FC<InvoiceVerificationModalProps> =
                           e.stopPropagation();
                           setActiveInvoice(inv);
                         }}
-                        className="px-3 py-1.5 bg-teal-700 hover:bg-teal-800 text-white rounded-lg text-xs font-bold flex items-center gap-1 transition-colors shadow-xs"
+                        className="px-3 py-1.5 bg-[#24CFA4] hover:bg-[#1EC097] text-[#042A21] rounded-xl text-xs font-extrabold flex items-center gap-1 transition-colors shadow-xs cursor-pointer"
                       >
                         <span>মেমো দেখুন</span>
                         <ChevronRight className="w-3.5 h-3.5" />
@@ -857,24 +857,24 @@ export const InvoiceVerificationModal: React.FC<InvoiceVerificationModalProps> =
           ) : (
             /* Mode 3: Initial Empty State */
             <div className="text-center py-10 px-4 space-y-4 max-w-md mx-auto">
-              <div className="w-16 h-16 rounded-2xl bg-teal-50 border-2 border-teal-200 text-teal-700 flex items-center justify-center mx-auto shadow-inner">
+              <div className="w-16 h-16 rounded-2xl bg-[#153D32] border border-emerald-700/60 text-[#45EBBE] flex items-center justify-center mx-auto shadow-inner">
                 <QrCode className="w-8 h-8" />
               </div>
               <div className="space-y-1">
-                <h4 className="text-base font-bold text-slate-900">
+                <h4 className="text-base font-bold text-white">
                   ইনভয়েস বা প্রেসক্রিপশন নম্বর দিয়ে খুঁজুন
                 </h4>
-                <p className="text-xs text-slate-600 leading-relaxed">
+                <p className="text-xs text-emerald-200/75 leading-relaxed">
                   আপনার ক্যাশ মেমোতে থাকা QR কোডটি স্ক্যান করলে বা উপরের সার্চ বক্সে ইনভয়েস নম্বর অথবা পেশেন্ট আইডি লিখলে সম্পূর্ণ মেমো দেখতে পারবেন এবং পুনরায় প্রিন্ট বা সংরক্ষণ করতে পারবেন।
                 </p>
               </div>
 
-              <div className="bg-white p-4 rounded-xl border border-slate-200 text-left text-xs space-y-2">
-                <p className="font-bold text-slate-800 flex items-center gap-1.5">
-                  <ShieldCheck className="w-4 h-4 text-emerald-600" />
+              <div className="bg-[#112620] p-4 rounded-2xl border border-emerald-800/60 text-left text-xs space-y-2">
+                <p className="font-bold text-white flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4 text-[#45EBBE]" />
                   <span>ডিজিটাল যাচাই সুবিধার বৈশিষ্ট্য:</span>
                 </p>
-                <ul className="text-slate-600 space-y-1 pl-5 list-disc text-[11px]">
+                <ul className="text-emerald-200/75 space-y-1 pl-5 list-disc text-[11px]">
                   <li>আসল ঔষধ ও নির্ধারিত দামের সঠিক নিশ্চয়তা</li>
                   <li>রোগীর পূর্ববর্তী সকল প্রেসক্রিপশন ও বিলের ইতিহাস</li>
                   <li>যেকোনো সময় পুনরায় প্রিন্ট বা ডাউনলোড করার সুযোগ</li>
@@ -886,15 +886,15 @@ export const InvoiceVerificationModal: React.FC<InvoiceVerificationModalProps> =
         </div>
 
         {/* Modal Footer */}
-        <div className="px-4 py-3 bg-slate-100 border-t border-slate-200 flex items-center justify-between text-xs text-slate-600 shrink-0">
+        <div className="px-4 py-3 bg-[#0A1915] border-t border-emerald-800/60 flex items-center justify-between text-xs text-emerald-200/70 shrink-0">
           <span className="flex items-center gap-1.5">
-            <ShieldCheck className="w-4 h-4 text-teal-700" />
-            <span className="font-semibold text-slate-800">ইকবাল হেলথকেয়ার নিরাপদ ভেরিফিকেশন সিস্টেম</span>
+            <ShieldCheck className="w-4 h-4 text-[#45EBBE]" />
+            <span className="font-semibold text-white">ইকবাল হেলথকেয়ার নিরাপদ ভেরিফিকেশন সিস্টেম</span>
           </span>
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-1.5 bg-slate-200 hover:bg-slate-300 text-slate-800 rounded-lg font-bold transition-colors cursor-pointer"
+            className="px-4 py-1.5 bg-[#0E241E] hover:bg-[#153D32] border border-emerald-800/60 text-emerald-100 rounded-xl font-bold transition-colors cursor-pointer"
           >
             বন্ধ করুন
           </button>

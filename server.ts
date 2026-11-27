@@ -601,6 +601,7 @@ async function startServer() {
       customMedicines: mergeEntityArray([], rawState.customMedicines, deletedSet),
       priceWatches: mergeEntityArray([], rawState.priceWatches, deletedSet),
       priceAlerts: mergeEntityArray([], rawState.priceAlerts, deletedSet),
+      supplierPharmacies: mergeEntityArray([], rawState.supplierPharmacies, deletedSet),
       cloudSession: null,
     };
     res.json({
@@ -649,6 +650,7 @@ async function startServer() {
           customMedicines: mergeEntityArray([], incomingState.customMedicines, deletedSet),
           priceWatches: mergeEntityArray([], incomingState.priceWatches, deletedSet),
           priceAlerts: mergeEntityArray([], incomingState.priceAlerts, deletedSet),
+          supplierPharmacies: mergeEntityArray([], incomingState.supplierPharmacies, deletedSet),
           deletedIds: cleanDeleted,
           posCart: Array.isArray(incomingState.posCart) ? incomingState.posCart : [],
           purchaseCart: Array.isArray(incomingState.purchaseCart) ? incomingState.purchaseCart : [],
@@ -728,6 +730,11 @@ async function startServer() {
         priceAlerts: mergeEntityArray(
           serverState.priceAlerts,
           incomingState.priceAlerts,
+          mergedDeletedSet
+        ),
+        supplierPharmacies: mergeEntityArray(
+          serverState.supplierPharmacies,
+          incomingState.supplierPharmacies,
           mergedDeletedSet
         ),
         deletedIds: Array.from(mergedDeletedSet),

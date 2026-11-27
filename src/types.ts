@@ -165,6 +165,21 @@ export interface Customer {
   updatedAtMs?: number;
 }
 
+export interface SupplierPharmacy {
+  id: string;
+  shopId?: string;
+  ownerId: string;
+  name: string;
+  phone: string;
+  whatsappNumber: string;
+  address?: string;
+  notes?: string;
+  sellsAllCompanies: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+  updatedAtMs?: number;
+}
+
 export type InvoiceSealType = 'iqbal_pharmacy' | 'dental_care_1' | 'dental_care_2';
 
 export interface PharmacyClinicalDetails {

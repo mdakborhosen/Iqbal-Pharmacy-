@@ -787,6 +787,62 @@
         "isApproved",
         "registeredAtMs"
       ]
+    },
+    "SupplierPharmacy": {
+      "title": "SupplierPharmacy",
+      "description": "Wholesale supplier pharmacies that sell medicines from all pharma companies with mobile and WhatsApp contact numbers",
+      "type": "object",
+      "properties": {
+        "shopId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 150
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "whatsappNumber": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "address": {
+          "type": "string",
+          "maxLength": 250
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "sellsAllCompanies": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "sellsAllCompanies",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -825,6 +881,10 @@
     "/price_alerts/{alertId}": {
       "schema": { "$ref": "#/entities/PriceAlert" },
       "description": "Price change notifications and audit alerts"
+    },
+    "/supplier_pharmacies/{supplierId}": {
+      "schema": { "$ref": "#/entities/SupplierPharmacy" },
+      "description": "Wholesale supplier pharmacies supplying medicines across all companies"
     },
     "/registered_users/{userId}": {
       "schema": { "$ref": "#/entities/RegisteredUser" },

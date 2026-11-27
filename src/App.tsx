@@ -152,6 +152,7 @@ import {
   ShopProfile,
   ShopRegistration,
   StaffMember,
+  SupplierPharmacy,
   Transaction,
   compareTransactionsByDate,
   sortTransactionsByDate,
@@ -196,6 +197,7 @@ const STORAGE_KEYS = {
   CUSTOM_MEDS: 'pharma_pos_bd_v3_custom_meds',
   PRICE_WATCHES: 'pharma_pos_bd_v3_price_watches',
   PRICE_ALERTS: 'pharma_pos_bd_v3_price_alerts',
+  SUPPLIER_PHARMACIES: 'pharma_pos_bd_v3_supplier_pharmacies',
   DELETED_IDS: 'pharma_pos_bd_v3_deleted_ids',
   POS_CART: 'pharma_pos_bd_v3_pos_cart',
   PURCHASE_CART: 'pharma_pos_bd_v3_purchase_cart',
@@ -767,6 +769,27 @@ function buildPriceAlertCloudPayload(a: PriceAlert, ownerId = SHARED_PHARMACY_OW
   };
 }
 
+function buildSupplierPharmacyCloudPayload(
+  sp: SupplierPharmacy,
+  ownerId = SHARED_PHARMACY_OWNER_ID,
+  shopId = 'shop_iqbal_pharmacy'
+) {
+  return {
+    id: sp.id,
+    shopId: sanitizeString(shopId, 128, 'shop_iqbal_pharmacy'),
+    ownerId: sanitizeString(ownerId, 128, SHARED_PHARMACY_OWNER_ID),
+    name: sanitizeString(sp.name, 150),
+    phone: sanitizeString(sp.phone, 30, ''),
+    whatsappNumber: sanitizeString(sp.whatsappNumber, 30, ''),
+    address: sanitizeString(sp.address || '', 250, ''),
+    notes: sanitizeString(sp.notes || '', 300, ''),
+    sellsAllCompanies: sp.sellsAllCompanies !== false,
+    updatedAtMs: sp.updatedAtMs || Date.now(),
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+}
+
 function loadLocal<T>(key: string, fallback: T): T {
   try {
     const raw = localStorage.getItem(key);
@@ -1148,6 +1171,27 @@ export default function App() {
     return Array.from(byId.values());
   });
 
+  const [supplierPharmacies, setSupplierPharmacies] = useState<SupplierPharmacy[]>(() => {
+    if (!bootLoggedIn) return [];
+    const initialDeleted = new Set(loadLocal<string[]>(STORAGE_KEYS.DELETED_IDS, []));
+    const saved = loadLocal<SupplierPharmacy[]>(
+      getScopedStorageKey(STORAGE_KEYS.SUPPLIER_PHARMACIES, bootShopId),
+      loadLocal<SupplierPharmacy[]>(STORAGE_KEYS.SUPPLIER_PHARMACIES, [])
+    );
+    const byId = new Map<string, SupplierPharmacy>();
+    for (const sp of saved) {
+      if (!sp || !sp.id) continue;
+      const canonId = getCanonicalDocId(sp.id, bootShopId);
+      if (initialDeleted.has(sp.id) || initialDeleted.has(canonId)) continue;
+      const norm = { ...sp, id: canonId, shopId: bootShopId, sellsAllCompanies: sp.sellsAllCompanies !== false };
+      const prev = byId.get(canonId);
+      if (!prev || (norm.updatedAtMs || 0) >= (prev.updatedAtMs || 0)) {
+        byId.set(canonId, norm);
+      }
+    }
+    return Array.from(byId.values());
+  });
+
   const [activeStaff, setActiveStaff] = useState<StaffMember>(
     () => (bootLoggedIn ? staffList[0] || GUEST_OFFLINE_STAFF : GUEST_OFFLINE_STAFF)
   );
@@ -1348,6 +1392,11 @@ export default function App() {
             setPriceAlerts(cleanAlerts);
             saveLocal(STORAGE_KEYS.PRICE_ALERTS, cleanAlerts);
           }
+          if (Array.isArray(remote.supplierPharmacies)) {
+            const cleanSuppliers = mergeByUpdatedAt(remote.supplierPharmacies, [], rDeletedSet, false, hydrateShopId);
+            setSupplierPharmacies(cleanSuppliers);
+            saveLocal(STORAGE_KEYS.SUPPLIER_PHARMACIES, cleanSuppliers);
+          }
           if (Array.isArray(remote.posCart)) {
             setPosCart(remote.posCart);
             saveLocal(STORAGE_KEYS.POS_CART, remote.posCart);
@@ -1449,6 +1498,13 @@ export default function App() {
             setPriceAlerts((prev) => {
               const next = mergeByUpdatedAt(remote.priceAlerts, prev, mergedDeletedSet, false, hydrateShopId);
               saveLocal(STORAGE_KEYS.PRICE_ALERTS, next);
+              return next;
+            });
+          }
+          if (Array.isArray(remote.supplierPharmacies)) {
+            setSupplierPharmacies((prev) => {
+              const next = mergeByUpdatedAt(remote.supplierPharmacies!, prev, mergedDeletedSet, false, hydrateShopId);
+              saveLocal(STORAGE_KEYS.SUPPLIER_PHARMACIES, next);
               return next;
             });
           }
@@ -1566,6 +1622,11 @@ export default function App() {
   }, [isCloudLoggedIn, effectiveShopId, priceAlerts]);
   useEffect(() => {
     if (!isCloudLoggedIn || effectiveShopId === 'shop_guest') return;
+    saveLocal(STORAGE_KEYS.SUPPLIER_PHARMACIES, supplierPharmacies);
+    saveLocal(getScopedStorageKey(STORAGE_KEYS.SUPPLIER_PHARMACIES, effectiveShopId), supplierPharmacies);
+  }, [isCloudLoggedIn, effectiveShopId, supplierPharmacies]);
+  useEffect(() => {
+    if (!isCloudLoggedIn || effectiveShopId === 'shop_guest') return;
     saveLocal(STORAGE_KEYS.DELETED_IDS, deletedIds);
   }, [isCloudLoggedIn, effectiveShopId, deletedIds]);
   useEffect(() => {
@@ -1612,6 +1673,7 @@ export default function App() {
       customMedicines,
       priceWatches,
       priceAlerts,
+      supplierPharmacies,
       deletedIds,
       posCart,
       purchaseCart,
@@ -1636,6 +1698,7 @@ export default function App() {
     customMedicines,
     priceWatches,
     priceAlerts,
+    supplierPharmacies,
     deletedIds,
     posCart,
     purchaseCart,
@@ -1659,6 +1722,7 @@ export default function App() {
             setCustomMedicines([]);
             setPriceWatches([]);
             setPriceAlerts([]);
+            setSupplierPharmacies([]);
             setPosCart([]);
             setPurchaseCart([]);
             setShopRegistrations([]);
@@ -1678,6 +1742,7 @@ export default function App() {
         if (e.key === STORAGE_KEYS.CUSTOM_MEDS) setCustomMedicines(JSON.parse(e.newValue));
         if (e.key === STORAGE_KEYS.PRICE_WATCHES) setPriceWatches(JSON.parse(e.newValue));
         if (e.key === STORAGE_KEYS.PRICE_ALERTS) setPriceAlerts(JSON.parse(e.newValue));
+        if (e.key === STORAGE_KEYS.SUPPLIER_PHARMACIES) setSupplierPharmacies(JSON.parse(e.newValue));
         if (e.key === STORAGE_KEYS.DELETED_IDS) setDeletedIds(JSON.parse(e.newValue));
         if (e.key === STORAGE_KEYS.POS_CART) setPosCart(JSON.parse(e.newValue));
         if (e.key === STORAGE_KEYS.PURCHASE_CART) setPurchaseCart(JSON.parse(e.newValue));
@@ -2469,6 +2534,69 @@ export default function App() {
       (err) => handleFirestoreError(err, OperationType.LIST, 'price_alerts')
     );
 
+    const unsubSuppliers = onSnapshot(
+      query(collection(db, 'supplier_pharmacies'), where('shopId', '==', effectiveShopId)),
+      (snap) => {
+        const rawList = snap.docs.map((d) => {
+          const data = d.data() as Record<string, unknown>;
+          const ts = getDocTimestampMs(data);
+          const rawId = (data.id as string) || d.id;
+          const item: SupplierPharmacy = {
+            ...(data as Omit<SupplierPharmacy, 'id'>),
+            id: getCanonicalDocId(rawId, effectiveShopId),
+            shopId: effectiveShopId,
+            sellsAllCompanies: data.sellsAllCompanies !== false,
+            updatedAtMs: ts || (data.updatedAtMs as number) || Date.now(),
+          };
+          return { rawId: d.id, item };
+        });
+
+        const { items: cloudItems, staleDocIds } = deduplicateCloudDocs(rawList, effectiveShopId);
+        let pendingUploads: SupplierPharmacy[] = [];
+        let finalSnapshot: SupplierPharmacy[] = cloudItems;
+
+        setSupplierPharmacies((prev) => {
+          const { merged, toUploadToCloud } = mergeCloudAndLocal(cloudItems, prev);
+          pendingUploads = toUploadToCloud;
+          finalSnapshot = merged;
+          saveLocal(getScopedStorageKey(STORAGE_KEYS.SUPPLIER_PHARMACIES, effectiveShopId), merged);
+          return merged;
+        });
+
+        queueMicrotask(() => {
+          for (const item of pendingUploads) {
+            const docKey = getScopedFirestoreDocId(effectiveShopId, item.id);
+            const guardKey = `sup:up:${docKey}:${item.updatedAtMs || 0}`;
+            if (cleanedCloudKeys.has(guardKey)) continue;
+            cleanedCloudKeys.add(guardKey);
+            setDoc(
+              doc(db, 'supplier_pharmacies', docKey),
+              buildSupplierPharmacyCloudPayload(
+                { ...item, id: getCanonicalDocId(item.id, effectiveShopId) },
+                effectiveOwnerId,
+                effectiveShopId
+              )
+            ).catch(() => {});
+          }
+          for (const staleId of staleDocIds) {
+            const canonId = getCanonicalDocId(staleId, effectiveShopId);
+            const winning = finalSnapshot.find((m) => m.id === canonId);
+            const docKey = getScopedFirestoreDocId(effectiveShopId, canonId);
+            const guardKey = `sup:del:${staleId}`;
+            if (!winning || staleId === docKey || cleanedCloudKeys.has(guardKey)) continue;
+            cleanedCloudKeys.add(guardKey);
+            setDoc(
+              doc(db, 'supplier_pharmacies', docKey),
+              buildSupplierPharmacyCloudPayload(winning, effectiveOwnerId, effectiveShopId)
+            )
+              .then(() => deleteDoc(doc(db, 'supplier_pharmacies', staleId)))
+              .catch(() => {});
+          }
+        });
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'supplier_pharmacies')
+    );
+
     const mergeShopRegistrations = (fsList: ShopRegistration[], remoteList: ShopRegistration[]) => {
       const merged = new Map<string, ShopRegistration>();
       for (const r of [...fsList, ...remoteList]) {
@@ -2520,6 +2648,7 @@ export default function App() {
       unsubCustomMeds();
       unsubWatches();
       unsubAlerts();
+      unsubSuppliers();
       unsubShopRegs();
     };
   }, [serverHydrated, authReady, isCloudLoggedIn, user?.uid, cloudSession?.uid, effectiveShopId]);
@@ -2771,12 +2900,13 @@ export default function App() {
     const targetShopId = options?.shopIdOverride || effectiveShopId;
     const targetOwnerUid = effectiveCloudUid;
     try {
-      const [invSnap, txSnap, custSnap, staffSnap, customMedSnap, shopDocSnap] = await Promise.all([
+      const [invSnap, txSnap, custSnap, staffSnap, customMedSnap, supplierSnap, shopDocSnap] = await Promise.all([
         withAsyncTimeout(getDocs(query(collection(db, 'inventory'), where('shopId', '==', targetShopId))), 4000, null),
         withAsyncTimeout(getDocs(query(collection(db, 'transactions'), where('shopId', '==', targetShopId))), 4000, null),
         withAsyncTimeout(getDocs(query(collection(db, 'customers'), where('shopId', '==', targetShopId))), 4000, null),
         withAsyncTimeout(getDocs(query(collection(db, 'staff'), where('shopId', '==', targetShopId))), 4000, null),
         withAsyncTimeout(getDocs(query(collection(db, 'custom_medicines'), where('shopId', '==', targetShopId))), 4000, null),
+        withAsyncTimeout(getDocs(query(collection(db, 'supplier_pharmacies'), where('shopId', '==', targetShopId))), 4000, null),
         withAsyncTimeout(getDoc(doc(db, 'shops', targetShopId)), 4000, null),
       ]);
 
@@ -2967,6 +3097,51 @@ export default function App() {
         saveLocal(STORAGE_KEYS.CUSTOM_MEDS, cmList);
         saveLocal(getScopedStorageKey(STORAGE_KEYS.CUSTOM_MEDS, targetShopId), cmList);
       }
+
+      // 5b. Supplier Pharmacies (Multi-Company Wholesale Suppliers)
+      const supMap = new Map<string, SupplierPharmacy>();
+      if (supplierSnap && !supplierSnap.empty) {
+        hasCloudData = true;
+        for (const d of supplierSnap.docs) {
+          const data = d.data() as Record<string, unknown>;
+          const canonId = getCanonicalDocId((data.id as string) || d.id, targetShopId);
+          if (activeDeleted.has(d.id) || activeDeleted.has(canonId)) continue;
+          const ts = getDocTimestampMs(data);
+          const item: SupplierPharmacy = {
+            ...(data as Omit<SupplierPharmacy, 'id'>),
+            id: canonId,
+            shopId: targetShopId,
+            sellsAllCompanies: data.sellsAllCompanies !== false,
+            updatedAtMs: ts || (data.updatedAtMs as number) || Date.now(),
+          };
+          const prev = supMap.get(canonId);
+          if (!prev || (item.updatedAtMs || 0) >= (prev.updatedAtMs || 0)) {
+            supMap.set(canonId, item);
+          }
+        }
+      }
+      const localSuppliers = loadLocal<SupplierPharmacy[]>(
+        getScopedStorageKey(STORAGE_KEYS.SUPPLIER_PHARMACIES, targetShopId),
+        targetShopId === effectiveShopId ? loadLocal<SupplierPharmacy[]>(STORAGE_KEYS.SUPPLIER_PHARMACIES, []) : []
+      );
+      for (const loc of localSuppliers) {
+        if (loc.shopId && loc.shopId !== targetShopId) continue;
+        const canon = getCanonicalDocId(loc.id, targetShopId);
+        if (activeDeleted.has(loc.id) || activeDeleted.has(canon)) continue;
+        const existing = supMap.get(canon);
+        if (!existing || (loc.updatedAtMs || 0) > (existing.updatedAtMs || 0)) {
+          const normLoc: SupplierPharmacy = { ...loc, id: canon, shopId: targetShopId };
+          supMap.set(canon, normLoc);
+          setDoc(
+            doc(db, 'supplier_pharmacies', getScopedFirestoreDocId(targetShopId, canon)),
+            buildSupplierPharmacyCloudPayload(normLoc, targetOwnerUid, targetShopId)
+          ).catch(() => {});
+        }
+      }
+      const mergedSupList = Array.from(supMap.values());
+      setSupplierPharmacies(mergedSupList);
+      saveLocal(STORAGE_KEYS.SUPPLIER_PHARMACIES, mergedSupList);
+      saveLocal(getScopedStorageKey(STORAGE_KEYS.SUPPLIER_PHARMACIES, targetShopId), mergedSupList);
 
       // 6. Shop Profile (strictly scoped by targetShopId)
       if (shopDocSnap && shopDocSnap.exists()) {
@@ -3274,6 +3449,14 @@ export default function App() {
                     const next = mergeEntityList(rem.customMedicines, prev, new Set(), false, targetShopId);
                     saveLocal(STORAGE_KEYS.CUSTOM_MEDS, next);
                     saveLocal(getScopedStorageKey(STORAGE_KEYS.CUSTOM_MEDS, targetShopId), next);
+                    return next;
+                  });
+                }
+                if (Array.isArray(rem.supplierPharmacies) && rem.supplierPharmacies.length > 0) {
+                  setSupplierPharmacies((prev) => {
+                    const next = mergeEntityList(rem.supplierPharmacies!, prev, new Set(), false, targetShopId);
+                    saveLocal(STORAGE_KEYS.SUPPLIER_PHARMACIES, next);
+                    saveLocal(getScopedStorageKey(STORAGE_KEYS.SUPPLIER_PHARMACIES, targetShopId), next);
                     return next;
                   });
                 }
@@ -3655,6 +3838,7 @@ export default function App() {
         setCustomMedicines(loadLocal<CustomMedicine[]>(getScopedStorageKey(STORAGE_KEYS.CUSTOM_MEDS, resolvedTargetShopId), []));
         setPriceWatches(loadLocal<PriceWatch[]>(getScopedStorageKey(STORAGE_KEYS.PRICE_WATCHES, resolvedTargetShopId), []));
         setPriceAlerts(loadLocal<PriceAlert[]>(getScopedStorageKey(STORAGE_KEYS.PRICE_ALERTS, resolvedTargetShopId), []));
+        setSupplierPharmacies(loadLocal<SupplierPharmacy[]>(getScopedStorageKey(STORAGE_KEYS.SUPPLIER_PHARMACIES, resolvedTargetShopId), []));
         setPosCart(loadLocal<CartItem[]>(getScopedStorageKey(STORAGE_KEYS.POS_CART, resolvedTargetShopId), []));
         setPurchaseCart(loadLocal<PurchaseCartItem[]>(getScopedStorageKey(STORAGE_KEYS.PURCHASE_CART, resolvedTargetShopId), []));
       }
@@ -3710,6 +3894,14 @@ export default function App() {
                   const next = mergeEntityList(rem.customMedicines, sameShop ? prev : [], new Set(), false, resolvedTargetShopId);
                   saveLocal(STORAGE_KEYS.CUSTOM_MEDS, next);
                   saveLocal(getScopedStorageKey(STORAGE_KEYS.CUSTOM_MEDS, resolvedTargetShopId), next);
+                  return next;
+                });
+              }
+              if (Array.isArray(rem.supplierPharmacies) && rem.supplierPharmacies.length > 0) {
+                setSupplierPharmacies((prev) => {
+                  const next = mergeEntityList(rem.supplierPharmacies!, sameShop ? prev : [], new Set(), false, resolvedTargetShopId);
+                  saveLocal(STORAGE_KEYS.SUPPLIER_PHARMACIES, next);
+                  saveLocal(getScopedStorageKey(STORAGE_KEYS.SUPPLIER_PHARMACIES, resolvedTargetShopId), next);
                   return next;
                 });
               }
@@ -3803,6 +3995,7 @@ export default function App() {
         STORAGE_KEYS.CUSTOM_MEDS,
         STORAGE_KEYS.PRICE_WATCHES,
         STORAGE_KEYS.PRICE_ALERTS,
+        STORAGE_KEYS.SUPPLIER_PHARMACIES,
         STORAGE_KEYS.DELETED_IDS,
         STORAGE_KEYS.POS_CART,
         STORAGE_KEYS.PURCHASE_CART,
@@ -3834,6 +4027,7 @@ export default function App() {
     setCustomMedicines([]);
     setPriceWatches([]);
     setPriceAlerts([]);
+    setSupplierPharmacies([]);
     setPosCart([]);
     setPurchaseCart([]);
     setShopRegistrations([]);
@@ -3911,6 +4105,11 @@ export default function App() {
           batch.set(doc(db, 'price_alerts', docKey), buildPriceAlertCloudPayload(a, uid, sid));
         }
 
+        for (const sp of supplierPharmacies) {
+          const docKey = getScopedFirestoreDocId(sid, sp.id);
+          batch.set(doc(db, 'supplier_pharmacies', docKey), buildSupplierPharmacyCloudPayload(sp, uid, sid));
+        }
+
         await fireAndRaceFirestoreWrite(
           batch.commit(),
           OperationType.WRITE,
@@ -3927,6 +4126,7 @@ export default function App() {
         customMedicines,
         priceWatches,
         priceAlerts,
+        supplierPharmacies,
         deletedIds,
         posCart,
         purchaseCart,
@@ -3947,6 +4147,8 @@ export default function App() {
       saveLocal(STORAGE_KEYS.CUSTOM_MEDS, customMedicines);
       saveLocal(STORAGE_KEYS.PRICE_WATCHES, priceWatches);
       saveLocal(STORAGE_KEYS.PRICE_ALERTS, priceAlerts);
+      saveLocal(STORAGE_KEYS.SUPPLIER_PHARMACIES, supplierPharmacies);
+      saveLocal(getScopedStorageKey(STORAGE_KEYS.SUPPLIER_PHARMACIES, sid), supplierPharmacies);
       showToast('আপনার ফার্মেসীর সকল ডেটা ক্লাউড ও সার্ভারে স্থায়ীভাবে সংরক্ষিত হয়েছে!');
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, 'batch_seed');
@@ -3966,6 +4168,7 @@ export default function App() {
       customMedicines,
       priceWatches,
       priceAlerts,
+      supplierPharmacies,
       deletedIds,
       posCart,
       purchaseCart,
@@ -4008,6 +4211,9 @@ export default function App() {
       saveLocal(STORAGE_KEYS.PRICE_WATCHES, parsed.priceWatches);
       setPriceAlerts(parsed.priceAlerts);
       saveLocal(STORAGE_KEYS.PRICE_ALERTS, parsed.priceAlerts);
+      const restoredSuppliers = Array.isArray(parsed.supplierPharmacies) ? parsed.supplierPharmacies : [];
+      setSupplierPharmacies(restoredSuppliers);
+      saveLocal(STORAGE_KEYS.SUPPLIER_PHARMACIES, restoredSuppliers);
       setDeletedIds(parsed.deletedIds);
       saveLocal(STORAGE_KEYS.DELETED_IDS, parsed.deletedIds);
       setPosCart(parsed.posCart);
@@ -7634,6 +7840,87 @@ export default function App() {
     showToast('মূল্য অ্যালার্ট বিজ্ঞপ্তি মুছে ফেলা হয়েছে');
   };
 
+  // Supplier Pharmacies (সাপ্লায়ার ফার্মেসী — সকল কোম্পানির ঔষধ বিক্রি করে)
+  const handleSaveSupplierPharmacy = async (
+    data: Omit<SupplierPharmacy, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'> & { id?: string }
+  ): Promise<SupplierPharmacy> => {
+    const nowMs = Date.now();
+    const targetShopId = effectiveShopId;
+    const rawId = data.id ? getCanonicalDocId(data.id, targetShopId) : `sup_ph_${nowMs}`;
+    unmarkDeletedId(rawId);
+
+    const record: SupplierPharmacy = {
+      id: rawId,
+      shopId: targetShopId,
+      ownerId: effectiveCloudUid,
+      name: sanitizeString(data.name, 150),
+      phone: sanitizeString(data.phone || '', 30, ''),
+      whatsappNumber: sanitizeString(data.whatsappNumber || data.phone || '', 30, ''),
+      address: sanitizeString(data.address || '', 250, ''),
+      notes: sanitizeString(data.notes || '', 300, ''),
+      sellsAllCompanies: data.sellsAllCompanies !== false,
+      updatedAtMs: nowMs,
+    };
+
+    setSupplierPharmacies((prev) => {
+      const idx = prev.findIndex((s) => getCanonicalDocId(s.id, targetShopId) === rawId);
+      const next =
+        idx >= 0
+          ? prev.map((s, i) => (i === idx ? { ...s, ...record } : s))
+          : [record, ...prev];
+      saveLocal(STORAGE_KEYS.SUPPLIER_PHARMACIES, next);
+      saveLocal(getScopedStorageKey(STORAGE_KEYS.SUPPLIER_PHARMACIES, targetShopId), next);
+      return next;
+    });
+
+    if (user || isCloudLoggedIn) {
+      const scopedSupId = getScopedFirestoreDocId(targetShopId, rawId);
+      await fireAndRaceFirestoreWrite(
+        setDoc(
+          doc(db, 'supplier_pharmacies', scopedSupId),
+          buildSupplierPharmacyCloudPayload(record, effectiveCloudUid, targetShopId)
+        ),
+        data.id ? OperationType.UPDATE : OperationType.CREATE,
+        `supplier_pharmacies/${scopedSupId}`,
+        1200
+      );
+    }
+
+    showToast(
+      data.id
+        ? `সাপ্লায়ার ফার্মেসী "${record.name}" আপডেট হয়েছে`
+        : `নতুন সাপ্লায়ার ফার্মেসী "${record.name}" যুক্ত হয়েছে`
+    );
+    return record;
+  };
+
+  const handleDeleteSupplierPharmacy = async (supplierId: string) => {
+    const targetShopId = effectiveShopId;
+    const canonId = getCanonicalDocId(supplierId, targetShopId);
+    const scopedId = getScopedFirestoreDocId(targetShopId, canonId);
+    markDeletedIds([supplierId, canonId, scopedId]);
+
+    setSupplierPharmacies((prev) => {
+      const next = prev.filter((s) => getCanonicalDocId(s.id, targetShopId) !== canonId);
+      saveLocal(STORAGE_KEYS.SUPPLIER_PHARMACIES, next);
+      saveLocal(getScopedStorageKey(STORAGE_KEYS.SUPPLIER_PHARMACIES, targetShopId), next);
+      return next;
+    });
+
+    if (user || isCloudLoggedIn) {
+      await fireAndRaceFirestoreWrites(
+        Array.from(new Set([scopedId, canonId, supplierId])).map((delId) => ({
+          promise: deleteDoc(doc(db, 'supplier_pharmacies', delId)),
+          operationType: OperationType.DELETE,
+          path: `supplier_pharmacies/${delId}`,
+        })),
+        1200
+      );
+    }
+
+    showToast('সাপ্লায়ার ফার্মেসী তালিকা থেকে মুছে ফেলা হয়েছে');
+  };
+
   // Staff & Shop Profile Handlers
   const handleUpdateShopProfile = async (
     data: Omit<ShopProfile, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>
@@ -8213,18 +8500,18 @@ export default function App() {
   // Strict Admin Auth Gate: While logged out, ALL /admin features stay completely closed and ONLY Login / Create Shop Account appears
   if (!isCloudLoggedIn) {
     return (
-      <div className="min-h-screen bg-slate-100 text-slate-900 flex flex-col">
+      <div className="min-h-screen bg-[#081713] text-emerald-50 flex flex-col">
         {/* Minimal Locked Top Bar (No POS, No Carts, No Settings, No Admin Modules) */}
-        <header className="sticky top-0 z-30 bg-white border-b border-slate-200 px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
+        <header className="sticky top-0 z-30 bg-[#0B1F1A]/95 backdrop-blur-md border-b border-emerald-800/50 px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-teal-700 text-white flex items-center justify-center shrink-0 shadow-xs">
+            <div className="w-8 h-8 rounded-lg bg-[#24CFA4] text-[#042A21] flex items-center justify-center shrink-0 shadow-xs">
               <Lock className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <div className="text-sm sm:text-base font-bold text-slate-900 truncate">
+              <div className="text-sm sm:text-base font-bold text-white truncate">
                 {lang === 'bn' ? 'ফার্মেসী এডমিন প্যানেল' : 'Pharmacy Admin Panel'}
               </div>
-              <div className="text-[11px] font-medium text-rose-700 truncate">
+              <div className="text-[11px] font-medium text-rose-300 truncate">
                 {lang === 'bn' ? 'লগআউট অবস্থা · সকল ফিচার সুরক্ষিত' : 'Logged Out · All Features Locked'}
               </div>
             </div>
@@ -8234,8 +8521,8 @@ export default function App() {
             <span
               className={`hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold border ${
                 isOnline
-                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                  : 'bg-amber-50 text-amber-800 border-amber-200'
+                  ? 'bg-[#153D32] text-[#45EBBE] border-emerald-700/50'
+                  : 'bg-amber-950/70 text-amber-300 border-amber-700/50'
               }`}
             >
               {isOnline ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}
@@ -8245,16 +8532,16 @@ export default function App() {
             <button
               type="button"
               onClick={toggleLanguage}
-              className="px-2.5 py-1.5 text-xs font-bold rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-800 cursor-pointer"
+              className="px-2.5 py-1.5 text-xs font-bold rounded-lg border border-emerald-800/70 bg-[#102B24] hover:bg-[#16382F] text-emerald-100 cursor-pointer"
             >
               {lang === 'bn' ? 'EN' : 'বাংলা'}
             </button>
 
             <a
               href="/"
-              className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-800 flex items-center gap-1 whitespace-nowrap"
+              className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-emerald-800/70 bg-[#102B24] hover:bg-[#16382F] text-emerald-100 flex items-center gap-1 whitespace-nowrap"
             >
-              <ExternalLink className="w-3.5 h-3.5" />
+              <ExternalLink className="w-3.5 h-3.5 text-[#24CFA4]" />
               <span>{lang === 'bn' ? 'পাবলিক সাইট' : 'Public Portal'}</span>
             </a>
           </div>
@@ -8264,31 +8551,31 @@ export default function App() {
         <main className="flex-1 flex items-center justify-center p-4 sm:p-6">
           <div className="w-full max-w-lg space-y-4">
             {toastMessage && (
-              <div className="px-4 py-2.5 bg-slate-900 text-white text-xs font-medium rounded-lg flex items-center justify-between shadow-sm">
+              <div className="px-4 py-2.5 bg-[#112620] border border-[#24CFA4]/50 text-emerald-50 text-xs font-medium rounded-xl flex items-center justify-between shadow-lg">
                 <span>{toastMessage}</span>
                 <button
                   type="button"
                   onClick={() => setToastMessage(null)}
-                  className="text-slate-400 hover:text-white ml-4 cursor-pointer"
+                  className="text-emerald-300/70 hover:text-white ml-4 cursor-pointer"
                 >
                   ✕
                 </button>
               </div>
             )}
 
-            <div className="bg-white rounded-2xl shadow-xl border border-slate-200 p-5 sm:p-7 space-y-5">
+            <div className="bg-[#112620] rounded-2xl shadow-2xl border border-emerald-800/50 p-5 sm:p-7 space-y-5">
               {/* Locked Status Banner */}
-              <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-xl flex items-start gap-3">
-                <div className="w-9 h-9 rounded-lg bg-amber-100 text-amber-800 flex items-center justify-center shrink-0">
+              <div className="p-3.5 bg-amber-950/50 border border-amber-700/50 rounded-xl flex items-start gap-3">
+                <div className="w-9 h-9 rounded-lg bg-amber-900/60 text-amber-300 flex items-center justify-center shrink-0">
                   <Lock className="w-4.5 h-4.5" />
                 </div>
                 <div className="space-y-0.5 text-xs">
-                  <div className="font-bold text-amber-950">
+                  <div className="font-bold text-amber-200">
                     {lang === 'bn'
                       ? 'এডমিন প্যানেলের সমস্ত ফিচার বর্তমানে বন্ধ রয়েছে'
                       : 'All Admin Features Are Currently Locked'}
                   </div>
-                  <p className="text-amber-900 leading-relaxed">
+                  <p className="text-amber-200/80 leading-relaxed">
                     {lang === 'bn'
                       ? 'লগআউট অবস্থায় ক্রয়-বিক্রয়, ইনভেন্টরি, হিসাব ও সেটিংস বন্ধ থাকবে। কাজ শুরু করতে আপনার একাউন্টে লগইন করুন।'
                       : 'POS, inventory, ledger, and settings are locked while logged out. Please log in to continue.'}
@@ -8298,11 +8585,11 @@ export default function App() {
 
               {/* Heading */}
               <div className="space-y-1">
-                <div className="flex items-center gap-1.5 text-xs font-semibold text-teal-700">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-[#3BE5B9]">
                   <Cloud className="w-4 h-4" />
                   <span>ফার্মেসী ও ডেন্টাল ম্যানেজমেন্ট সিস্টেম</span>
                 </div>
-                <h1 className="text-lg font-bold text-slate-900">
+                <h1 className="text-lg font-bold text-white">
                   এডমিন লগইন (Owner ও স্টাফ)
                 </h1>
               </div>
@@ -8310,13 +8597,13 @@ export default function App() {
               {/* Login Form (Exclusive login-only screen when logged out) */}
               <form onSubmit={handleUniversalLoginSubmit} className="space-y-3.5">
                 {loginErrorMessage && (
-                  <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700 font-semibold leading-relaxed">
+                  <div className="p-3 bg-rose-950/75 border border-rose-800/60 rounded-lg text-xs text-rose-200 font-semibold leading-relaxed">
                     ⚠️ {loginErrorMessage}
                   </div>
                 )}
 
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                  <label className="block text-xs font-medium text-emerald-200/80 mb-1">
                     মোবাইল নম্বর অথবা ইমেইল / জিমেইল *
                   </label>
                   <input
@@ -8325,19 +8612,19 @@ export default function App() {
                     value={cloudLoginEmail}
                     onChange={(e) => setCloudLoginEmail(e.target.value)}
                     placeholder="018XXXXXXXX অথবা example@gmail.com"
-                    className="w-full px-3 py-2.5 text-sm border border-slate-300 rounded-lg font-mono focus:outline-none focus:ring-2 focus:ring-teal-600"
+                    className="w-full px-3 py-2.5 text-sm bg-[#0A1915] border border-emerald-800/70 text-white placeholder:text-emerald-200/40 rounded-xl font-mono focus:outline-none focus:border-[#24CFA4]"
                   />
                 </div>
 
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="text-xs font-medium text-slate-700">
+                    <label className="text-xs font-medium text-emerald-200/80">
                       লগইন পাসওয়ার্ড *
                     </label>
                     <button
                       type="button"
                       onClick={() => setShowLoginPassword(!showLoginPassword)}
-                      className="text-[11px] text-teal-700 hover:text-teal-900 cursor-pointer inline-flex items-center gap-1"
+                      className="text-[11px] text-[#3BE5B9] hover:text-white cursor-pointer inline-flex items-center gap-1"
                     >
                       {showLoginPassword ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
                       {showLoginPassword ? 'লুকান' : 'দেখুন'}
@@ -8349,7 +8636,7 @@ export default function App() {
                     value={cloudLoginPassword}
                     onChange={(e) => setCloudLoginPassword(e.target.value)}
                     placeholder="••••••••"
-                    className="w-full px-3 py-2.5 text-sm border border-slate-300 rounded-lg font-mono focus:outline-none focus:ring-2 focus:ring-teal-600"
+                    className="w-full px-3 py-2.5 text-sm bg-[#0A1915] border border-emerald-800/70 text-white placeholder:text-emerald-200/40 rounded-xl font-mono focus:outline-none focus:border-[#24CFA4]"
                   />
                 </div>
 
@@ -8357,7 +8644,7 @@ export default function App() {
                   <button
                     type="submit"
                     disabled={cloudLoginLoading}
-                    className="w-full sm:flex-1 py-2.5 px-4 text-xs font-bold text-white bg-teal-700 hover:bg-teal-800 rounded-lg cursor-pointer disabled:opacity-50 flex items-center justify-center gap-1.5 shadow-xs"
+                    className="w-full sm:flex-1 py-2.5 px-4 text-xs font-extrabold text-[#042A21] bg-[#24CFA4] hover:bg-[#1EC097] rounded-xl cursor-pointer disabled:opacity-50 flex items-center justify-center gap-1.5 shadow-xs"
                   >
                     <LogIn className="w-4 h-4" />
                     {cloudLoginLoading ? 'লগইন হচ্ছে...' : 'লগইন করুন (Owner / Staff)'}
@@ -8366,14 +8653,14 @@ export default function App() {
                     type="button"
                     disabled={cloudLoginLoading}
                     onClick={handleGoogleCloudLogin}
-                    className="w-full sm:w-auto py-2.5 px-3.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-lg cursor-pointer disabled:opacity-50"
+                    className="w-full sm:w-auto py-2.5 px-3.5 text-xs font-semibold text-emerald-100 bg-[#15322A] hover:bg-[#1B4237] border border-emerald-700/60 rounded-xl cursor-pointer disabled:opacity-50"
                   >
                     Google লগইন
                   </button>
                 </div>
 
-                <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-[11px] text-slate-600 text-center">
-                  নতুন শপ একাউন্ট শুধুমাত্র অ্যাপস অ্যাডমিন (<span className="font-mono font-semibold text-slate-800">01629845006 / mhakbor2001@gmail.com</span>) লগইন করে তৈরি করতে পারবেন।
+                <div className="p-2.5 bg-[#0E201B] border border-emerald-800/40 rounded-xl text-[11px] text-emerald-200/80 text-center">
+                  নতুন শপ একাউন্ট শুধুমাত্র অ্যাপস অ্যাডমিন (<span className="font-mono font-semibold text-[#3BE5B9]">01629845006 / mhakbor2001@gmail.com</span>) লগইন করে তৈরি করতে পারবেন।
                 </div>
               </form>
             </div>
@@ -8383,34 +8670,16 @@ export default function App() {
     );
   }
 
-  const isDarkDashboard = activeSection === 'dashboard';
-
   return (
-    <div
-      className={`min-h-screen flex flex-col transition-colors duration-200 ${
-        isDarkDashboard
-          ? 'bg-[#081713] text-emerald-50'
-          : 'bg-slate-50 text-slate-900'
-      }`}
-    >
-      {/* Top Bar: Clean header with carts, language toggle & account logout */}
-      <header
-        className={`sticky top-0 z-30 border-b px-3 sm:px-6 py-2.5 sm:py-3 flex items-center justify-between gap-2 sm:gap-6 no-print overflow-x-hidden transition-colors ${
-          isDarkDashboard
-            ? 'bg-[#0B1F1A]/95 backdrop-blur-md border-emerald-900/60 text-emerald-50'
-            : 'bg-white border-slate-200 text-slate-900'
-        }`}
-      >
+    <div className="min-h-screen flex flex-col bg-[#081713] text-emerald-50">
+      {/* Top Bar: Unified Dark Emerald header with carts, language toggle & account logout */}
+      <header className="sticky top-0 z-30 border-b px-3 sm:px-6 py-2.5 sm:py-3 flex items-center justify-between gap-2 sm:gap-6 no-print overflow-x-hidden bg-[#0B1F1A]/95 backdrop-blur-md border-emerald-900/60 text-emerald-50">
         {/* Zone 1: Wordmark */}
         <div className="flex items-center gap-3 shrink-0">
           <button
             type="button"
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            className={`lg:hidden p-1.5 rounded-md cursor-pointer ${
-              isDarkDashboard
-                ? 'text-emerald-200 hover:text-white hover:bg-emerald-900/60'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
+            className="lg:hidden p-1.5 rounded-md cursor-pointer text-emerald-200 hover:text-white hover:bg-emerald-900/60"
             aria-label={lang === 'bn' ? 'মেনু' : 'Menu'}
           >
             {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
@@ -8421,9 +8690,7 @@ export default function App() {
               e.preventDefault();
               navigateToSection('dashboard');
             }}
-            className={`flex items-center gap-2.5 text-base sm:text-lg font-bold tracking-tight whitespace-nowrap shrink-0 ${
-              isDarkDashboard ? 'text-white' : 'text-slate-900'
-            }`}
+            className="flex items-center gap-2.5 text-base sm:text-lg font-bold tracking-tight whitespace-nowrap shrink-0 text-white"
           >
             <div className="w-8 h-8 rounded-lg bg-[#24CFA4] text-[#042A21] flex items-center justify-center shrink-0 shadow-xs">
               <div className="relative flex items-center justify-center">
@@ -8453,13 +8720,9 @@ export default function App() {
                 type="button"
                 onClick={() => navigateToSection(item.id)}
                 className={`py-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer border-b-2 ${
-                  isDarkDashboard
-                    ? isActive
-                      ? 'text-[#24CFA4] border-[#24CFA4] font-semibold'
-                      : 'text-emerald-200/80 border-transparent hover:text-white'
-                    : isActive
-                    ? 'text-teal-700 border-teal-700 font-semibold'
-                    : 'text-slate-600 border-transparent hover:text-slate-900'
+                  isActive
+                    ? 'text-[#24CFA4] border-[#24CFA4] font-semibold'
+                    : 'text-emerald-200/80 border-transparent hover:text-white'
                 }`}
               >
                 {item.shortLabel}
@@ -8485,28 +8748,22 @@ export default function App() {
             }}
             className={`px-2 sm:px-2.5 py-1.5 text-xs font-semibold rounded-lg border transition-all flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer shadow-2xs hover:shadow-xs active:scale-95 ${
               activeSection === 'pos_accounts' && posActiveTab === 'purchase_entry'
-                ? 'bg-indigo-600 text-white border-indigo-700 font-bold'
-                : isDarkDashboard
-                ? 'bg-[#102B24] hover:bg-[#16382F] text-emerald-100 border-emerald-800/80'
-                : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border-indigo-200'
+                ? 'bg-[#24CFA4] text-[#042A21] border-[#24CFA4] font-extrabold'
+                : 'bg-[#102B24] hover:bg-[#16382F] text-emerald-100 border-emerald-800/80'
             }`}
             title={lang === 'bn' ? 'ক্রয় কার্ট দেখুন' : 'View Purchase Cart'}
             aria-label="Purchase Cart"
           >
             <Package className={`w-3.5 h-3.5 ${
               activeSection === 'pos_accounts' && posActiveTab === 'purchase_entry'
-                ? 'text-white'
-                : isDarkDashboard
-                ? 'text-[#24CFA4]'
-                : 'text-indigo-700'
+                ? 'text-[#042A21]'
+                : 'text-[#24CFA4]'
             }`} />
             <span className="font-bold hidden sm:inline">{lang === 'bn' ? 'ক্রয় কার্ট' : 'Purchase'}</span>
             <span className={`px-1.5 py-0.2 text-[11px] font-mono tabular-nums font-bold rounded-full min-w-4 text-center leading-tight ${
               activeSection === 'pos_accounts' && posActiveTab === 'purchase_entry'
-                ? 'bg-white text-indigo-800'
-                : isDarkDashboard
-                ? 'bg-[#24CFA4] text-[#042A21]'
-                : 'bg-indigo-600 text-white'
+                ? 'bg-[#042A21] text-[#24CFA4]'
+                : 'bg-[#24CFA4] text-[#042A21]'
             }`}>
               {purchaseCart.length}
             </span>
@@ -8521,28 +8778,22 @@ export default function App() {
             }}
             className={`px-2 sm:px-2.5 py-1.5 text-xs font-semibold rounded-lg border transition-all flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer shadow-2xs hover:shadow-xs active:scale-95 ${
               activeSection === 'pos_accounts' && posActiveTab === 'sale_pos'
-                ? 'bg-emerald-600 text-white border-emerald-700 font-bold'
-                : isDarkDashboard
-                ? 'bg-[#102B24] hover:bg-[#16382F] text-emerald-100 border-emerald-800/80'
-                : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border-emerald-300'
+                ? 'bg-[#24CFA4] text-[#042A21] border-[#24CFA4] font-extrabold'
+                : 'bg-[#102B24] hover:bg-[#16382F] text-emerald-100 border-emerald-800/80'
             }`}
             title={lang === 'bn' ? 'বিক্রয় কার্ট দেখুন' : 'View Sales Cart'}
             aria-label="Sales Cart"
           >
             <ShoppingCart className={`w-3.5 h-3.5 ${
               activeSection === 'pos_accounts' && posActiveTab === 'sale_pos'
-                ? 'text-white'
-                : isDarkDashboard
-                ? 'text-[#24CFA4]'
-                : 'text-emerald-700'
+                ? 'text-[#042A21]'
+                : 'text-[#24CFA4]'
             }`} />
             <span className="font-bold hidden sm:inline">{lang === 'bn' ? 'বিক্রয় কার্ট' : 'Sales'}</span>
             <span className={`px-1.5 py-0.2 text-[11px] font-mono tabular-nums font-bold rounded-full min-w-4 text-center leading-tight ${
               activeSection === 'pos_accounts' && posActiveTab === 'sale_pos'
-                ? 'bg-white text-emerald-800'
-                : isDarkDashboard
-                ? 'bg-[#24CFA4] text-[#042A21]'
-                : 'bg-emerald-600 text-white'
+                ? 'bg-[#042A21] text-[#24CFA4]'
+                : 'bg-[#24CFA4] text-[#042A21]'
             }`}>
               {posCart.length}
             </span>
@@ -8552,15 +8803,11 @@ export default function App() {
           <button
             type="button"
             onClick={() => setShowScannerModal(true)}
-            className={`px-2 sm:px-2.5 py-1.5 text-xs font-semibold rounded-lg border transition-all flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer shadow-2xs hover:shadow-xs active:scale-95 ${
-              isDarkDashboard
-                ? 'border-emerald-800/80 bg-[#102B24] hover:bg-[#16382F] text-emerald-100'
-                : 'border-purple-200 bg-purple-50 hover:bg-purple-100 text-purple-900'
-            }`}
+            className="px-2 sm:px-2.5 py-1.5 text-xs font-semibold rounded-lg border transition-all flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer shadow-2xs hover:shadow-xs active:scale-95 border-emerald-800/80 bg-[#102B24] hover:bg-[#16382F] text-emerald-100"
             title={lang === 'bn' ? 'ওষুধের বক্স স্ক্যান' : 'Medicine Box Scanner'}
             aria-label="Scanner"
           >
-            <Camera className={`w-3.5 h-3.5 ${isDarkDashboard ? 'text-[#24CFA4]' : 'text-purple-700'}`} />
+            <Camera className="w-3.5 h-3.5 text-[#24CFA4]" />
             <span className="font-bold hidden sm:inline">{lang === 'bn' ? 'স্ক্যান' : 'Scan'}</span>
           </button>
 
@@ -8568,17 +8815,11 @@ export default function App() {
           <button
             type="button"
             onClick={toggleLanguage}
-            className={`px-2 sm:px-2.5 py-1.5 text-xs font-bold rounded-lg border transition-all flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer shadow-2xs hover:shadow-xs active:scale-95 ${
-              isDarkDashboard
-                ? 'border-emerald-800/80 bg-[#102B24] hover:bg-[#16382F] text-emerald-100'
-                : 'border-slate-300 bg-white hover:bg-slate-100 text-slate-800'
-            }`}
+            className="px-2 sm:px-2.5 py-1.5 text-xs font-bold rounded-lg border transition-all flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer shadow-2xs hover:shadow-xs active:scale-95 border-emerald-800/80 bg-[#102B24] hover:bg-[#16382F] text-emerald-100"
             title={lang === 'bn' ? 'Switch to English' : 'বাংলা ভাষায় পরিবর্তন করুন'}
             aria-label="Language Toggle"
           >
-            <span className={`text-[10px] font-mono font-bold px-1 py-0.5 rounded ${
-              isDarkDashboard ? 'bg-[#194237] text-[#24CFA4]' : 'bg-teal-100 text-teal-800'
-            }`}>
+            <span className="text-[10px] font-mono font-bold px-1 py-0.5 rounded bg-[#194237] text-[#24CFA4]">
               {lang === 'bn' ? 'EN' : 'বাং'}
             </span>
             <span className="hidden sm:inline font-semibold">
@@ -8590,11 +8831,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => navigateToSection('staff_shop')}
-            className={`p-1.5 rounded-lg transition-colors flex items-center justify-center cursor-pointer shrink-0 ${
-              isDarkDashboard
-                ? 'text-emerald-200 hover:text-white hover:bg-[#14352C]'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-            }`}
+            className="p-1.5 rounded-lg transition-colors flex items-center justify-center cursor-pointer shrink-0 text-emerald-200 hover:text-white hover:bg-[#14352C]"
             title={lang === 'bn' ? 'ফার্মেসী সেটিংস ও স্টাফ' : 'Pharmacy Settings & Staff'}
             aria-label="Settings"
           >
@@ -8611,11 +8848,7 @@ export default function App() {
                 window.location.reload();
               }
             }}
-            className={`p-1.5 rounded-lg transition-colors flex items-center justify-center cursor-pointer shrink-0 ${
-              isDarkDashboard
-                ? 'text-emerald-200 hover:text-[#24CFA4] hover:bg-[#14352C]'
-                : 'text-slate-600 hover:text-teal-700 hover:bg-teal-50'
-            }`}
+            className="p-1.5 rounded-lg transition-colors flex items-center justify-center cursor-pointer shrink-0 text-emerald-200 hover:text-[#24CFA4] hover:bg-[#14352C]"
             title={lang === 'bn' ? 'নতুন আপডেট লোড ও ক্যাশ রিফ্রেশ করুন' : 'Reload Updates & Purge Cache'}
             aria-label="Refresh"
           >
@@ -8628,11 +8861,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setShowCloudLoginModal(true)}
-                className={`hidden xl:flex px-2.5 py-1.5 text-xs font-semibold border rounded-md transition-colors items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-                  isDarkDashboard
-                    ? 'text-[#24CFA4] bg-[#102B24] hover:bg-[#16382F] border-emerald-800/80'
-                    : 'text-teal-800 bg-teal-50 hover:bg-teal-100 border-teal-200'
-                }`}
+                className="hidden xl:flex px-2.5 py-1.5 text-xs font-semibold border rounded-md transition-colors items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer text-[#24CFA4] bg-[#102B24] hover:bg-[#16382F] border-emerald-800/80"
                 title={lang === 'bn' ? 'ফায়ারস্টোর একাউন্ট বিস্তারিত' : 'Firestore Account Details'}
               >
                 <Cloud className="w-3.5 h-3.5" />
@@ -8653,7 +8882,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setShowCloudLoginModal(true)}
-              className="px-2.5 sm:px-3.5 py-1.5 text-xs font-bold text-white bg-teal-700 hover:bg-teal-800 rounded-lg transition-all flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer shadow-xs active:scale-95"
+              className="px-2.5 sm:px-3.5 py-1.5 text-xs font-extrabold text-[#042A21] bg-[#24CFA4] hover:bg-[#1EC097] rounded-lg transition-all flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer shadow-xs active:scale-95"
               title={lang === 'bn' ? 'ফায়ারস্টোর ডাটাবেস লগইন' : 'Firestore Database Login'}
             >
               <LogIn className="w-3.5 h-3.5" />
@@ -8690,9 +8919,9 @@ export default function App() {
 
       {/* Mobile Drawer Navigation */}
       {mobileMenuOpen && (
-        <div className="lg:hidden bg-white text-slate-900 border-b border-slate-200 px-4 py-3 space-y-2 no-print shadow-md">
+        <div className="lg:hidden bg-[#0B1F1A] text-emerald-50 border-b border-emerald-800/60 px-4 py-3 space-y-2 no-print shadow-lg">
           {/* Mobile drawer quick actions: Language & Logout */}
-          <div className="flex flex-col gap-2 pb-2 border-b border-slate-100">
+          <div className="flex flex-col gap-2 pb-2 border-b border-emerald-800/40">
             <div className="flex items-center justify-between">
               <button
                 type="button"
@@ -8700,7 +8929,7 @@ export default function App() {
                   toggleLanguage();
                   setMobileMenuOpen(false);
                 }}
-                className="px-3 py-1.5 text-xs font-bold rounded-lg border border-slate-300 bg-slate-50 text-slate-800 flex items-center gap-1.5"
+                className="px-3 py-1.5 text-xs font-bold rounded-lg border border-emerald-800/70 bg-[#102B24] text-emerald-100 flex items-center gap-1.5"
               >
                 <span>{lang === 'bn' ? '🌐 Switch to English' : '🌐 বাংলায় পরিবর্তন করুন'}</span>
               </button>
@@ -8723,7 +8952,7 @@ export default function App() {
                     setShowCloudLoginModal(true);
                     setMobileMenuOpen(false);
                   }}
-                  className="px-3 py-1.5 text-xs font-bold text-white bg-teal-700 hover:bg-teal-800 rounded-lg flex items-center gap-1.5 shadow-xs"
+                  className="px-3 py-1.5 text-xs font-extrabold text-[#042A21] bg-[#24CFA4] hover:bg-[#1EC097] rounded-lg flex items-center gap-1.5 shadow-xs"
                 >
                   <LogIn className="w-3.5 h-3.5" />
                   <span>{lang === 'bn' ? 'লগইন' : 'Login'}</span>
@@ -8731,7 +8960,7 @@ export default function App() {
               )}
             </div>
             {isCloudLoggedIn && cloudSession && (
-              <div className="text-[11px] font-medium text-teal-800 bg-teal-50 px-2.5 py-1 rounded border border-teal-200 flex items-center justify-between">
+              <div className="text-[11px] font-medium text-[#45EBBE] bg-[#112620] px-2.5 py-1 rounded border border-emerald-800/60 flex items-center justify-between">
                 <span>👤 {cloudSession.displayName}</span>
                 <span className="font-mono">{cloudSession.phone || cloudSession.email}</span>
               </div>
@@ -8749,10 +8978,10 @@ export default function App() {
                   navigateToSection(item.id);
                   setMobileMenuOpen(false);
                 }}
-                className={`w-full flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-md text-left cursor-pointer ${
+                className={`w-full flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-lg text-left cursor-pointer ${
                   isActive
-                    ? 'bg-teal-50 text-teal-800 font-semibold'
-                    : 'text-slate-600 hover:bg-slate-50'
+                    ? 'bg-[#153D32] text-[#45EBBE] font-semibold border border-emerald-700/50'
+                    : 'text-emerald-200/80 hover:bg-[#112620] hover:text-white'
                 }`}
               >
                 <Icon className="w-4 h-4" />
@@ -8767,31 +8996,31 @@ export default function App() {
       <div className="flex-1 flex">
         {/* Desktop Sidebar */}
         <aside
-          className={`hidden lg:flex flex-col justify-between bg-white text-slate-900 border-r border-slate-200 transition-all duration-200 shrink-0 no-print ${
+          className={`hidden lg:flex flex-col justify-between bg-[#0B1F1A] text-emerald-50 border-r border-emerald-800/50 transition-all duration-200 shrink-0 no-print ${
             sidebarCollapsed ? 'w-18 p-3' : 'w-64 xl:w-72 p-4 sm:p-5'
           }`}
         >
           <div className="space-y-4">
             {/* Shop Identity Summary with Collapse Button */}
-            <div className="pb-3 border-b border-slate-200">
+            <div className="pb-3 border-b border-emerald-800/50">
               <div className="flex items-start justify-between gap-1">
                 {!sidebarCollapsed && (
                   <div className="space-y-0.5 min-w-0">
-                    <div className="text-sm font-bold text-teal-800 truncate">
+                    <div className="text-sm font-bold text-[#3BE5B9] truncate">
                       {isCloudLoggedIn ? (shopProfile.shopName || 'ইকবাল ফার্মেসী') : 'গেস্ট মোড (লগইন করুন)'}
                     </div>
                     {isCloudLoggedIn && effectiveShopId === 'shop_iqbal_pharmacy' && (
-                      <div className="text-[11px] font-semibold text-slate-800 leading-snug line-clamp-2">
+                      <div className="text-[11px] font-semibold text-emerald-100/90 leading-snug line-clamp-2">
                         ডেন্টিস্ট:- ইকবাল মাহমুদ (ডি.এম.টি.ডি (ডেন্টাল) · এল.এম.এ.এফ (ঢাকা) · আর.এম.পি (ঢাকা) · ফার্মাসিস্ট · ওরাল এন্ড ডেন্টাল টেকনোলজিষ্ট)
                       </div>
                     )}
                     {isCloudLoggedIn && shopProfile.address && (
-                      <div className="text-[10.5px] text-slate-600 truncate">
+                      <div className="text-[10.5px] text-emerald-200/70 truncate">
                         ঠিকানা:- {shopProfile.address}
                       </div>
                     )}
                     {isCloudLoggedIn && shopProfile.phone && (
-                      <div className="text-[10.5px] text-slate-700 font-mono">
+                      <div className="text-[10.5px] text-emerald-200/80 font-mono">
                         মোবাইল:- {shopProfile.phone}
                       </div>
                     )}
@@ -8800,7 +9029,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
-                  className="p-1 rounded text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer shrink-0"
+                  className="p-1 rounded text-emerald-300/70 hover:text-white hover:bg-[#14352C] cursor-pointer shrink-0"
                   title={sidebarCollapsed ? 'সাইডবার প্রসারিত করুন' : 'সাইডবার ছোট করুন'}
                   aria-label="Toggle sidebar collapse"
                 >
@@ -8812,7 +9041,7 @@ export default function App() {
             {/* Sidebar Navigation List */}
             <div className="space-y-1">
               {!sidebarCollapsed && (
-                <div className="text-[11px] font-bold text-slate-400 px-3 pb-0.5">
+                <div className="text-[11px] font-bold text-emerald-300/60 px-3 pb-0.5">
                   মূল মেনু ও মডিউল
                 </div>
               )}
@@ -8827,8 +9056,8 @@ export default function App() {
                     title={item.label}
                     className={`w-full flex items-center justify-between px-3 py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
                       isActive
-                        ? 'bg-slate-900 text-white shadow-xs'
-                        : 'text-slate-700 hover:bg-slate-100'
+                        ? 'bg-[#24CFA4] text-[#042A21] font-extrabold shadow-xs'
+                        : 'text-emerald-100/80 hover:bg-[#15322A] hover:text-white'
                     } ${sidebarCollapsed ? 'justify-center px-2 py-2.5' : ''}`}
                   >
                     <span className="flex items-center gap-2.5 truncate">
@@ -8836,12 +9065,12 @@ export default function App() {
                       {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
                     </span>
                     {!sidebarCollapsed && item.id === 'pos_accounts' && posCart.length > 0 && (
-                      <span className="font-mono tabular-nums text-[10px] px-1.5 py-0.2 rounded-full bg-teal-600 text-white">
+                      <span className={`font-mono tabular-nums text-[10px] px-1.5 py-0.2 rounded-full ${isActive ? 'bg-[#042A21] text-[#24CFA4]' : 'bg-[#24CFA4] text-[#042A21] font-bold'}`}>
                         {posCart.length}
                       </span>
                     )}
                     {!sidebarCollapsed && item.id === 'compare' && unreadAlertsCount > 0 && (
-                      <span className="font-mono tabular-nums text-[10px] px-1.5 py-0.2 rounded-full bg-amber-500 text-white">
+                      <span className="font-mono tabular-nums text-[10px] px-1.5 py-0.2 rounded-full bg-amber-500 text-slate-950 font-bold">
                         {unreadAlertsCount}
                       </span>
                     )}
@@ -8850,29 +9079,29 @@ export default function App() {
               })}
             </div>
 
-            {/* Collapsible Extra Options Card (অতিরিক্ত অপশনগুলো সব সময় চালু থাকবে না) */}
+            {/* Collapsible Extra Options Card */}
             {!sidebarCollapsed && (
-              <div className="space-y-2 pt-2 border-t border-slate-100">
+              <div className="space-y-2 pt-2 border-t border-emerald-800/40">
                 <button
                   type="button"
                   onClick={() => setShowExtraOptions(!showExtraOptions)}
-                  className="w-full flex items-center justify-between px-3 py-2 text-xs font-bold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg cursor-pointer transition-colors"
+                  className="w-full flex items-center justify-between px-3 py-2 text-xs font-bold text-emerald-100 bg-[#112620] hover:bg-[#15322A] border border-emerald-800/50 rounded-lg cursor-pointer transition-colors"
                 >
                   <span className="flex items-center gap-2">
-                    <Settings className="w-3.5 h-3.5 text-slate-500" />
+                    <Settings className="w-3.5 h-3.5 text-[#3BE5B9]" />
                     <span>অতিরিক্ত অপশন ও টুলস</span>
                   </span>
-                  <span className="text-[10px] text-slate-500 font-normal">
+                  <span className="text-[10px] text-emerald-300/70 font-normal">
                     {showExtraOptions ? 'বন্ধ করুন ▲' : 'খুলুন ▼'}
                   </span>
                 </button>
 
                 {showExtraOptions && (
-                  <div className="p-3 bg-slate-50/80 border border-slate-200 rounded-lg space-y-3 animate-fadeIn">
+                  <div className="p-3 bg-[#112620] border border-emerald-800/50 rounded-lg space-y-3 animate-fadeIn">
                     {/* Active Operator Switcher (visible only when logged in) */}
                     {isCloudLoggedIn && staffList.length > 0 && (
                       <div className="space-y-1">
-                        <div className="text-[11px] font-bold text-slate-700">
+                        <div className="text-[11px] font-bold text-emerald-200/80">
                           সক্রিয় অপারেটর (Owner / স্টাফ)
                         </div>
                         <select
@@ -8885,7 +9114,7 @@ export default function App() {
                             }
                           }}
                           aria-label="সক্রিয় অপারেটর নির্বাচন"
-                          className="w-full px-2 py-1 text-xs font-medium bg-white border border-slate-200 rounded-md"
+                          className="w-full px-2 py-1 text-xs font-medium bg-[#0A1915] border border-emerald-800/70 text-white rounded-md focus:border-[#24CFA4] focus:outline-none"
                         >
                           {staffList.map((st) => (
                             <option key={st.id} value={st.id}>
@@ -8898,8 +9127,8 @@ export default function App() {
 
                     {/* PWA Install Button if available */}
                     {!isInstalled && (isInstallable || isIOS) && (
-                      <div className="p-2.5 bg-teal-50 border border-teal-200 rounded-md space-y-1.5">
-                        <div className="text-[11px] font-bold text-teal-950">
+                      <div className="p-2.5 bg-[#0E201B] border border-emerald-700/50 rounded-md space-y-1.5">
+                        <div className="text-[11px] font-bold text-[#3BE5B9]">
                           অফলাইন PWA ইনস্টল
                         </div>
                         <button
@@ -8908,7 +9137,7 @@ export default function App() {
                             if (isInstallable) install();
                             else if (isIOS) setShowIOSInstallModal(true);
                           }}
-                          className="w-full py-1.5 px-2 text-[11px] font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded flex items-center justify-center gap-1 cursor-pointer"
+                          className="w-full py-1.5 px-2 text-[11px] font-extrabold text-[#042A21] bg-[#24CFA4] hover:bg-[#1EC097] rounded flex items-center justify-center gap-1 cursor-pointer"
                         >
                           <Download className="w-3 h-3" />
                           <span>অ্যাপ ইনস্টল করুন</span>
@@ -8921,17 +9150,17 @@ export default function App() {
                       <button
                         type="button"
                         onClick={handleDownloadBackup}
-                        className="flex-1 py-1 px-2 text-[10.5px] font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 rounded flex items-center justify-center gap-1 cursor-pointer"
+                        className="flex-1 py-1 px-2 text-[10.5px] font-semibold text-emerald-100 bg-[#0A1915] hover:bg-[#15322A] border border-emerald-800/60 rounded flex items-center justify-center gap-1 cursor-pointer"
                       >
-                        <Download className="w-3 h-3 text-emerald-700" />
+                        <Download className="w-3 h-3 text-[#3BE5B9]" />
                         <span>ব্যাকআপ</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => backupFileInputRef.current?.click()}
-                        className="flex-1 py-1 px-2 text-[10.5px] font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 rounded flex items-center justify-center gap-1 cursor-pointer"
+                        className="flex-1 py-1 px-2 text-[10.5px] font-semibold text-emerald-100 bg-[#0A1915] hover:bg-[#15322A] border border-emerald-800/60 rounded flex items-center justify-center gap-1 cursor-pointer"
                       >
-                        <Upload className="w-3 h-3 text-teal-700" />
+                        <Upload className="w-3 h-3 text-[#3BE5B9]" />
                         <span>রিস্টোর</span>
                       </button>
                     </div>
@@ -8943,28 +9172,28 @@ export default function App() {
 
           {/* Online / Offline Dual Mode Status & Cloud Sync */}
           {!sidebarCollapsed && (
-            <div className="pt-3 border-t border-slate-200 space-y-2">
+            <div className="pt-3 border-t border-emerald-800/50 space-y-2">
               <div className="flex items-center justify-between text-xs">
-                <span className="flex items-center gap-1.5 font-semibold text-slate-700">
+                <span className="flex items-center gap-1.5 font-semibold text-emerald-100">
                   {isOnline ? (
                     <>
-                      <Wifi className="w-3.5 h-3.5 text-emerald-600" />
+                      <Wifi className="w-3.5 h-3.5 text-[#3BE5B9]" />
                       <span>অনলাইন মোড</span>
                     </>
                   ) : (
                     <>
-                      <WifiOff className="w-3.5 h-3.5 text-amber-600" />
-                      <span className="text-amber-700">অফলাইন মোড</span>
+                      <WifiOff className="w-3.5 h-3.5 text-amber-400" />
+                      <span className="text-amber-300">অফলাইন মোড</span>
                     </>
                   )}
                 </span>
-                <span className="text-[10.5px] text-slate-400">অফলাইন-রেডি</span>
+                <span className="text-[10.5px] text-emerald-300/60">অফলাইন-রেডি</span>
               </div>
 
               {isCloudLoggedIn ? (
                 <div className="space-y-1.5">
-                  <div className="text-[11px] text-slate-600 flex items-center gap-1.5 truncate">
-                    <Cloud className="w-3.5 h-3.5 text-teal-700 shrink-0" />
+                  <div className="text-[11px] text-emerald-200/80 flex items-center gap-1.5 truncate">
+                    <Cloud className="w-3.5 h-3.5 text-[#3BE5B9] shrink-0" />
                     <span className="truncate">
                       {cloudSession?.email || user?.email || 'mhakbor2001@gmail.com'}
                     </span>
@@ -8973,7 +9202,7 @@ export default function App() {
                     type="button"
                     onClick={handleSeedCloudData}
                     disabled={seedingCloud}
-                    className="w-full py-1.5 px-2.5 text-xs font-semibold text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-md cursor-pointer disabled:opacity-50"
+                    className="w-full py-1.5 px-2.5 text-xs font-semibold text-[#45EBBE] bg-[#153D32] hover:bg-[#1B4E40] border border-emerald-700/50 rounded-md cursor-pointer disabled:opacity-50"
                   >
                     {seedingCloud ? 'সিঙ্ক হচ্ছে...' : 'ক্লাউড সিঙ্ক করুন'}
                   </button>
@@ -8982,7 +9211,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setShowCloudLoginModal(true)}
-                  className="w-full py-2 px-3 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-md flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="w-full py-2 px-3 text-xs font-extrabold text-[#042A21] bg-[#24CFA4] hover:bg-[#1EC097] rounded-md flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <LogIn className="w-3.5 h-3.5" />
                   দোকান ক্লাউড লগইন
@@ -8997,9 +9226,9 @@ export default function App() {
 
           {/* Offline Connectivity Banner */}
           {!isOnline && (
-            <div className="mb-4 px-4 py-2.5 bg-amber-50 border border-amber-300 text-amber-900 text-xs font-medium rounded-md flex items-center justify-between no-print">
+            <div className="mb-4 px-4 py-2.5 bg-amber-950/70 border border-amber-700/60 text-amber-200 text-xs font-medium rounded-xl flex items-center justify-between no-print">
               <div className="flex items-center gap-2">
-                <WifiOff className="w-4 h-4 text-amber-700 shrink-0" />
+                <WifiOff className="w-4 h-4 text-amber-300 shrink-0" />
                 <span>
                   <strong>অফলাইন মোড সক্রিয়:</strong> ইন্টারনেট সংযোগ ছাড়াই আপনি ওষুধের মূল্য যাচাই, নতুন ইনভয়েস তৈরি, মূল্য পরিবর্তন, এডিট ও ডিলিট করতে পারবেন। ইন্টারনেট চালু হলে স্বয়ংক্রিয়ভাবে সিঙ্ক হবে।
                 </span>
@@ -9011,9 +9240,9 @@ export default function App() {
           {isCloudLoggedIn &&
             isStrictPlatformAdmin(cloudSession) &&
             shopRegistrations.filter((r) => r.status === 'pending_approval').length > 0 && (
-              <div className="mb-4 px-4 py-2.5 bg-rose-50 border border-rose-300 text-rose-950 text-xs font-medium rounded-md flex flex-wrap items-center justify-between gap-2 no-print">
+              <div className="mb-4 px-4 py-2.5 bg-rose-950/75 border border-rose-800/60 text-rose-200 text-xs font-medium rounded-xl flex flex-wrap items-center justify-between gap-2 no-print">
                 <div className="flex items-center gap-2">
-                  <ShieldCheck className="w-4 h-4 text-rose-700 shrink-0" />
+                  <ShieldCheck className="w-4 h-4 text-rose-300 shrink-0" />
                   <span>
                     <strong>নতুন শপ অনুমোদন:</strong>{' '}
                     {shopRegistrations.filter((r) => r.status === 'pending_approval').length}টি নতুন শপ একাউন্ট এপ্রুভ/ক্যানসেল করার অপেক্ষায় আছে।
@@ -9022,7 +9251,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => navigateToSection('staff_shop')}
-                  className="px-3 py-1 bg-rose-700 hover:bg-rose-800 text-white font-bold rounded text-xs cursor-pointer"
+                  className="px-3 py-1 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded text-xs cursor-pointer"
                 >
                   এপ্রুভ / ক্যানসেল প্যানেলে যান
                 </button>
@@ -9031,12 +9260,12 @@ export default function App() {
 
           {/* Toast Feedback Banner */}
           {toastMessage && (
-            <div className="mb-4 px-4 py-2.5 bg-slate-900 text-white text-xs font-medium rounded-md flex items-center justify-between shadow-sm no-print">
+            <div className="mb-4 px-4 py-2.5 bg-[#112620] border border-[#24CFA4]/60 text-emerald-50 text-xs font-medium rounded-xl flex items-center justify-between shadow-lg no-print">
               <span>{toastMessage}</span>
               <button
                 type="button"
                 onClick={() => setToastMessage(null)}
-                className="text-slate-400 hover:text-white ml-4 cursor-pointer"
+                className="text-emerald-300/70 hover:text-white ml-4 cursor-pointer"
               >
                 ✕
               </button>
@@ -9131,6 +9360,9 @@ export default function App() {
                   onPayInvoiceDue={handlePayInvoiceDue}
                   onDeleteTransaction={handleDeleteTransaction}
                   shopProfile={shopProfile}
+                  supplierPharmacies={supplierPharmacies}
+                  onSaveSupplierPharmacy={handleSaveSupplierPharmacy}
+                  onDeleteSupplierPharmacy={handleDeleteSupplierPharmacy}
                   onSaveMedicineCatalog={handleSaveMedicineCatalog}
                   onOpenScanner={() => setShowScannerModal(true)}
                   onSearchMedexLive={handleSearchMedexLive}
@@ -9169,6 +9401,9 @@ export default function App() {
                   staffList={staffList}
                   activeStaff={activeStaff}
                   transactions={transactions}
+                  supplierPharmacies={supplierPharmacies}
+                  onSaveSupplierPharmacy={handleSaveSupplierPharmacy}
+                  onDeleteSupplierPharmacy={handleDeleteSupplierPharmacy}
                   cloudSession={cloudSession}
                   isCloudLoggedIn={isCloudLoggedIn}
                   seedingCloud={seedingCloud}
@@ -9196,15 +9431,15 @@ export default function App() {
 
       {/* Shop Cloud Login Modal (দোকান ক্লাউড লগইন) */}
       {showCloudLoginModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 no-print">
-          <div className="w-full max-w-lg rounded-xl bg-white p-6 shadow-2xl border border-slate-200 space-y-5 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-3.5">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4 no-print">
+          <div className="w-full max-w-lg rounded-2xl bg-[#112620] text-emerald-50 p-6 shadow-2xl border border-emerald-800/60 space-y-5 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-start justify-between gap-4 border-b border-emerald-800/50 pb-3.5">
               <div>
-                <div className="flex items-center gap-1.5 text-xs font-semibold text-teal-700">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-[#3BE5B9]">
                   <Cloud className="w-4 h-4" />
                   <span>ইকবাল ফার্মেসী · ক্লাউড ও মাল্টি-ডিভাইস সিঙ্ক</span>
                 </div>
-                <h3 className="text-base font-bold text-slate-900 mt-0.5">
+                <h3 className="text-base font-bold text-white mt-0.5">
                   {cloudAuthTab === 'register_owner' && isCloudLoggedIn && isStrictPlatformAdmin(cloudSession)
                     ? 'দোকানের নতুন Owner আইডি রেজিস্ট্রেশন'
                     : 'দোকান ক্লাউড লগইন (Owner ও স্টাফ)'}
@@ -9213,7 +9448,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setShowCloudLoginModal(false)}
-                className="text-xs font-semibold text-slate-500 hover:text-slate-900 cursor-pointer"
+                className="text-xs font-semibold text-emerald-300/70 hover:text-white cursor-pointer"
               >
                 বন্ধ করুন ✕
               </button>
@@ -9221,31 +9456,31 @@ export default function App() {
 
             {/* If currently logged in, show current session status */}
             {isCloudLoggedIn && cloudSession && (
-              <div className="p-4 bg-teal-50 border border-teal-200 rounded-lg space-y-2 text-xs">
-                <div className="font-bold text-teal-950 flex items-center justify-between">
+              <div className="p-4 bg-[#0E201B] border border-emerald-700/50 rounded-xl space-y-2 text-xs">
+                <div className="font-bold text-white flex items-center justify-between">
                   <span className="flex items-center gap-1.5">
-                    <ShieldCheck className="w-4 h-4 text-teal-700" />
+                    <ShieldCheck className="w-4 h-4 text-[#3BE5B9]" />
                     <span>বর্তমানে লগইন সক্রিয় রয়েছে</span>
                   </span>
-                  <span className="px-2 py-0.5 bg-teal-200 text-teal-900 rounded font-semibold text-[11px]">
+                  <span className="px-2 py-0.5 bg-[#153D32] text-[#45EBBE] border border-emerald-700/50 rounded font-semibold text-[11px]">
                     {cloudSession.operatorRole === 'owner' ? 'Owner (মালিক)' : 'Staff (স্টাফ)'}
                   </span>
                 </div>
-                <div className="text-teal-900">
+                <div className="text-emerald-100">
                   অপারেটর: <strong>{cloudSession.displayName}</strong> · দোকান: <strong>{cloudSession.shopName}</strong>
                 </div>
-                <div className="text-teal-800 font-mono text-[11px]">
+                <div className="text-emerald-300/80 font-mono text-[11px]">
                   মোবাইল: {cloudSession.phone} {cloudSession.email ? `· ইমেইল: ${cloudSession.email}` : ''}
                 </div>
-                <div className="pt-2 flex items-center justify-between border-t border-teal-200/80">
-                  <span className="text-[11px] text-teal-700">অন্য একাউন্টে ঢুকতে চাইলে প্রথমে লগআউট করুন:</span>
+                <div className="pt-2 flex items-center justify-between border-t border-emerald-800/50">
+                  <span className="text-[11px] text-emerald-200/70">অন্য একাউন্টে ঢুকতে চাইলে প্রথমে লগআউট করুন:</span>
                   <button
                     type="button"
                     onClick={async () => {
                       await handleCloudLogout();
                       setShowCloudLoginModal(false);
                     }}
-                    className="px-3 py-1 bg-red-600 hover:bg-red-700 text-white font-semibold rounded text-xs cursor-pointer flex items-center gap-1"
+                    className="px-3 py-1 bg-rose-600 hover:bg-rose-700 text-white font-semibold rounded text-xs cursor-pointer flex items-center gap-1"
                   >
                     <LogOut className="w-3.5 h-3.5" />
                     লগআউট করুন
@@ -9256,14 +9491,14 @@ export default function App() {
 
             {/* Tabs for Login vs Register New Owner (Tab 2 ONLY visible to 01629845006 / mhakbor2001@gmail.com) */}
             {isCloudLoggedIn && isStrictPlatformAdmin(cloudSession) && (
-              <div className="flex border-b border-slate-200">
+              <div className="flex border-b border-emerald-800/50">
                 <button
                   type="button"
                   onClick={() => setCloudAuthTab('login')}
                   className={`flex-1 py-2 text-xs font-bold text-center border-b-2 cursor-pointer transition-colors ${
                     cloudAuthTab === 'login'
-                      ? 'border-teal-700 text-teal-800'
-                      : 'border-transparent text-slate-500 hover:text-slate-900'
+                      ? 'border-[#24CFA4] text-[#3BE5B9]'
+                      : 'border-transparent text-emerald-200/60 hover:text-white'
                   }`}
                 >
                   Owner ও স্টাফ লগইন
@@ -9273,8 +9508,8 @@ export default function App() {
                   onClick={() => setCloudAuthTab('register_owner')}
                   className={`flex-1 py-2 text-xs font-bold text-center border-b-2 cursor-pointer transition-colors ${
                     cloudAuthTab === 'register_owner'
-                      ? 'border-teal-700 text-teal-800'
-                      : 'border-transparent text-slate-500 hover:text-slate-900'
+                      ? 'border-[#24CFA4] text-[#3BE5B9]'
+                      : 'border-transparent text-emerald-200/60 hover:text-white'
                   }`}
                 >
                   নতুন Owner আইডি খুলুন
@@ -9286,12 +9521,12 @@ export default function App() {
             {(cloudAuthTab === 'login' || !(isCloudLoggedIn && isStrictPlatformAdmin(cloudSession))) && (
               <form onSubmit={handleUniversalLoginSubmit} className="space-y-3.5">
                 {loginErrorMessage && (
-                  <div className="p-3 bg-red-50 border border-red-200 rounded-md text-xs text-red-700 font-semibold flex items-center gap-2">
+                  <div className="p-3 bg-rose-950/75 border border-rose-800/60 rounded-lg text-xs text-rose-200 font-semibold flex items-center gap-2">
                     <span>⚠️ {loginErrorMessage}</span>
                   </div>
                 )}
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                  <label className="block text-xs font-medium text-emerald-200/80 mb-1">
                     মোবাইল নম্বর অথবা ইমেইল / জিমেইল *
                   </label>
                   <input
@@ -9300,22 +9535,22 @@ export default function App() {
                     value={cloudLoginEmail}
                     onChange={(e) => setCloudLoginEmail(e.target.value)}
                     placeholder="01812-358839 অথবা example@gmail.com"
-                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-md font-mono"
+                    className="w-full px-3 py-2 text-sm bg-[#0A1915] border border-emerald-800/70 text-white placeholder:text-emerald-200/40 rounded-lg font-mono focus:border-[#24CFA4] focus:outline-none"
                   />
-                  <p className="text-[11px] text-slate-500 mt-1">
+                  <p className="text-[11px] text-emerald-300/60 mt-1">
                     দোকানের মালিক বা স্টাফ নিজের মোবাইল নম্বর অথবা ইমেইল দিয়ে লগইন করতে পারবেন।
                   </p>
                 </div>
 
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="text-xs font-medium text-slate-700">
+                    <label className="text-xs font-medium text-emerald-200/80">
                       লগইন পাসওয়ার্ড *
                     </label>
                     <button
                       type="button"
                       onClick={() => setShowLoginPassword(!showLoginPassword)}
-                      className="text-[11px] text-teal-700 hover:text-teal-900 cursor-pointer inline-flex items-center gap-1"
+                      className="text-[11px] text-[#3BE5B9] hover:text-white cursor-pointer inline-flex items-center gap-1"
                     >
                       {showLoginPassword ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
                       {showLoginPassword ? 'লুকান' : 'দেখুন'}
@@ -9327,7 +9562,7 @@ export default function App() {
                     value={cloudLoginPassword}
                     onChange={(e) => setCloudLoginPassword(e.target.value)}
                     placeholder="••••••••"
-                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-md font-mono"
+                    className="w-full px-3 py-2 text-sm bg-[#0A1915] border border-emerald-800/70 text-white placeholder:text-emerald-200/40 rounded-lg font-mono focus:border-[#24CFA4] focus:outline-none"
                   />
                 </div>
 
@@ -9336,7 +9571,7 @@ export default function App() {
                   <button
                     type="submit"
                     disabled={cloudLoginLoading}
-                    className="w-full sm:flex-1 py-2.5 px-4 text-xs font-bold text-white bg-teal-700 hover:bg-teal-800 rounded-md cursor-pointer disabled:opacity-50 flex items-center justify-center gap-1.5"
+                    className="w-full sm:flex-1 py-2.5 px-4 text-xs font-extrabold text-[#042A21] bg-[#24CFA4] hover:bg-[#1EC097] rounded-lg cursor-pointer disabled:opacity-50 flex items-center justify-center gap-1.5"
                   >
                     <LogIn className="w-4 h-4" />
                     {cloudLoginLoading ? 'লগইন হচ্ছে...' : 'লগইন করুন (Owner / Staff)'}
@@ -9345,7 +9580,7 @@ export default function App() {
                     type="button"
                     disabled={cloudLoginLoading}
                     onClick={handleGoogleCloudLogin}
-                    className="w-full sm:w-auto py-2.5 px-3.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-md cursor-pointer disabled:opacity-50"
+                    className="w-full sm:w-auto py-2.5 px-3.5 text-xs font-semibold text-emerald-100 bg-[#15322A] hover:bg-[#1B4237] border border-emerald-800/70 rounded-lg cursor-pointer disabled:opacity-50"
                   >
                     Google লগইন
                   </button>
@@ -9356,14 +9591,14 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setCloudAuthTab('register_owner')}
-                      className="text-xs text-teal-700 hover:text-teal-900 font-semibold cursor-pointer underline"
+                      className="text-xs text-[#3BE5B9] hover:text-white font-semibold cursor-pointer underline"
                     >
                       নতুন শপ / Owner একাউন্ট তৈরি করবেন? এখানে ক্লিক করুন →
                     </button>
                   </div>
                 ) : (
-                  <p className="text-[11px] text-center text-slate-500 pt-1">
-                    নতুন শপ একাউন্ট শুধুমাত্র <span className="font-mono font-semibold">01629845006 / mhakbor2001@gmail.com</span> থেকে তৈরি করা যাবে।
+                  <p className="text-[11px] text-center text-emerald-300/60 pt-1">
+                    নতুন শপ একাউন্ট শুধুমাত্র <span className="font-mono font-semibold text-[#3BE5B9]">01629845006 / mhakbor2001@gmail.com</span> থেকে তৈরি করা যাবে।
                   </p>
                 )}
               </form>
@@ -9372,12 +9607,12 @@ export default function App() {
             {/* TAB 2: Register New Shop Owner Account (ONLY visible to 01629845006 / mhakbor2001@gmail.com) */}
             {cloudAuthTab === 'register_owner' && isCloudLoggedIn && isStrictPlatformAdmin(cloudSession) && (
               <form onSubmit={handleRegisterOwnerSubmit} className="space-y-3">
-                <div className="p-3 bg-teal-50 border border-teal-200 rounded-md text-xs text-teal-900 leading-relaxed">
-                  <strong>দোকান মালিকের (Owner) নতুন আইডি:</strong> নতুন ফার্মেসীর নাম, মোবাইল নম্বর ও পাসওয়ার্ড দিয়ে একাউন্ট তৈরি করুন। তৈরি হওয়া একাউন্ট সরাসরি অনুমোদিত থাকবে এবং মালিক নিজে লগইন করে কাজ করতে পারবেন।
+                <div className="p-3 bg-[#0E201B] border border-emerald-700/50 rounded-lg text-xs text-emerald-100 leading-relaxed">
+                  <strong className="text-[#3BE5B9]">দোকান মালিকের (Owner) নতুন আইডি:</strong> নতুন ফার্মেসীর নাম, মোবাইল নম্বর ও পাসওয়ার্ড দিয়ে একাউন্ট তৈরি করুন। তৈরি হওয়া একাউন্ট সরাসরি অনুমোদিত থাকবে এবং মালিক নিজে লগইন করে কাজ করতে পারবেন।
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                  <label className="block text-xs font-medium text-emerald-200/80 mb-1">
                     দোকানের নাম (Shop Name) *
                   </label>
                   <input
@@ -9386,13 +9621,13 @@ export default function App() {
                     value={registerShopName}
                     onChange={(e) => setRegisterShopName(e.target.value)}
                     placeholder="যেমন: মদিনা ফার্মেসী"
-                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-md"
+                    className="w-full px-3 py-2 text-sm bg-[#0A1915] border border-emerald-800/70 text-white placeholder:text-emerald-200/40 rounded-lg focus:border-[#24CFA4] focus:outline-none"
                   />
                 </div>
 
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                    <label className="block text-xs font-medium text-emerald-200/80 mb-1">
                       মালিকের নাম (Owner Name) *
                     </label>
                     <input
@@ -9401,11 +9636,11 @@ export default function App() {
                       value={registerOwnerName}
                       onChange={(e) => setRegisterOwnerName(e.target.value)}
                       placeholder="যেমন: মো. করিম"
-                      className="w-full px-3 py-2 text-sm border border-slate-200 rounded-md"
+                      className="w-full px-3 py-2 text-sm bg-[#0A1915] border border-emerald-800/70 text-white placeholder:text-emerald-200/40 rounded-lg focus:border-[#24CFA4] focus:outline-none"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                    <label className="block text-xs font-medium text-emerald-200/80 mb-1">
                       মোবাইল নম্বর *
                     </label>
                     <input
@@ -9414,13 +9649,13 @@ export default function App() {
                       value={registerPhone}
                       onChange={(e) => setRegisterPhone(e.target.value)}
                       placeholder="017XXXXXXXX"
-                      className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-md"
+                      className="w-full px-3 py-2 text-sm font-mono bg-[#0A1915] border border-emerald-800/70 text-white placeholder:text-emerald-200/40 rounded-lg focus:border-[#24CFA4] focus:outline-none"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                  <label className="block text-xs font-medium text-emerald-200/80 mb-1">
                     ইমেইল / জিমেইল (ঐচ্ছিক)
                   </label>
                   <input
@@ -9428,19 +9663,19 @@ export default function App() {
                     value={registerEmail}
                     onChange={(e) => setRegisterEmail(e.target.value)}
                     placeholder="owner@gmail.com"
-                    className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-md"
+                    className="w-full px-3 py-2 text-sm font-mono bg-[#0A1915] border border-emerald-800/70 text-white placeholder:text-emerald-200/40 rounded-lg focus:border-[#24CFA4] focus:outline-none"
                   />
                 </div>
 
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="text-xs font-medium text-slate-700">
+                    <label className="text-xs font-medium text-emerald-200/80">
                       পাসওয়ার্ড সেট করুন *
                     </label>
                     <button
                       type="button"
                       onClick={() => setShowRegisterPassword(!showRegisterPassword)}
-                      className="text-[11px] text-teal-700 hover:text-teal-900 cursor-pointer inline-flex items-center gap-1"
+                      className="text-[11px] text-[#3BE5B9] hover:text-white cursor-pointer inline-flex items-center gap-1"
                     >
                       {showRegisterPassword ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
                       {showRegisterPassword ? 'লুকান' : 'দেখুন'}
@@ -9452,7 +9687,7 @@ export default function App() {
                     value={registerPassword}
                     onChange={(e) => setRegisterPassword(e.target.value)}
                     placeholder="নূন্যতম ৬ অক্ষর"
-                    className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-md"
+                    className="w-full px-3 py-2 text-sm font-mono bg-[#0A1915] border border-emerald-800/70 text-white placeholder:text-emerald-200/40 rounded-lg focus:border-[#24CFA4] focus:outline-none"
                   />
                 </div>
 
@@ -9460,7 +9695,7 @@ export default function App() {
                   <button
                     type="submit"
                     disabled={cloudLoginLoading}
-                    className="w-full py-2.5 px-4 text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 rounded-md cursor-pointer disabled:opacity-50 flex items-center justify-center gap-1.5"
+                    className="w-full py-2.5 px-4 text-xs font-extrabold text-[#042A21] bg-[#24CFA4] hover:bg-[#1EC097] rounded-lg cursor-pointer disabled:opacity-50 flex items-center justify-center gap-1.5"
                   >
                     <ShieldCheck className="w-4 h-4" />
                     {cloudLoginLoading ? 'একাউন্ট তৈরি হচ্ছে...' : 'নতুন শপ / Owner আইডি তৈরি করুন'}
@@ -9471,7 +9706,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setCloudAuthTab('login')}
-                    className="text-xs text-teal-700 hover:text-teal-900 font-semibold cursor-pointer underline"
+                    className="text-xs text-[#3BE5B9] hover:text-white font-semibold cursor-pointer underline"
                   >
                     লগইন ট্যাবে ফিরে যান →
                   </button>
@@ -9480,19 +9715,19 @@ export default function App() {
             )}
 
             {/* 4-Layer Permanent Data Protection & Backup/Restore */}
-            <div className="p-3.5 bg-emerald-50/70 border border-emerald-200 rounded-md space-y-2.5">
-              <div className="text-xs font-bold text-emerald-950 flex items-center justify-between">
+            <div className="p-3.5 bg-[#0E201B] border border-emerald-800/60 rounded-xl space-y-2.5">
+              <div className="text-xs font-bold text-[#3BE5B9] flex items-center justify-between">
                 <span>স্থায়ী ডাটা সুরক্ষা (৪-স্তরের অটো ব্যাকআপ সক্রিয়)</span>
-                <span className="font-mono text-[11px] text-emerald-700">Auto-Saved</span>
+                <span className="font-mono text-[11px] text-[#45EBBE]">Auto-Saved</span>
               </div>
-              <p className="text-xs text-emerald-900 leading-relaxed">
+              <p className="text-xs text-emerald-100/80 leading-relaxed">
                 সকল ক্রয়-বিক্রয় বিল, কাস্টম প্রডাক্ট, স্টক ও হিসাব স্বয়ংক্রিয়ভাবে সার্ভার ডাটাবেস ও ক্লাউডে সেভ থাকে—ব্রাউজারের ক্যাশ ক্লিয়ার করলেও কোনো ডাটা মুছবে না।
               </p>
               <div className="flex flex-wrap items-center gap-2 pt-0.5">
                 <button
                   type="button"
                   onClick={handleDownloadBackup}
-                  className="flex-1 py-2 px-3 text-xs font-semibold text-emerald-900 bg-white hover:bg-emerald-100 border border-emerald-300 rounded-md flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="flex-1 py-2 px-3 text-xs font-semibold text-[#45EBBE] bg-[#153D32] hover:bg-[#1B4E40] border border-emerald-700/50 rounded-lg flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5" />
                   ব্যাকআপ ডাউনলোড (.json)
@@ -9500,7 +9735,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => backupFileInputRef.current?.click()}
-                  className="flex-1 py-2 px-3 text-xs font-semibold text-slate-800 bg-white hover:bg-slate-100 border border-slate-300 rounded-md flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="flex-1 py-2 px-3 text-xs font-semibold text-emerald-100 bg-[#15322A] hover:bg-[#1B4237] border border-emerald-800/60 rounded-lg flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <Upload className="w-3.5 h-3.5" />
                   ব্যাকআপ রিস্টোর
@@ -9516,12 +9751,12 @@ export default function App() {
             </div>
 
             {isCloudLoggedIn && (
-              <div className="pt-3 border-t border-slate-200 flex items-center justify-between">
+              <div className="pt-3 border-t border-emerald-800/50 flex items-center justify-between">
                 <button
                   type="button"
                   onClick={handleSeedCloudData}
                   disabled={seedingCloud}
-                  className="text-xs font-semibold text-teal-700 hover:text-teal-800 cursor-pointer"
+                  className="text-xs font-semibold text-[#3BE5B9] hover:text-white cursor-pointer"
                 >
                   {seedingCloud ? 'সিঙ্ক হচ্ছে...' : 'সকল ডেটা এখনই সিঙ্ক করুন'}
                 </button>
@@ -9531,7 +9766,7 @@ export default function App() {
                     await handleCloudLogout();
                     setShowCloudLoginModal(false);
                   }}
-                  className="text-xs font-semibold text-red-600 hover:text-red-700 cursor-pointer"
+                  className="text-xs font-semibold text-rose-400 hover:text-rose-300 cursor-pointer"
                 >
                   একাউন্ট লগআউট করুন
                 </button>
@@ -9543,12 +9778,12 @@ export default function App() {
 
       {/* iOS PWA Installation Guide Modal */}
       {showIOSInstallModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <div className="w-full max-w-sm rounded-lg bg-white p-6 shadow-xl border border-slate-200">
-            <h3 className="text-base font-bold text-slate-900">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4">
+          <div className="w-full max-w-sm rounded-2xl bg-[#112620] text-emerald-50 p-6 shadow-2xl border border-emerald-800/60">
+            <h3 className="text-base font-bold text-white">
               iPhone / iPad-এ অ্যাপটি ইনস্টল করুন
             </h3>
-            <p className="mt-2 text-xs text-slate-600 leading-relaxed">
+            <p className="mt-2 text-xs text-emerald-100/80 leading-relaxed">
               ১. Safari ব্রাউজারের নিচে <strong>Share</strong> বাটনে ট্যাপ করুন।
               <br />
               ২. নিচে স্ক্রল করে <strong>Add to Home Screen</strong> সিলেক্ট করুন।
@@ -9556,7 +9791,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setShowIOSInstallModal(false)}
-              className="mt-4 w-full rounded-md bg-slate-900 py-2 text-xs font-semibold text-white hover:bg-slate-800 cursor-pointer"
+              className="mt-4 w-full rounded-xl bg-[#24CFA4] py-2 text-xs font-extrabold text-[#042A21] hover:bg-[#1EC097] cursor-pointer"
             >
               বুঝেছি, বন্ধ করুন
             </button>
@@ -9567,11 +9802,7 @@ export default function App() {
       {/* Mobile Fixed Bottom Navigation Bar (হোম, বিক্রি, ওষুধ, কাস্টমার, হিসাব) */}
       <nav
         aria-label="প্রধান মোবাইল নেভিগেশন"
-        className={`lg:hidden fixed bottom-0 left-0 right-0 z-40 backdrop-blur-md border-t px-2 py-1.5 grid grid-cols-5 items-center shadow-sm no-print select-none transition-colors ${
-          isDarkDashboard
-            ? 'bg-[#091A15]/95 border-emerald-900/70'
-            : 'bg-white/95 border-slate-200'
-        }`}
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 backdrop-blur-md border-t px-2 py-1.5 grid grid-cols-5 items-center shadow-sm no-print select-none bg-[#091A15]/95 border-emerald-900/70"
       >
         {/* 1. হোম */}
         <button
@@ -9579,12 +9810,8 @@ export default function App() {
           onClick={() => navigateToSection('dashboard')}
           className={`min-h-[44px] flex flex-col items-center justify-center py-1 px-1.5 rounded-xl cursor-pointer transition-all active:scale-95 ${
             activeSection === 'dashboard'
-              ? isDarkDashboard
-                ? 'bg-[#12352B] text-[#2BE3B3] font-bold'
-                : 'bg-emerald-50 text-emerald-800 font-bold'
-              : isDarkDashboard
-              ? 'text-emerald-200/70 hover:text-emerald-50'
-              : 'text-slate-500 hover:text-slate-800'
+              ? 'bg-[#12352B] text-[#2BE3B3] font-bold'
+              : 'text-emerald-200/70 hover:text-emerald-50'
           }`}
         >
           <Home className="w-5 h-5 mb-0.5" />
@@ -9597,12 +9824,8 @@ export default function App() {
           onClick={() => navigateToSection('pos_accounts', 'sale_pos')}
           className={`relative min-h-[44px] flex flex-col items-center justify-center py-1 px-1.5 rounded-xl cursor-pointer transition-all active:scale-95 ${
             activeSection === 'pos_accounts' && posFocusMode !== 'ledger'
-              ? isDarkDashboard
-                ? 'bg-[#12352B] text-[#2BE3B3] font-bold'
-                : 'bg-emerald-50 text-emerald-800 font-bold'
-              : isDarkDashboard
-              ? 'text-emerald-200/70 hover:text-emerald-50'
-              : 'text-slate-500 hover:text-slate-800'
+              ? 'bg-[#12352B] text-[#2BE3B3] font-bold'
+              : 'text-emerald-200/70 hover:text-emerald-50'
           }`}
         >
           <div className="relative">
@@ -9622,12 +9845,8 @@ export default function App() {
           onClick={() => navigateToSection('compare')}
           className={`min-h-[44px] flex flex-col items-center justify-center py-1 px-1.5 rounded-xl cursor-pointer transition-all active:scale-95 ${
             activeSection === 'compare' || activeSection === 'inventory'
-              ? isDarkDashboard
-                ? 'bg-[#12352B] text-[#2BE3B3] font-bold'
-                : 'bg-emerald-50 text-emerald-800 font-bold'
-              : isDarkDashboard
-              ? 'text-emerald-200/70 hover:text-emerald-50'
-              : 'text-slate-500 hover:text-slate-800'
+              ? 'bg-[#12352B] text-[#2BE3B3] font-bold'
+              : 'text-emerald-200/70 hover:text-emerald-50'
           }`}
         >
           <Pill className="w-5 h-5 mb-0.5" />
@@ -9640,12 +9859,8 @@ export default function App() {
           onClick={() => navigateToSection('customer_ledger')}
           className={`min-h-[44px] flex flex-col items-center justify-center py-1 px-1.5 rounded-xl cursor-pointer transition-all active:scale-95 ${
             activeSection === 'customer_ledger'
-              ? isDarkDashboard
-                ? 'bg-[#12352B] text-[#2BE3B3] font-bold'
-                : 'bg-emerald-50 text-emerald-800 font-bold'
-              : isDarkDashboard
-              ? 'text-emerald-200/70 hover:text-emerald-50'
-              : 'text-slate-500 hover:text-slate-800'
+              ? 'bg-[#12352B] text-[#2BE3B3] font-bold'
+              : 'text-emerald-200/70 hover:text-emerald-50'
           }`}
         >
           <Users className="w-5 h-5 mb-0.5" />
@@ -9658,12 +9873,8 @@ export default function App() {
           onClick={() => navigateToSection('pos_accounts', 'sale_pos', 'daily-accounts-ledger')}
           className={`min-h-[44px] flex flex-col items-center justify-center py-1 px-1.5 rounded-xl cursor-pointer transition-all active:scale-95 ${
             activeSection === 'pos_accounts' && posFocusMode === 'ledger'
-              ? isDarkDashboard
-                ? 'bg-[#12352B] text-[#2BE3B3] font-bold'
-                : 'bg-emerald-50 text-emerald-800 font-bold'
-              : isDarkDashboard
-              ? 'text-emerald-200/70 hover:text-emerald-50'
-              : 'text-slate-500 hover:text-slate-800'
+              ? 'bg-[#12352B] text-[#2BE3B3] font-bold'
+              : 'text-emerald-200/70 hover:text-emerald-50'
           }`}
         >
           <BarChart3 className="w-5 h-5 mb-0.5" />

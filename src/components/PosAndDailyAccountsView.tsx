@@ -32,6 +32,7 @@ import {
 } from 'lucide-react';
 import {
   buildTransactionInvoiceWhatsAppText,
+  findMatchingSupplierPharmacy,
   getWhatsAppShareHref,
   isDueEntryItem,
   orderCartItemsWithDueLast,
@@ -73,6 +74,7 @@ import {
   PurchasePackUnit,
   ShopProfile,
   StaffMember,
+  SupplierPharmacy,
   Transaction,
 } from '../types';
 import { SaleStepWizard } from './SaleStepWizard';
@@ -231,6 +233,12 @@ interface PosAndDailyAccountsViewProps {
   }) => Promise<Transaction | null>;
   onDeleteTransaction: (tx: Transaction) => Promise<void>;
   shopProfile: ShopProfile;
+  supplierPharmacies?: SupplierPharmacy[];
+  onSaveSupplierPharmacy?: (
+    supplier: Omit<SupplierPharmacy, 'id' | 'createdAt' | 'updatedAt'>,
+    existingId?: string
+  ) => Promise<SupplierPharmacy | null>;
+  onDeleteSupplierPharmacy?: (supplierId: string) => Promise<void>;
   onSaveMedicineCatalog?: (
     medData: Omit<MedicineCatalogItem, 'id' | 'darNo' | 'unitsPerStrip' | 'dosageForm'> & {
       dosageForm: string;
@@ -379,6 +387,9 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
   onPayInvoiceDue,
   onDeleteTransaction,
   shopProfile,
+  supplierPharmacies = [],
+  onSaveSupplierPharmacy,
+  onDeleteSupplierPharmacy,
   onSaveMedicineCatalog,
   onOpenScanner,
   onSearchMedexLive,
@@ -1418,10 +1429,21 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
     });
   }, [previewInvoice, catalog, shopProfile.shopName]);
 
-  const previewInvoiceWhatsAppHref = useMemo(
-    () => getWhatsAppShareHref(previewInvoiceWhatsAppText),
-    [previewInvoiceWhatsAppText]
-  );
+  const previewInvoiceWhatsAppHref = useMemo(() => {
+    if (!previewInvoice) return getWhatsAppShareHref(previewInvoiceWhatsAppText);
+    const matchedSupplier =
+      previewInvoice.txType === 'purchase'
+        ? findMatchingSupplierPharmacy(
+            supplierPharmacies,
+            previewInvoice.partyName || previewInvoice.partyPhone
+          )
+        : undefined;
+    const targetPhone =
+      matchedSupplier?.whatsappNumber ||
+      matchedSupplier?.phone ||
+      previewInvoice.partyPhone;
+    return getWhatsAppShareHref(previewInvoiceWhatsAppText, targetPhone);
+  }, [previewInvoice, previewInvoiceWhatsAppText, supplierPharmacies]);
 
   const handleCopyPreviewInvoiceWhatsApp = async () => {
     if (!previewInvoiceWhatsAppText) return;
@@ -1715,29 +1737,29 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5 text-emerald-50">
       {/* Active Owner / Staff Entry Identity Bar */}
-      <div className="bg-white border border-slate-200 rounded-xl p-3 sm:p-4 flex flex-col md:flex-row md:items-center justify-between gap-3 no-print shadow-2xs">
+      <div className="bg-[#112620] border border-emerald-800/50 rounded-xl p-3 sm:p-4 flex flex-col md:flex-row md:items-center justify-between gap-3 no-print">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-9 h-9 rounded-lg bg-teal-50 border border-teal-200 flex items-center justify-center text-teal-700 shrink-0">
+          <div className="w-9 h-9 rounded-lg bg-[#153D32] border border-emerald-700/60 flex items-center justify-center text-[#3BE5B9] shrink-0">
             <UserCheck className="w-4 h-4" />
           </div>
           <div className="min-w-0">
-            <div className="text-[11px] font-medium text-slate-500">
+            <div className="text-[11px] font-medium text-emerald-300/75">
               বর্তমান অপারেটর ও কাউন্টার
             </div>
-            <div className="text-xs sm:text-sm font-bold text-slate-900 truncate">
-              <span className="text-teal-700">
+            <div className="text-xs sm:text-sm font-bold text-white truncate">
+              <span className="text-[#45EBBE]">
                 {formatOperatorDisplay(activeStaff)}
               </span>{' '}
-              <span className="text-slate-400">·</span>{' '}
-              <span className="text-slate-600 font-semibold">{activeStaff.counterName}</span>
+              <span className="text-emerald-600">·</span>{' '}
+              <span className="text-emerald-200/85 font-semibold">{activeStaff.counterName}</span>
             </div>
           </div>
         </div>
 
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-          <span className="text-[11px] font-medium text-slate-500 whitespace-nowrap shrink-0 mr-1">
+          <span className="text-[11px] font-medium text-emerald-300/75 whitespace-nowrap shrink-0 mr-1">
             অপারেটর:
           </span>
           {staffList.map((st) => {
@@ -1750,8 +1772,8 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                 onClick={() => onSelectActiveStaff(st)}
                 className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   isSelected
-                    ? 'bg-slate-900 text-white shadow-2xs'
-                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                    ? 'bg-[#24CFA4] text-[#042A21] font-extrabold'
+                    : 'bg-[#0E241E] text-emerald-200/85 border border-emerald-800/50 hover:bg-[#153D32]'
                 }`}
               >
                 {label}
@@ -1764,28 +1786,28 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
       {/* Two Distinct Invoice Modes: 1. Sales Invoice (Decreases Stock) | 2. Purchase Invoice (Increases Stock) */}
       <div
         ref={invoiceBuilderRef}
-        className={`bg-white border rounded-xl overflow-hidden transition-colors no-print ${
+        className={`bg-[#112620] border rounded-xl overflow-hidden transition-colors no-print ${
           editingInvoiceTx
-            ? 'border-amber-500 ring-2 ring-amber-200/80'
-            : 'border-slate-200'
+            ? 'border-amber-500/80 ring-2 ring-amber-500/25'
+            : 'border-emerald-800/50'
         }`}
       >
         {/* Active Invoice Edit Mode Banner */}
         {editingInvoiceTx && (
-          <div className="px-4 py-3 bg-amber-50 border-b border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="px-4 py-3 bg-amber-950/70 border-b border-amber-700/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
             <div className="space-y-0.5 min-w-0">
-              <div className="flex flex-wrap items-center gap-1.5 text-xs font-extrabold text-amber-950">
-                <Edit3 className="w-4 h-4 text-amber-700 shrink-0" />
+              <div className="flex flex-wrap items-center gap-1.5 text-xs font-extrabold text-amber-200">
+                <Edit3 className="w-4 h-4 text-amber-300 shrink-0" />
                 <span>
                   এডিট মোড:{' '}
                   <span className="font-mono tabular-nums underline">{editingInvoiceTx.invoiceNo}</span>
                 </span>
-                <span className="text-amber-800 font-semibold">
+                <span className="text-amber-300/90 font-semibold">
                   · {editingInvoiceTx.txType === 'sale' ? 'বিক্রয় ইনভয়েস' : 'ক্রয় ইনভয়েস'} ·{' '}
                   {editingInvoiceTx.partyName}
                 </span>
               </div>
-              <p className="text-[11px] text-amber-900">
+              <p className="text-[11px] text-amber-200/80">
                 আইটেম, পরিমাণ বা মূল্য পরিবর্তন করে নিচে সংরক্ষণ করলে স্টক স্বয়ংক্রিয়ভাবে সমন্বয় হবে।
               </p>
             </div>
@@ -1796,22 +1818,22 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                 resetSaleFormToFresh();
                 resetPurchaseFormToFresh();
               }}
-              className="px-3 py-1.5 text-xs font-semibold text-amber-950 bg-white hover:bg-amber-100 border border-amber-300 rounded-lg transition-colors whitespace-nowrap shrink-0 self-start sm:self-auto cursor-pointer"
+              className="px-3 py-1.5 text-xs font-semibold text-amber-100 bg-[#0E241E] hover:bg-amber-900/60 border border-amber-700/60 rounded-lg transition-colors whitespace-nowrap shrink-0 self-start sm:self-auto cursor-pointer"
             >
               এডিট বাতিল ✕
             </button>
           </div>
         )}
 
-        <div className="px-3 sm:px-5 py-3 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 bg-slate-50/70">
-          <div className="grid grid-cols-2 lg:inline-flex items-center gap-1.5 bg-slate-200/80 p-1 rounded-lg w-full lg:w-auto">
+        <div className="px-3 sm:px-5 py-3 border-b border-emerald-800/50 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 bg-[#0E241E]">
+          <div className="grid grid-cols-2 lg:inline-flex items-center gap-1.5 bg-[#0A1915] border border-emerald-800/50 p-1 rounded-lg w-full lg:w-auto">
             <button
               type="button"
               onClick={() => setEntryTab('sale_pos')}
               className={`min-w-0 px-2.5 sm:px-4 py-2 text-xs font-bold rounded-md transition-colors flex items-center justify-center gap-1.5 cursor-pointer ${
                 entryTab === 'sale_pos'
-                  ? 'bg-teal-700 text-white shadow-xs'
-                  : 'text-slate-700 hover:text-slate-900'
+                  ? 'bg-[#24CFA4] text-[#042A21]'
+                  : 'text-emerald-200/80 hover:text-white'
               }`}
             >
               <ShoppingCart className="w-3.5 h-3.5 shrink-0" />
@@ -1824,8 +1846,8 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                 <span
                   className={`px-1.5 py-0.5 text-[10px] font-mono tabular-nums rounded whitespace-nowrap shrink-0 ${
                     entryTab === 'sale_pos'
-                      ? 'bg-teal-900 text-white'
-                      : 'bg-teal-100 text-teal-800'
+                      ? 'bg-[#042A21]/20 text-[#042A21] font-extrabold'
+                      : 'bg-[#153D32] text-[#45EBBE]'
                   }`}
                 >
                   {posCart.length}টি (-{totalSaleUnits})
@@ -1838,8 +1860,8 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
               onClick={() => setEntryTab('purchase_entry')}
               className={`min-w-0 px-2.5 sm:px-4 py-2 text-xs font-bold rounded-md transition-colors flex items-center justify-center gap-1.5 cursor-pointer ${
                 entryTab === 'purchase_entry'
-                  ? 'bg-indigo-700 text-white shadow-xs'
-                  : 'text-slate-700 hover:text-slate-900'
+                  ? 'bg-[#24CFA4] text-[#042A21]'
+                  : 'text-emerald-200/80 hover:text-white'
               }`}
             >
               <Truck className="w-3.5 h-3.5 shrink-0" />
@@ -1852,8 +1874,8 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                 <span
                   className={`px-1.5 py-0.5 text-[10px] font-mono tabular-nums rounded whitespace-nowrap shrink-0 ${
                     entryTab === 'purchase_entry'
-                      ? 'bg-indigo-900 text-white'
-                      : 'bg-indigo-100 text-indigo-800'
+                      ? 'bg-[#042A21]/20 text-[#042A21] font-extrabold'
+                      : 'bg-[#153D32] text-[#45EBBE]'
                   }`}
                 >
                   {purchaseCart.length}টি (+{totalPurchaseUnits})
@@ -1865,13 +1887,13 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
           {(isEditingSale || isEditingPurchase) && (
             <div className="flex items-center gap-2 text-xs">
               {entryTab === 'sale_pos' ? (
-                <span className="inline-flex items-center gap-1.5 font-semibold text-teal-800 bg-teal-50 border border-teal-200 px-3 py-1 rounded-md">
-                  <PackageMinus className="w-3.5 h-3.5 text-teal-700 shrink-0" />
+                <span className="inline-flex items-center gap-1.5 font-semibold text-[#45EBBE] bg-[#153D32] border border-emerald-700/60 px-3 py-1 rounded-md">
+                  <PackageMinus className="w-3.5 h-3.5 text-[#3BE5B9] shrink-0" />
                   <span>সংরক্ষণ করলে পূর্বের স্টক সমন্বয় হয়ে নতুন স্টক কমবে</span>
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1.5 font-semibold text-indigo-800 bg-indigo-50 border border-indigo-200 px-3 py-1 rounded-md">
-                  <PackageCheck className="w-3.5 h-3.5 text-indigo-700 shrink-0" />
+                <span className="inline-flex items-center gap-1.5 font-semibold text-amber-200 bg-amber-950/60 border border-amber-700/60 px-3 py-1 rounded-md">
+                  <PackageCheck className="w-3.5 h-3.5 text-amber-300 shrink-0" />
                   <span>সংরক্ষণ করলে পূর্বের স্টক সমন্বয় হয়ে নতুন স্টক বাড়বে</span>
                 </span>
               )}
@@ -2006,30 +2028,33 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
             onSearchMedexLive={onSearchMedexLive}
             transactions={transactions}
             editingTxId={editingInvoiceTx?.id}
+            supplierPharmacies={supplierPharmacies}
+            onSaveSupplierPharmacy={onSaveSupplierPharmacy}
+            onDeleteSupplierPharmacy={onDeleteSupplierPharmacy}
           />
         )}
       </div>
 
       {/* Daily Purchase & Sales Accounting Dashboard */}
-      <div id="daily-accounts-ledger" className="scroll-mt-20 bg-white border border-slate-200 rounded-lg overflow-hidden no-print">
-        <div className="p-5 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <div id="daily-accounts-ledger" className="scroll-mt-20 bg-[#112620] border border-emerald-800/50 rounded-xl overflow-hidden no-print">
+        <div className="p-4 sm:p-5 border-b border-emerald-800/50 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
-            <h2 className="text-lg font-bold text-slate-900">
+            <h2 className="text-base sm:text-lg font-bold text-white">
               দৈনিক ক্রয় ও বিক্রয় ইনভয়েস তালিকা (বিক্রয়ে স্টক হ্রাস ও ক্রয়ে স্টক বৃদ্ধি)
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className="text-xs text-emerald-200/70 mt-0.5">
               সকল বিক্রয় ইনভয়েস এবং ক্রয় ইনভয়েস আলাদাভাবে দেখুন, প্রিন্ট করুন, এডিট বা ডিলিট করুন (ডিলিট করলে স্টক স্বয়ংক্রিয়ভাবে পূর্বাবস্থায় ফিরবে)
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 min-w-0">
             {/* Date Range Presets */}
-            <div className="flex items-center gap-0.5 bg-slate-100 p-1 rounded-md border border-slate-200 text-xs overflow-x-auto no-scrollbar scroll-smooth-touch max-w-full">
+            <div className="flex items-center gap-0.5 bg-[#0A1915] p-1 rounded-lg border border-emerald-800/50 text-xs overflow-x-auto no-scrollbar scroll-smooth-touch max-w-full">
               <button
                 type="button"
                 onClick={() => setDateRangePreset('all')}
                 className={`px-2.5 py-1 rounded font-medium cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
-                  dateRangePreset === 'all' ? 'bg-slate-900 text-white shadow-2xs font-bold' : 'text-slate-600 hover:text-slate-900'
+                  dateRangePreset === 'all' ? 'bg-[#24CFA4] text-[#042A21] font-bold' : 'text-emerald-200/80 hover:text-white'
                 }`}
               >
                 সকল
@@ -2037,8 +2062,8 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
               <button
                 type="button"
                 onClick={() => setDateRangePreset('today')}
-                className={`px-2.5 py-1 rounded font-medium cursor-pointer transition-colors ${
-                  dateRangePreset === 'today' ? 'bg-teal-700 text-white shadow-2xs font-bold' : 'text-slate-600 hover:text-slate-900'
+                className={`px-2.5 py-1 rounded font-medium cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+                  dateRangePreset === 'today' ? 'bg-[#24CFA4] text-[#042A21] font-bold' : 'text-emerald-200/80 hover:text-white'
                 }`}
               >
                 আজ
@@ -2046,8 +2071,8 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
               <button
                 type="button"
                 onClick={() => setDateRangePreset('yesterday')}
-                className={`px-2.5 py-1 rounded font-medium cursor-pointer transition-colors ${
-                  dateRangePreset === 'yesterday' ? 'bg-teal-700 text-white shadow-2xs font-bold' : 'text-slate-600 hover:text-slate-900'
+                className={`px-2.5 py-1 rounded font-medium cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+                  dateRangePreset === 'yesterday' ? 'bg-[#24CFA4] text-[#042A21] font-bold' : 'text-emerald-200/80 hover:text-white'
                 }`}
               >
                 গতকাল
@@ -2055,8 +2080,8 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
               <button
                 type="button"
                 onClick={() => setDateRangePreset('this_week')}
-                className={`px-2.5 py-1 rounded font-medium cursor-pointer transition-colors ${
-                  dateRangePreset === 'this_week' ? 'bg-teal-700 text-white shadow-2xs font-bold' : 'text-slate-600 hover:text-slate-900'
+                className={`px-2.5 py-1 rounded font-medium cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+                  dateRangePreset === 'this_week' ? 'bg-[#24CFA4] text-[#042A21] font-bold' : 'text-emerald-200/80 hover:text-white'
                 }`}
               >
                 চলতি সপ্তাহ
@@ -2064,8 +2089,8 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
               <button
                 type="button"
                 onClick={() => setDateRangePreset('this_month')}
-                className={`px-2.5 py-1 rounded font-medium cursor-pointer transition-colors ${
-                  dateRangePreset === 'this_month' ? 'bg-teal-700 text-white shadow-2xs font-bold' : 'text-slate-600 hover:text-slate-900'
+                className={`px-2.5 py-1 rounded font-medium cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+                  dateRangePreset === 'this_month' ? 'bg-[#24CFA4] text-[#042A21] font-bold' : 'text-emerald-200/80 hover:text-white'
                 }`}
               >
                 চলতি মাস
@@ -2073,8 +2098,8 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
               <button
                 type="button"
                 onClick={() => setDateRangePreset('custom')}
-                className={`px-2.5 py-1 rounded font-medium cursor-pointer transition-colors ${
-                  dateRangePreset === 'custom' ? 'bg-indigo-700 text-white shadow-2xs font-bold' : 'text-slate-600 hover:text-slate-900'
+                className={`px-2.5 py-1 rounded font-medium cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+                  dateRangePreset === 'custom' ? 'bg-[#24CFA4] text-[#042A21] font-bold' : 'text-emerald-200/80 hover:text-white'
                 }`}
               >
                 কাস্টম রেঞ্জ
@@ -2083,20 +2108,20 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
 
             {/* Custom Date Range Picker */}
             {dateRangePreset === 'custom' && (
-              <div className="flex items-center gap-1.5 bg-indigo-50 border border-indigo-200 p-1 rounded-md text-xs">
-                <span className="text-[11px] font-bold text-indigo-900 pl-1">শুরু:</span>
+              <div className="flex flex-wrap items-center gap-1.5 bg-[#0E241E] border border-emerald-700/60 p-1.5 rounded-lg text-xs">
+                <span className="text-[11px] font-bold text-[#45EBBE] pl-1">শুরু:</span>
                 <input
                   type="date"
                   value={startDateFilter}
                   onChange={(e) => setStartDateFilter(e.target.value)}
-                  className="px-2 py-1 text-xs border border-indigo-200 rounded bg-white font-mono"
+                  className="px-2 py-1 text-xs border border-emerald-800/70 rounded bg-[#0A1915] text-white font-mono [color-scheme:dark]"
                 />
-                <span className="text-[11px] font-bold text-indigo-900">শেষ:</span>
+                <span className="text-[11px] font-bold text-[#45EBBE]">শেষ:</span>
                 <input
                   type="date"
                   value={endDateFilter}
                   onChange={(e) => setEndDateFilter(e.target.value)}
-                  className="px-2 py-1 text-xs border border-indigo-200 rounded bg-white font-mono"
+                  className="px-2 py-1 text-xs border border-emerald-800/70 rounded bg-[#0A1915] text-white font-mono [color-scheme:dark]"
                 />
               </div>
             )}
@@ -2105,7 +2130,7 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
               value={staffRoleFilter}
               onChange={(e) => setStaffRoleFilter(e.target.value as 'ALL' | 'owner' | 'staff')}
               aria-label="মালিক বা স্টাফ ফিল্টার"
-              className="px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-md"
+              className="px-3 py-1.5 text-xs bg-[#0A1915] text-emerald-100 border border-emerald-800/60 rounded-lg focus:outline-none focus:border-[#24CFA4]"
             >
               <option value="ALL">Owner ও সকল স্টাফ</option>
               <option value="owner">শুধুমাত্র Owner-এর এন্ট্রি</option>
@@ -2116,92 +2141,92 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
             <button
               type="button"
               onClick={() => setIsMonthlyReportOpen(true)}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-teal-900 bg-teal-50 hover:bg-teal-100 border border-teal-300 rounded-md shadow-2xs transition-all active:scale-95 cursor-pointer shrink-0"
+              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-[#45EBBE] bg-[#153D32] hover:bg-[#1B4E40] border border-emerald-700/60 rounded-lg transition-all active:scale-95 cursor-pointer shrink-0"
               title="পিরিয়ড বিক্রয় ও ক্রয় অডিট রিপোর্ট এবং মুদ্রণযোগ্য PDF তৈরি করুন"
             >
-              <FileText className="w-3.5 h-3.5 text-teal-700" />
-              <span>📊 রিপোর্ট (PDF / প্রিন্ট)</span>
+              <FileText className="w-3.5 h-3.5 text-[#3BE5B9]" />
+              <span>রিপোর্ট (PDF / প্রিন্ট)</span>
             </button>
           </div>
         </div>
 
         {/* 6-Column Daily Financial Summary Strip (including Total Daily Profit) */}
-        <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 bg-slate-50/70 border-b border-slate-200">
+        <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 divide-y sm:divide-y-0 sm:divide-x divide-emerald-800/40 bg-[#0E241E] border-b border-emerald-800/50">
           <div className="p-4">
-            <div className="text-xs text-slate-500">মোট বিক্রয় ইনভয়েস (Sales Bill)</div>
-            <div className="text-xl font-bold font-mono tabular-nums text-teal-800 mt-1">
+            <div className="text-xs text-emerald-300/75">মোট বিক্রয় ইনভয়েস (Sales Bill)</div>
+            <div className="text-xl font-bold font-mono tabular-nums text-[#45EBBE] mt-1">
               ৳{dailyMetrics.totalSalesBill.toLocaleString('en-BD', { minimumFractionDigits: 2 })}
             </div>
-            <div className="text-xs text-slate-500 mt-1 font-mono tabular-nums">
+            <div className="text-xs text-emerald-200/70 mt-1 font-mono tabular-nums">
               Owner: ৳{dailyMetrics.ownerSales} · স্টাফ: ৳{dailyMetrics.staffSales}
             </div>
           </div>
 
-          <div className="p-4 bg-emerald-50/60">
-            <div className="text-xs font-semibold text-emerald-900">
+          <div className="p-4 bg-[#153D32]/50">
+            <div className="text-xs font-semibold text-[#45EBBE]">
               {dateRangePreset === 'today' ? 'আজকের মোট লাভ (Total Profit)' : 'দৈনিক/পিরিয়ড মোট লাভ (Profit)'}
             </div>
             <div
               className={`text-xl font-bold font-mono tabular-nums mt-1 ${
-                dailyMetrics.totalSalesProfit >= 0 ? 'text-emerald-700' : 'text-rose-600'
+                dailyMetrics.totalSalesProfit >= 0 ? 'text-[#3BE5B9]' : 'text-rose-400'
               }`}
             >
               ৳{dailyMetrics.totalSalesProfit.toLocaleString('en-BD', { minimumFractionDigits: 2 })}
             </div>
-            <div className="text-[11px] text-emerald-800 mt-1 font-mono tabular-nums">
+            <div className="text-[11px] text-emerald-200/75 mt-1 font-mono tabular-nums">
               বিক্রয় ৳{dailyMetrics.totalSalesBill.toLocaleString('en-BD', { maximumFractionDigits: 0 })} − ক্রয় খরচ ৳{dailyMetrics.totalSalesPurchaseCost.toLocaleString('en-BD', { maximumFractionDigits: 0 })}
             </div>
             {dateRangePreset !== 'today' && (
-              <div className="text-[10.5px] font-semibold text-teal-800 mt-0.5 font-mono">
+              <div className="text-[10.5px] font-semibold text-[#45EBBE] mt-0.5 font-mono">
                 আজকের লাভ: ৳{dailyMetrics.todayProfit.toLocaleString('en-BD', { minimumFractionDigits: 2 })}
               </div>
             )}
           </div>
 
           <div className="p-4">
-            <div className="text-xs text-slate-500">নগদ বিক্রয় ও বকেয়া আদায়</div>
-            <div className="text-xl font-bold font-mono tabular-nums text-emerald-700 mt-1">
+            <div className="text-xs text-emerald-300/75">নগদ বিক্রয় ও বকেয়া আদায়</div>
+            <div className="text-xl font-bold font-mono tabular-nums text-emerald-300 mt-1">
               ৳{dailyMetrics.totalCashIn.toLocaleString('en-BD', { minimumFractionDigits: 2 })}
             </div>
-            <div className="text-xs text-slate-500 mt-1 font-mono tabular-nums">
+            <div className="text-xs text-emerald-200/70 mt-1 font-mono tabular-nums">
               নগদ মেমো: ৳{dailyMetrics.salesCashCollected} · বকেয়া আদায়: ৳{dailyMetrics.dueCollectedLater}
             </div>
           </div>
 
           <div className="p-4">
-            <div className="text-xs text-slate-500">কাস্টমার বাকি (Due Given)</div>
-            <div className="text-xl font-bold font-mono tabular-nums text-amber-600 mt-1">
+            <div className="text-xs text-emerald-300/75">কাস্টমার বাকি (Due Given)</div>
+            <div className="text-xl font-bold font-mono tabular-nums text-amber-300 mt-1">
               ৳{dailyMetrics.salesDueGiven.toLocaleString('en-BD', { minimumFractionDigits: 2 })}
             </div>
-            <div className="text-xs text-slate-500 mt-1">কাস্টমার লেজারে স্বয়ংক্রিয় যুক্ত</div>
+            <div className="text-xs text-emerald-200/70 mt-1">কাস্টমার লেজারে স্বয়ংক্রিয় যুক্ত</div>
           </div>
 
           <div className="p-4">
-            <div className="text-xs text-slate-500">প্রডাক্ট ক্রয় ও বকেয়া পরিশোধ</div>
-            <div className="text-xl font-bold font-mono tabular-nums text-indigo-900 mt-1">
+            <div className="text-xs text-emerald-300/75">প্রডাক্ট ক্রয় ও বকেয়া পরিশোধ</div>
+            <div className="text-xl font-bold font-mono tabular-nums text-white mt-1">
               ৳{dailyMetrics.totalPurchaseBill.toLocaleString('en-BD', { minimumFractionDigits: 2 })}
             </div>
-            <div className="text-xs text-slate-500 mt-1 font-mono tabular-nums">
+            <div className="text-xs text-emerald-200/70 mt-1 font-mono tabular-nums">
               নগদ ক্রয়: ৳{dailyMetrics.purchaseCashPaid} · বকেয়া পরিশোধ: ৳{dailyMetrics.purchaseDuePaidLater}
             </div>
           </div>
 
           <div className="p-4">
-            <div className="text-xs text-slate-500">নেট ক্যাশ ব্যালেন্স (Cash Flow)</div>
+            <div className="text-xs text-emerald-300/75">নেট ক্যাশ ব্যালেন্স (Cash Flow)</div>
             <div
               className={`text-xl font-bold font-mono tabular-nums mt-1 ${
-                dailyMetrics.netCashDrawer >= 0 ? 'text-teal-700' : 'text-red-600'
+                dailyMetrics.netCashDrawer >= 0 ? 'text-[#45EBBE]' : 'text-rose-400'
               }`}
             >
               ৳{dailyMetrics.netCashDrawer.toLocaleString('en-BD', { minimumFractionDigits: 2 })}
             </div>
-            <div className="text-xs text-slate-500 mt-1">মোট আদায় বিয়োগ নগদ ক্রয় ও বকেয়া পরিশোধ</div>
+            <div className="text-xs text-emerald-200/70 mt-1">মোট আদায় বিয়োগ নগদ ক্রয় ও বকেয়া পরিশোধ</div>
           </div>
         </div>
 
         {/* Transaction Type Filter Bar */}
-        <div className="px-4 sm:px-5 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-md overflow-x-auto no-scrollbar scroll-smooth-touch max-w-full">
+        <div className="px-4 sm:px-5 py-3 border-b border-emerald-800/50 flex flex-wrap items-center justify-between gap-2 bg-[#112620]">
+          <div className="flex items-center gap-1 bg-[#0A1915] border border-emerald-800/50 p-1 rounded-lg overflow-x-auto no-scrollbar scroll-smooth-touch max-w-full">
             {[
               { id: 'ALL', label: 'সকল ইনভয়েস ও লেনদেন' },
               { id: 'sale', label: 'বিক্রয় ইনভয়েস (স্টক কমেছে)' },
@@ -2213,10 +2238,10 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                 key={tab.id}
                 type="button"
                 onClick={() => setTxTypeFilter(tab.id as typeof txTypeFilter)}
-                className={`px-3 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`px-3 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   txTypeFilter === tab.id
-                    ? 'bg-white text-slate-900 shadow-xs font-semibold'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-[#24CFA4] text-[#042A21] font-bold'
+                    : 'text-emerald-200/80 hover:text-white'
                 }`}
               >
                 {tab.label}
@@ -2227,13 +2252,13 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
             <button
               type="button"
               onClick={() => setDateSortOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'))}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-md border border-slate-200 bg-slate-50 hover:bg-teal-50 hover:border-teal-300 text-slate-700 hover:text-teal-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-md border border-emerald-800/60 bg-[#0E241E] hover:bg-[#153D32] text-[#45EBBE] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               title="তারিখ অনুযায়ী তালিকা সাজানোর ক্রম পরিবর্তন করুন"
             >
-              <ArrowUpDown className="w-3.5 h-3.5 text-teal-700 shrink-0" />
+              <ArrowUpDown className="w-3.5 h-3.5 text-[#3BE5B9] shrink-0" />
               <span>{dateSortOrder === 'desc' ? 'তারিখ: নতুন → পুরাতন' : 'তারিখ: পুরাতন → নতুন'}</span>
             </button>
-            <div className="text-xs text-slate-500 whitespace-nowrap tabular-nums">
+            <div className="text-xs text-emerald-300/75 whitespace-nowrap tabular-nums">
               মোট {filteredTransactions.length}টি ইনভয়েস এন্ট্রি
             </div>
           </div>
@@ -2242,8 +2267,8 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
         {/* Transactions Table */}
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
-            <thead className="bg-slate-50 border-b border-slate-200">
-              <tr className="text-xs font-semibold text-slate-600">
+            <thead className="bg-[#0E241E] border-b border-emerald-800/50">
+              <tr className="text-xs font-semibold text-emerald-300/80">
                 <th className="py-2.5 px-4">ইনভয়েস নং ও তারিখ</th>
                 <th className="py-2.5 px-3">ইনভয়েসের ধরন ও স্টক প্রভাব</th>
                 <th className="py-2.5 px-3">কাস্টমার / কোম্পানি</th>
@@ -2255,30 +2280,41 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                 <th className="py-2.5 px-4 text-right">ইনভয়েস / এডিট / ডিলিট</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200 text-sm">
+            <tbody className="divide-y divide-emerald-800/40 text-sm">
               {filteredTransactions.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-12 px-4 text-center text-slate-500">
+                  <td colSpan={9} className="py-12 px-4 text-center text-emerald-200/70">
                     নির্বাচিত ফিল্টারে কোনো ক্রয় বা বিক্রয় ইনভয়েস পাওয়া যায়নি।
                   </td>
                 </tr>
               ) : (
                 filteredTransactions.slice(0, visibleTxCount).map((tx) => {
                   const isCurrentlyEditingThisRow = editingInvoiceTx?.id === tx.id;
+                  const matchedSupplier =
+                    tx.txType === 'purchase'
+                      ? findMatchingSupplierPharmacy(
+                          supplierPharmacies,
+                          tx.partyName || tx.partyPhone
+                        )
+                      : undefined;
+                  const txWhatsAppPhone =
+                    matchedSupplier?.whatsappNumber ||
+                    matchedSupplier?.phone ||
+                    tx.partyPhone;
                   return (
                     <tr
                       key={tx.id}
                       className={`transition-colors ${
                         isCurrentlyEditingThisRow
-                          ? 'bg-amber-50/80 hover:bg-amber-50'
-                          : 'hover:bg-slate-50'
+                          ? 'bg-amber-950/50 hover:bg-amber-950/70'
+                          : 'hover:bg-[#153D32]/35'
                       }`}
                     >
                       <td className="py-2.5 px-4 font-mono tabular-nums text-xs">
-                        <div className="font-semibold text-slate-900">{tx.invoiceNo}</div>
-                        <div className="text-slate-500">{tx.dateStr}</div>
+                        <div className="font-semibold text-white">{tx.invoiceNo}</div>
+                        <div className="text-emerald-300/75">{tx.dateStr}</div>
                         {isCurrentlyEditingThisRow && (
-                          <div className="text-[11px] font-sans font-bold text-amber-800 mt-0.5">
+                          <div className="text-[11px] font-sans font-bold text-amber-300 mt-0.5">
                             উপরে প্যানেলে এডিট হচ্ছে...
                           </div>
                         )}
@@ -2286,40 +2322,40 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                       <td className="py-2.5 px-3 text-xs">
                         {tx.txType === 'sale' ? (
                           <div>
-                            <span className="font-bold text-teal-800">বিক্রয় ইনভয়েস</span>
-                            <div className="text-[11px] font-mono text-amber-700">
+                            <span className="font-bold text-[#45EBBE]">বিক্রয় ইনভয়েস</span>
+                            <div className="text-[11px] font-mono text-amber-300">
                               স্টক হ্রাস (-{tx.totalCount} পিস)
                             </div>
                           </div>
                         ) : tx.txType === 'purchase' ? (
                           <div>
-                            <span className="font-bold text-indigo-800">ক্রয় ইনভয়েস</span>
-                            <div className="text-[11px] font-mono text-emerald-700">
+                            <span className="font-bold text-sky-300">ক্রয় ইনভয়েস</span>
+                            <div className="text-[11px] font-mono text-[#3BE5B9]">
                               স্টক বৃদ্ধি (+{tx.totalCount} পিস)
                             </div>
                           </div>
                         ) : dueTxKindMap.get(tx.id) === 'due_payment' ? (
                           <div>
-                            <span className="font-bold text-rose-700">বকেয়া পরিশোধ</span>
-                            <div className="text-[11px] text-rose-500">ক্রয় বকেয়া পরিশোধ</div>
+                            <span className="font-bold text-rose-300">বকেয়া পরিশোধ</span>
+                            <div className="text-[11px] text-rose-300/80">ক্রয় বকেয়া পরিশোধ</div>
                           </div>
                         ) : (
                           <div>
-                            <span className="font-bold text-emerald-700">বকেয়া আদায়</span>
-                            <div className="text-[11px] text-emerald-600">বিক্রয় বকেয়া আদায়</div>
+                            <span className="font-bold text-[#3BE5B9]">বকেয়া আদায়</span>
+                            <div className="text-[11px] text-emerald-300/80">বিক্রয় বকেয়া আদায়</div>
                           </div>
                         )}
-                        <div className="text-[10px] text-slate-400 uppercase mt-0.5">
+                        <div className="text-[10px] text-emerald-300/60 uppercase mt-0.5">
                           {tx.paymentMethod}
                         </div>
                       </td>
                       <td className="py-2.5 px-3">
-                        <div className="font-medium text-slate-900 text-xs">{tx.partyName}</div>
-                        <div className="text-xs text-slate-500 font-mono tabular-nums">
+                        <div className="font-medium text-white text-xs">{tx.partyName}</div>
+                        <div className="text-xs text-emerald-300/75 font-mono tabular-nums">
                           {tx.partyPhone}
                         </div>
                       </td>
-                      <td className="py-2.5 px-3 text-xs text-slate-800 font-mono">
+                      <td className="py-2.5 px-3 text-xs text-emerald-100 font-mono">
                         <div className="space-y-0.5">
                           {formatTransactionItemsList(tx.itemsSummary).map((line, idx) => (
                             <div key={idx} className="whitespace-nowrap">
@@ -2329,30 +2365,30 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                         </div>
                       </td>
                       <td className="py-2.5 px-3 text-xs">
-                        <div className="font-bold text-slate-900">
+                        <div className="font-bold text-white">
                           {tx.staffRole === 'owner' ? 'Owner' : tx.staffName}
                         </div>
-                        <div className="text-slate-500">{tx.counterName}</div>
+                        <div className="text-emerald-300/70">{tx.counterName}</div>
                       </td>
-                      <td className="py-2.5 px-3 text-right font-mono tabular-nums font-semibold text-slate-900">
+                      <td className="py-2.5 px-3 text-right font-mono tabular-nums font-semibold text-white">
                         ৳{tx.grandTotal.toFixed(2)}
                       </td>
-                      <td className="py-2.5 px-3 text-right font-mono tabular-nums text-emerald-700 font-medium">
+                      <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[#3BE5B9] font-medium">
                         ৳{tx.paidAmount.toFixed(2)}
                       </td>
                       <td className="py-2.5 px-3 text-right font-mono tabular-nums">
                         {tx.dueAmount > 0 ? (
                           <div className="flex flex-col items-end">
-                            <span className="text-red-600 font-semibold">
+                            <span className="text-rose-400 font-semibold">
                               ৳{tx.dueAmount.toFixed(2)}
                             </span>
                             <button
                               type="button"
                               onClick={() => openPaymentModal(tx)}
-                              className={`mt-1 px-2 py-0.5 text-[10px] font-bold text-white rounded shadow-2xs cursor-pointer whitespace-nowrap flex items-center gap-1 ${
+                              className={`mt-1 px-2 py-0.5 text-[10px] font-bold text-white rounded cursor-pointer whitespace-nowrap flex items-center gap-1 ${
                                 tx.txType === 'purchase'
-                                  ? 'bg-rose-600 hover:bg-rose-700'
-                                  : 'bg-emerald-600 hover:bg-emerald-700'
+                                  ? 'bg-rose-600 hover:bg-rose-500'
+                                  : 'bg-[#24CFA4] hover:bg-[#1EC097] text-[#042A21]'
                               }`}
                               title={
                                 tx.txType === 'purchase'
@@ -2365,10 +2401,10 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                             </button>
                           </div>
                         ) : (
-                          <span className="text-slate-400">
+                          <span className="text-emerald-300/60">
                             ৳0.00
                             {tx.reconciledIntoInvoiceNo ? (
-                              <span className="ml-1 text-[10px] font-sans font-semibold text-indigo-700">
+                              <span className="ml-1 text-[10px] font-sans font-semibold text-sky-300">
                                 (Due বাদ)
                               </span>
                             ) : null}
@@ -2376,11 +2412,11 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                         )}
                         {tx.reconciledIntoInvoiceNo && (
                           <div className="mt-1 flex flex-col items-end gap-0.5">
-                            <span className="px-1.5 py-0.5 text-[9.5px] font-sans font-bold text-indigo-800 bg-indigo-50 border border-indigo-200 rounded whitespace-nowrap">
+                            <span className="px-1.5 py-0.5 text-[9.5px] font-sans font-bold text-sky-200 bg-sky-950/70 border border-sky-700/60 rounded whitespace-nowrap">
                               সমন্বয় করা হয়েছে {tx.reconciledIntoInvoiceNo} নাম্বার ইনভয়েস এ
                             </span>
                             {tx.reconciledDueAmount !== undefined && tx.reconciledDueAmount > 0 && (
-                              <span className="text-[9.5px] font-sans text-slate-500">
+                              <span className="text-[9.5px] font-sans text-emerald-300/70">
                                 পূর্বের ৳{formatCleanMoney(tx.reconciledDueAmount)} Due বাদ
                               </span>
                             )}
@@ -2388,7 +2424,7 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                         )}
                         {tx.reconciledFromInvoices && tx.reconciledFromInvoices.length > 0 && (
                           <div className="mt-1 flex justify-end">
-                            <span className="px-1.5 py-0.5 text-[9.5px] font-sans font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded whitespace-nowrap">
+                            <span className="px-1.5 py-0.5 text-[9.5px] font-sans font-bold text-[#45EBBE] bg-[#153D32] border border-emerald-700/60 rounded whitespace-nowrap">
                               পূর্বের সমন্বয়: {tx.reconciledFromInvoices.map((r) => r.invoiceNo).join(', ')} (৳{formatCleanMoney(tx.reconciledDueAmount || 0)})
                             </span>
                           </div>
@@ -2404,8 +2440,8 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                             }}
                             className={`px-2.5 py-1 text-xs font-semibold rounded transition-colors inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${
                               tx.txType === 'purchase'
-                                ? 'text-indigo-800 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200'
-                                : 'text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200'
+                                ? 'text-sky-200 bg-sky-950/60 hover:bg-sky-900/70 border border-sky-700/60'
+                                : 'text-[#45EBBE] bg-[#153D32] hover:bg-[#1B4E40] border border-emerald-700/60'
                             }`}
                             title="ইনভয়েস দেখুন ও প্রিন্ট করুন"
                           >
@@ -2423,7 +2459,7 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                                 setInvoicePrintWithPrice(false);
                                 setPreviewInvoice(tx);
                               }}
-                              className="px-2 py-1 text-xs font-semibold text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded transition-colors inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                              className="px-2 py-1 text-xs font-semibold text-amber-200 bg-amber-950/60 hover:bg-amber-900/70 border border-amber-700/60 rounded transition-colors inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
                               title="দাম ছাড়া চালান / ডেলিভারি মেমো দেখুন ও প্রিন্ট করুন"
                             >
                               <FileText className="w-3.5 h-3.5" />
@@ -2435,12 +2471,17 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                               href={getWhatsAppShareHref(
                                 buildTransactionInvoiceWhatsAppText(tx, catalog, {
                                   shopName: shopProfile.shopName || 'ইকবাল ফার্মেসী',
-                                })
+                                }),
+                                txWhatsAppPhone
                               )}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="px-2 py-1 text-xs font-semibold text-white bg-[#25D366] hover:bg-[#1ebe5d] rounded transition-colors inline-flex items-center gap-1 whitespace-nowrap shrink-0 shadow-2xs"
-                              title="WhatsApp এ ইনভয়েস শেয়ার করুন"
+                              className="px-2 py-1 text-xs font-semibold text-white bg-[#25D366] hover:bg-[#1ebe5d] rounded transition-colors inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+                              title={
+                                txWhatsAppPhone
+                                  ? `WhatsApp এ পাঠান (${txWhatsAppPhone})`
+                                  : 'WhatsApp এ ইনভয়েস শেয়ার করুন'
+                              }
                             >
                               <MessageCircle className="w-3.5 h-3.5" />
                               <span>WhatsApp</span>
@@ -2449,7 +2490,7 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                           <button
                             type="button"
                             onClick={() => handleEditInvoiceAction(tx)}
-                            className="px-2.5 py-1 text-xs font-semibold text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded transition-colors inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                            className="px-2.5 py-1 text-xs font-semibold text-amber-200 bg-amber-950/60 hover:bg-amber-900/70 border border-amber-700/60 rounded transition-colors inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
                             title="নতুন ইনভয়েস তৈরির মতো সম্পূর্ণ এডিট করুন"
                           >
                             <Edit3 className="w-3.5 h-3.5" />
@@ -2458,7 +2499,7 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                           <button
                             type="button"
                             onClick={() => onDeleteTransaction(tx)}
-                            className="p-1.5 text-slate-400 hover:text-red-600 bg-slate-100 hover:bg-red-50 rounded transition-colors cursor-pointer"
+                            className="p-1.5 text-emerald-300/70 hover:text-rose-300 bg-[#0E241E] hover:bg-rose-950/70 border border-emerald-800/50 rounded transition-colors cursor-pointer"
                             title="এন্ট্রি ডিলিট করুন"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -2474,14 +2515,14 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
         </div>
 
         {filteredTransactions.length > visibleTxCount && (
-          <div className="px-4 sm:px-5 py-3 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs text-slate-600 font-mono tabular-nums">
+          <div className="px-4 sm:px-5 py-3 bg-[#0E241E] border-t border-emerald-800/50 flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs text-emerald-200/75 font-mono tabular-nums">
               প্রদর্শিত হচ্ছে {Math.min(visibleTxCount, filteredTransactions.length)} / {filteredTransactions.length} টি লেনদেন
             </span>
             <button
               type="button"
               onClick={() => setVisibleTxCount((prev) => prev + 40)}
-              className="px-4 py-1.5 text-xs font-bold text-teal-800 bg-white hover:bg-teal-50 border border-teal-300 rounded-lg shadow-2xs transition-colors cursor-pointer"
+              className="px-4 py-1.5 text-xs font-bold text-[#45EBBE] bg-[#153D32] hover:bg-[#1B4E40] border border-emerald-700/60 rounded-lg transition-colors cursor-pointer"
             >
               আরো ৪০টি দেখুন ({filteredTransactions.length - visibleTxCount} বাকি)
             </button>
@@ -2491,16 +2532,16 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
 
       {/* Edit Transaction Modal */}
       {editingTx && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4 no-print">
-          <div className="bg-white border border-slate-200 rounded-lg max-w-lg w-full p-6 shadow-xl">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
-              <h3 className="text-base font-bold text-slate-900">
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4 no-print">
+          <div className="bg-[#112620] text-emerald-50 border border-emerald-800/60 rounded-xl max-w-lg w-full p-6 shadow-2xl">
+            <div className="flex items-center justify-between pb-3 border-b border-emerald-800/50">
+              <h3 className="text-base font-bold text-white">
                 লেনদেন / ইনভয়েস এন্ট্রি এডিট করুন ({editingTx.invoiceNo})
               </h3>
               <button
                 type="button"
                 onClick={() => setEditingTx(null)}
-                className="text-xs font-medium text-slate-500 hover:text-slate-900 cursor-pointer"
+                className="text-xs font-medium text-emerald-300/75 hover:text-white cursor-pointer"
               >
                 বন্ধ করুন ✕
               </button>
@@ -2509,7 +2550,7 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
             <form onSubmit={handleSaveEditTx} className="space-y-3.5 pt-4">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                  <label className="block text-xs font-medium text-emerald-200/80 mb-1">
                     তারিখ *
                   </label>
                   <input
@@ -2517,11 +2558,11 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                     required
                     value={editDateStr}
                     onChange={(e) => setEditDateStr(e.target.value)}
-                    className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-md"
+                    className="w-full px-3 py-2 text-sm font-mono bg-[#0A1915] text-white border border-emerald-800/60 rounded-lg focus:outline-none focus:border-[#24CFA4] [color-scheme:dark]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                  <label className="block text-xs font-medium text-emerald-200/80 mb-1">
                     পেমেন্ট মাধ্যম
                   </label>
                   <select
@@ -2529,7 +2570,7 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                     onChange={(e) =>
                       setEditPaymentMethod(e.target.value as Transaction['paymentMethod'])
                     }
-                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-md"
+                    className="w-full px-3 py-2 text-sm bg-[#0A1915] text-white border border-emerald-800/60 rounded-lg focus:outline-none focus:border-[#24CFA4]"
                   >
                     <option value="cash">নগদ (Cash)</option>
                     <option value="bkash">বিকাশ (bKash)</option>
@@ -2542,7 +2583,7 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                  <label className="block text-xs font-medium text-emerald-200/80 mb-1">
                     কাস্টমার / কোম্পানির নাম *
                   </label>
                   <input
@@ -2550,11 +2591,11 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                     required
                     value={editPartyName}
                     onChange={(e) => setEditPartyName(e.target.value)}
-                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-md"
+                    className="w-full px-3 py-2 text-sm bg-[#0A1915] text-white border border-emerald-800/60 rounded-lg focus:outline-none focus:border-[#24CFA4]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                  <label className="block text-xs font-medium text-emerald-200/80 mb-1">
                     মোবাইল নম্বর *
                   </label>
                   <input
@@ -2562,13 +2603,13 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                     required
                     value={editPartyPhone}
                     onChange={(e) => setEditPartyPhone(e.target.value)}
-                    className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-md"
+                    className="w-full px-3 py-2 text-sm font-mono bg-[#0A1915] text-white border border-emerald-800/60 rounded-lg focus:outline-none focus:border-[#24CFA4]"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
+                <label className="block text-xs font-medium text-emerald-200/80 mb-1">
                   ওষুধ ও আইটেম বিবরণ *
                 </label>
                 <textarea
@@ -2576,13 +2617,13 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                   required
                   value={editItemsSummary}
                   onChange={(e) => setEditItemsSummary(e.target.value)}
-                  className="w-full px-3 py-2 text-xs font-mono border border-slate-200 rounded-md leading-relaxed"
+                  className="w-full px-3 py-2 text-xs font-mono bg-[#0A1915] text-white border border-emerald-800/60 rounded-lg leading-relaxed focus:outline-none focus:border-[#24CFA4]"
                 />
               </div>
 
               <div className="grid grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                  <label className="block text-xs font-medium text-emerald-200/80 mb-1">
                     মোট বিল (SubTotal ৳) *
                   </label>
                   <input
@@ -2592,11 +2633,11 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                     required
                     value={editSubTotal}
                     onChange={(e) => setEditSubTotal(e.target.value)}
-                    className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-md"
+                    className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-[#0A1915] text-white border border-emerald-800/60 rounded-lg focus:outline-none focus:border-[#24CFA4]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                  <label className="block text-xs font-medium text-emerald-200/80 mb-1">
                     ডিসকাউন্ট (৳)
                   </label>
                   <input
@@ -2605,11 +2646,11 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                     min="0"
                     value={editDiscount}
                     onChange={(e) => setEditDiscount(e.target.value)}
-                    className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-md"
+                    className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-[#0A1915] text-white border border-emerald-800/60 rounded-lg focus:outline-none focus:border-[#24CFA4]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                  <label className="block text-xs font-medium text-emerald-200/80 mb-1">
                     নগদ জমা (Paid ৳) *
                   </label>
                   <input
@@ -2619,23 +2660,23 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                     required
                     value={editPaidAmount}
                     onChange={(e) => setEditPaidAmount(e.target.value)}
-                    className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-md"
+                    className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-[#0A1915] text-white border border-emerald-800/60 rounded-lg focus:outline-none focus:border-[#24CFA4]"
                   />
                 </div>
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-emerald-800/50">
                 <button
                   type="button"
                   onClick={() => setEditingTx(null)}
-                  className="px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-md cursor-pointer"
+                  className="px-4 py-2 text-xs font-medium text-emerald-200 bg-[#0E241E] hover:bg-[#153D32] border border-emerald-800/50 rounded-lg cursor-pointer"
                 >
                   বাতিল
                 </button>
                 <button
                   type="submit"
                   disabled={savingEditTx}
-                  className="px-4 py-2 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-md cursor-pointer disabled:opacity-50"
+                  className="px-4 py-2 text-xs font-extrabold text-[#042A21] bg-[#24CFA4] hover:bg-[#1EC097] rounded-lg cursor-pointer disabled:opacity-50"
                 >
                   {savingEditTx ? 'আপডেট হচ্ছে...' : 'পরিবর্তন সংরক্ষণ করুন'}
                 </button>
@@ -2656,7 +2697,7 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
       {previewInvoice && (
         <div
           id="printable-invoice-modal"
-          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-start justify-center p-2 sm:p-4 md:p-6 overflow-y-auto"
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-start justify-center p-2 sm:p-4 md:p-6 overflow-y-auto"
         >
           <div
             id="printable-invoice-receipt"
@@ -3771,7 +3812,7 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                   href={previewInvoiceWhatsAppHref}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="px-4 py-2 text-xs font-bold text-white bg-[#25D366] hover:bg-[#1ebe5d] rounded-md flex items-center gap-1.5 shadow-xs transition-colors"
+                  className="px-4 py-2 text-xs font-bold text-white bg-[#25D366] hover:bg-[#1ebe5d] rounded-lg flex items-center gap-1.5 shadow-xs transition-colors"
                   title="প্রোডাক্টের নাম, কোয়ান্টিটি, দাম ও মোট দাম WhatsApp এ শেয়ার করুন"
                 >
                   <MessageCircle className="w-3.5 h-3.5" />
@@ -3780,7 +3821,7 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                 <button
                   type="button"
                   onClick={handleCopyPreviewInvoiceWhatsApp}
-                  className="px-3 py-2 text-xs font-semibold text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-md flex items-center gap-1 cursor-pointer transition-colors"
+                  className="px-3 py-2 text-xs font-semibold text-[#0B1F1A] bg-emerald-100 hover:bg-emerald-200 border border-emerald-300 rounded-lg flex items-center gap-1 cursor-pointer transition-colors"
                   title="ইনভয়েস টেক্সট কপি করুন"
                 >
                   {copiedPreviewInvoiceWhatsApp ? (
@@ -3799,7 +3840,7 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                   <button
                     type="button"
                     onClick={() => handleEditInvoiceAction(previewInvoice)}
-                    className="px-4 py-2 text-xs font-semibold text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-md flex items-center gap-1.5 cursor-pointer"
+                    className="px-4 py-2 text-xs font-semibold text-amber-900 bg-amber-100 hover:bg-amber-200 border border-amber-300 rounded-lg flex items-center gap-1.5 cursor-pointer"
                   >
                     <Edit3 className="w-3.5 h-3.5" />
                     ইনভয়েস এডিট করুন
@@ -3813,7 +3854,7 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                         setInvoicePrintWithPrice(true);
                         setTimeout(() => window.print(), 100);
                       }}
-                      className="px-4 py-2 text-xs font-bold text-white bg-teal-700 hover:bg-teal-800 rounded-md flex items-center gap-1.5 cursor-pointer shadow-xs"
+                      className="px-4 py-2 text-xs font-extrabold text-[#042A21] bg-[#24CFA4] hover:bg-[#1EC097] rounded-lg flex items-center gap-1.5 cursor-pointer shadow-xs"
                     >
                       <Printer className="w-3.5 h-3.5" />
                       A4 দাম সহ প্রিন্ট করুন
@@ -3824,7 +3865,7 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                         setInvoicePrintWithPrice(false);
                         setTimeout(() => window.print(), 100);
                       }}
-                      className="px-4 py-2 text-xs font-bold text-amber-900 bg-amber-100 hover:bg-amber-200 border border-amber-300 rounded-md flex items-center gap-1.5 cursor-pointer shadow-xs"
+                      className="px-4 py-2 text-xs font-bold text-amber-900 bg-amber-100 hover:bg-amber-200 border border-amber-300 rounded-lg flex items-center gap-1.5 cursor-pointer shadow-xs"
                     >
                       <Printer className="w-3.5 h-3.5" />
                       A4 দাম ছাড়া প্রিন্ট করুন
@@ -3834,7 +3875,7 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                   <button
                     type="button"
                     onClick={() => window.print()}
-                    className="px-4 py-2 text-xs font-semibold text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-md flex items-center gap-1.5 cursor-pointer"
+                    className="px-4 py-2 text-xs font-extrabold text-[#042A21] bg-[#24CFA4] hover:bg-[#1EC097] rounded-lg flex items-center gap-1.5 cursor-pointer"
                   >
                     <Printer className="w-3.5 h-3.5" />
                     {previewInvoice.txType === 'purchase'
@@ -3845,7 +3886,7 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                 <button
                   type="button"
                   onClick={() => setPreviewInvoice(null)}
-                  className="px-4 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-md cursor-pointer"
+                  className="px-4 py-2 text-xs font-semibold text-white bg-[#112620] hover:bg-[#153D32] rounded-lg cursor-pointer"
                 >
                   বন্ধ করুন
                 </button>
@@ -3859,12 +3900,12 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
         const isPurchaseDueModal = selectedPaymentInvoice.txType === 'purchase';
         const actionWordBn = isPurchaseDueModal ? 'পরিশোধ' : 'আদায়';
         return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 overflow-y-auto">
-          <div className="bg-white rounded-xl shadow-2xl max-w-md w-full p-5 space-y-4 border border-slate-200">
-            <div className="flex items-center justify-between border-b pb-3 border-slate-200">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4 overflow-y-auto">
+          <div className="bg-[#112620] text-emerald-50 rounded-xl shadow-2xl max-w-md w-full p-5 space-y-4 border border-emerald-800/60">
+            <div className="flex items-center justify-between border-b pb-3 border-emerald-800/50">
               <div className="flex items-center gap-2">
-                <CreditCard className={`w-5 h-5 ${isPurchaseDueModal ? 'text-rose-600' : 'text-emerald-600'}`} />
-                <h3 className="text-base font-bold text-slate-900">
+                <CreditCard className={`w-5 h-5 ${isPurchaseDueModal ? 'text-rose-400' : 'text-[#3BE5B9]'}`} />
+                <h3 className="text-base font-bold text-white">
                   {isPurchaseDueModal
                     ? 'বকেয়া পরিশোধ (ক্রয় ইনভয়েস)'
                     : 'বকেয়া আদায় (বিক্রয় ইনভয়েস)'}
@@ -3876,41 +3917,41 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                   setShowPaymentModal(false);
                   setSelectedPaymentInvoice(null);
                 }}
-                className="text-slate-400 hover:text-slate-700 p-1 rounded-md cursor-pointer"
+                className="text-emerald-300/70 hover:text-white p-1 rounded-md cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             {/* Invoice Info */}
-            <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-xs space-y-1.5">
+            <div className="p-3 bg-[#0E241E] border border-emerald-800/50 rounded-lg text-xs space-y-1.5">
               <div className="flex justify-between">
-                <span className="text-slate-500">ইনভয়েস নম্বর:</span>
-                <span className="font-mono font-bold text-slate-900">{selectedPaymentInvoice.invoiceNo}</span>
+                <span className="text-emerald-300/75">ইনভয়েস নম্বর:</span>
+                <span className="font-mono font-bold text-white">{selectedPaymentInvoice.invoiceNo}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-500">
+                <span className="text-emerald-300/75">
                   {isPurchaseDueModal ? 'সরবরাহকারী / কোম্পানি:' : 'পার্টি / ক্রেতা:'}
                 </span>
-                <span className="font-semibold text-slate-800">{selectedPaymentInvoice.partyName || '—'}</span>
+                <span className="font-semibold text-emerald-100">{selectedPaymentInvoice.partyName || '—'}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-500">মোট বিল:</span>
-                <span className="font-mono text-slate-700">৳{selectedPaymentInvoice.grandTotal.toFixed(2)}</span>
+                <span className="text-emerald-300/75">মোট বিল:</span>
+                <span className="font-mono tabular-nums text-emerald-100">৳{selectedPaymentInvoice.grandTotal.toFixed(2)}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-500">পূর্বে {actionWordBn}:</span>
-                <span className="font-mono text-emerald-700">৳{selectedPaymentInvoice.paidAmount.toFixed(2)}</span>
+                <span className="text-emerald-300/75">পূর্বে {actionWordBn}:</span>
+                <span className="font-mono tabular-nums text-[#3BE5B9]">৳{selectedPaymentInvoice.paidAmount.toFixed(2)}</span>
               </div>
-              <div className="flex justify-between border-t border-slate-200 pt-1.5 font-bold text-sm">
-                <span className="text-red-700">বর্তমান বকেয়া (Current Due):</span>
-                <span className="font-mono text-red-600">৳{selectedPaymentInvoice.dueAmount.toFixed(2)}</span>
+              <div className="flex justify-between border-t border-emerald-800/50 pt-1.5 font-bold text-sm">
+                <span className="text-rose-300">বর্তমান বকেয়া (Current Due):</span>
+                <span className="font-mono tabular-nums text-rose-400">৳{selectedPaymentInvoice.dueAmount.toFixed(2)}</span>
               </div>
             </div>
 
             {/* Payment Mode Selection */}
             <div className="space-y-2">
-              <label className="block text-xs font-bold text-slate-800">
+              <label className="block text-xs font-bold text-emerald-100">
                 {actionWordBn}ের ধরণ নির্বাচন করুন:
               </label>
               <div className="grid grid-cols-2 gap-2">
@@ -3922,12 +3963,12 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                   }}
                   className={`p-2.5 rounded-lg border text-xs font-bold transition-all text-center cursor-pointer ${
                     isFullPayment
-                      ? 'bg-emerald-50 border-emerald-500 text-emerald-900 ring-2 ring-emerald-500/20'
-                      : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                      ? 'bg-[#153D32] border-[#24CFA4] text-white'
+                      : 'bg-[#0E241E] border-emerald-800/50 text-emerald-200/80 hover:bg-[#153D32]/50'
                   }`}
                 >
                   <div className="text-[13px]">সম্পূর্ণ {actionWordBn} (Full)</div>
-                  <div className="font-mono text-emerald-700 mt-0.5">
+                  <div className="font-mono tabular-nums text-[#45EBBE] mt-0.5">
                     ৳{selectedPaymentInvoice.dueAmount.toFixed(2)}
                   </div>
                 </button>
@@ -3942,12 +3983,12 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                   }}
                   className={`p-2.5 rounded-lg border text-xs font-bold transition-all text-center cursor-pointer ${
                     !isFullPayment
-                      ? 'bg-teal-50 border-teal-500 text-teal-900 ring-2 ring-teal-500/20'
-                      : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                      ? 'bg-[#153D32] border-[#24CFA4] text-white'
+                      : 'bg-[#0E241E] border-emerald-800/50 text-emerald-200/80 hover:bg-[#153D32]/50'
                   }`}
                 >
                   <div className="text-[13px]">আংশিক {actionWordBn} (Partial)</div>
-                  <div className="text-[10px] text-slate-500 font-normal mt-0.5">
+                  <div className="text-[10px] text-emerald-300/70 font-normal mt-0.5">
                     ইচ্ছামতো পরিমাণ দিন
                   </div>
                 </button>
@@ -3956,7 +3997,7 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
 
             {/* Payment Amount Input */}
             <div className="space-y-1">
-              <label className="block text-xs font-bold text-slate-800">
+              <label className="block text-xs font-bold text-emerald-100">
                 {actionWordBn}ের পরিমাণ (৳):
               </label>
               <input
@@ -3968,7 +4009,7 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                 disabled={isFullPayment}
                 onChange={(e) => setPaymentAmountInput(e.target.value)}
                 placeholder={`${actionWordBn}ের পরিমাণ দিন`}
-                className="w-full px-3 py-2 text-base font-mono font-bold text-slate-900 border border-slate-300 rounded-lg focus:border-teal-600 focus:outline-none disabled:bg-slate-100"
+                className="w-full px-3 py-2 text-base font-mono tabular-nums font-bold text-white bg-[#0A1915] border border-emerald-800/60 rounded-lg focus:border-[#24CFA4] focus:outline-none disabled:opacity-60"
               />
               {!isFullPayment && (
                 <div className="flex flex-wrap gap-1.5 pt-1">
@@ -3979,7 +4020,7 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                         key={preset}
                         type="button"
                         onClick={() => setPaymentAmountInput(preset.toString())}
-                        className="px-2 py-0.5 text-xs font-mono font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded border border-slate-200 cursor-pointer"
+                        className="px-2 py-0.5 text-xs font-mono font-semibold bg-[#0E241E] hover:bg-[#153D32] text-emerald-100 rounded border border-emerald-800/60 cursor-pointer"
                       >
                         ৳{preset}
                       </button>
@@ -3988,7 +4029,7 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                   <button
                     type="button"
                     onClick={() => setPaymentAmountInput(selectedPaymentInvoice.dueAmount.toString())}
-                    className="px-2 py-0.5 text-xs font-mono font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-800 rounded border border-emerald-200 cursor-pointer"
+                    className="px-2 py-0.5 text-xs font-mono font-bold bg-[#153D32] hover:bg-[#1B4E40] text-[#45EBBE] rounded border border-emerald-700/60 cursor-pointer"
                   >
                     বাকি সব (৳{selectedPaymentInvoice.dueAmount})
                   </button>
@@ -3998,7 +4039,7 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
 
             {/* Payment Method */}
             <div className="space-y-1">
-              <label className="block text-xs font-bold text-slate-800">
+              <label className="block text-xs font-bold text-emerald-100">
                 {actionWordBn}ের মাধ্যম (Method):
               </label>
               <div className="grid grid-cols-4 gap-1.5 text-xs">
@@ -4009,8 +4050,8 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                     onClick={() => setPaymentMethodChoice(method)}
                     className={`py-1.5 px-2 rounded-md font-bold uppercase cursor-pointer border transition-colors ${
                       paymentMethodChoice === method
-                        ? 'bg-teal-700 text-white border-teal-700 shadow-2xs'
-                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                        ? 'bg-[#24CFA4] text-[#042A21] border-[#24CFA4]'
+                        : 'bg-[#0E241E] text-emerald-200/80 border-emerald-800/50 hover:bg-[#153D32]'
                     }`}
                   >
                     {method === 'cash'
@@ -4027,7 +4068,7 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
 
             {/* Payment Note */}
             <div className="space-y-1">
-              <label className="block text-xs font-medium text-slate-700">
+              <label className="block text-xs font-medium text-emerald-200/80">
                 মন্তব্য / নোট (ঐচ্ছিক):
               </label>
               <input
@@ -4039,12 +4080,12 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                     ? 'যেমন: কোম্পানির ক্রয় বকেয়া পরিশোধ করা হলো'
                     : 'যেমন: কাস্টমারের বকেয়া আদায় হলো'
                 }
-                className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-md focus:border-teal-600 focus:outline-none"
+                className="w-full px-2.5 py-1.5 text-xs bg-[#0A1915] text-white border border-emerald-800/60 rounded-md focus:border-[#24CFA4] focus:outline-none"
               />
             </div>
 
             {/* Actions */}
-            <div className="flex gap-2 pt-2 border-t border-slate-200">
+            <div className="flex gap-2 pt-2 border-t border-emerald-800/50">
               <button
                 type="button"
                 onClick={() => {
@@ -4052,7 +4093,7 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                   setSelectedPaymentInvoice(null);
                 }}
                 disabled={submittingPayment}
-                className="flex-1 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
+                className="flex-1 py-2 text-xs font-semibold text-emerald-200 bg-[#0E241E] hover:bg-[#153D32] border border-emerald-800/50 rounded-lg cursor-pointer"
               >
                 বাতিল
               </button>
@@ -4060,10 +4101,10 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                 type="button"
                 onClick={handleConfirmPaymentNow}
                 disabled={submittingPayment}
-                className={`flex-1 py-2 text-xs font-bold text-white disabled:bg-slate-300 rounded-lg shadow-xs cursor-pointer flex items-center justify-center gap-1.5 ${
+                className={`flex-1 py-2 text-xs font-extrabold rounded-lg cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-50 ${
                   isPurchaseDueModal
-                    ? 'bg-rose-600 hover:bg-rose-700'
-                    : 'bg-emerald-600 hover:bg-emerald-700'
+                    ? 'bg-rose-600 hover:bg-rose-500 text-white'
+                    : 'bg-[#24CFA4] hover:bg-[#1EC097] text-[#042A21]'
                 }`}
               >
                 {submittingPayment ? (

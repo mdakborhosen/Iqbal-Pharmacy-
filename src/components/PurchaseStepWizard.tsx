@@ -13,9 +13,11 @@ import {
   PackageCheck,
   PackagePlus,
   Percent,
+  Phone,
   Plus,
   Printer,
   Search,
+  Store,
   Trash2,
   Truck,
   X,
@@ -23,6 +25,9 @@ import {
 import {
   buildPurchaseCartWhatsAppText,
   buildPurchaseInvoiceWhatsAppTextFromCart,
+  findMatchingSupplierPharmacy,
+  getTelHref,
+  getWhatsAppChatHref,
   getWhatsAppShareHref,
   isDueEntryItem,
   orderCartItemsWithDueLast,
@@ -52,6 +57,7 @@ import {
   PurchaseCartItem,
   PurchasePackUnit,
   StaffMember,
+  SupplierPharmacy,
   Transaction,
 } from '../types';
 
@@ -141,6 +147,11 @@ export interface PurchaseStepWizardProps {
   ) => Promise<MedicineCatalogItem[]>;
   transactions?: Transaction[];
   editingTxId?: string;
+  supplierPharmacies?: SupplierPharmacy[];
+  onSaveSupplierPharmacy?: (
+    data: Omit<SupplierPharmacy, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'> & { id?: string }
+  ) => Promise<SupplierPharmacy>;
+  onDeleteSupplierPharmacy?: (supplierId: string) => Promise<void>;
 }
 
 export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
@@ -182,6 +193,8 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
   onSearchMedexLive,
   transactions = [],
   editingTxId,
+  supplierPharmacies = [],
+  onSaveSupplierPharmacy,
 }) => {
   // Step 1: Product Search & Pack options state
   const [productSearch, setProductSearch] = useState('');
@@ -227,6 +240,76 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
       setIsCustomCompanyMode(true);
     }
   }, [supplierCompany]);
+
+  // Quick-add Supplier Pharmacy modal state
+  const [showQuickSupplierModal, setShowQuickSupplierModal] = useState(false);
+  const [quickSupName, setQuickSupName] = useState('');
+  const [quickSupPhone, setQuickSupPhone] = useState('');
+  const [quickSupWhatsapp, setQuickSupWhatsapp] = useState('');
+  const [quickSupSameAsPhone, setQuickSupSameAsPhone] = useState(true);
+  const [quickSupAddress, setQuickSupAddress] = useState('');
+  const [quickSupNotes, setQuickSupNotes] = useState('');
+  const [savingQuickSup, setSavingQuickSup] = useState(false);
+  const [quickSupError, setQuickSupError] = useState('');
+
+  const activeSupplierPharmacy = useMemo(
+    () =>
+      findMatchingSupplierPharmacy(supplierPharmacies, supplierCompany) ||
+      findMatchingSupplierPharmacy(supplierPharmacies, supplierPhone),
+    [supplierPharmacies, supplierCompany, supplierPhone]
+  );
+
+  const activeSupplierWhatsAppTarget =
+    activeSupplierPharmacy?.whatsappNumber ||
+    activeSupplierPharmacy?.phone ||
+    supplierPhone ||
+    '';
+
+  const handleSelectSupplierPharmacy = (sp: SupplierPharmacy) => {
+    setSupplierCompany(sp.name);
+    setSupplierPhone(sp.phone || sp.whatsappNumber || '');
+    setIsCustomCompanyMode(true);
+  };
+
+  const handleSaveQuickSupplier = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onSaveSupplierPharmacy) return;
+    const cleanName = quickSupName.trim();
+    const cleanPhone = quickSupPhone.trim();
+    const cleanWa = (quickSupSameAsPhone ? cleanPhone : quickSupWhatsapp).trim();
+    if (!cleanName) {
+      setQuickSupError('সাপ্লায়ার ফার্মেসীর নাম লিখুন।');
+      return;
+    }
+    if (!cleanPhone && !cleanWa) {
+      setQuickSupError('অন্তত একটি মোবাইল বা হোয়াটসঅ্যাপ নম্বর দিন।');
+      return;
+    }
+    setSavingQuickSup(true);
+    setQuickSupError('');
+    try {
+      const saved = await onSaveSupplierPharmacy({
+        name: cleanName,
+        phone: cleanPhone || cleanWa,
+        whatsappNumber: cleanWa || cleanPhone,
+        address: quickSupAddress.trim() || undefined,
+        notes: quickSupNotes.trim() || undefined,
+        sellsAllCompanies: true,
+      });
+      handleSelectSupplierPharmacy(saved);
+      setQuickSupName('');
+      setQuickSupPhone('');
+      setQuickSupWhatsapp('');
+      setQuickSupSameAsPhone(true);
+      setQuickSupAddress('');
+      setQuickSupNotes('');
+      setShowQuickSupplierModal(false);
+    } catch (err) {
+      setQuickSupError((err as Error)?.message || 'সাপ্লায়ার সংরক্ষণ করা যায়নি।');
+    } finally {
+      setSavingQuickSup(false);
+    }
+  };
 
   // Due (বকেয়া) Amount Popup Modal State (amount starts strictly empty)
   const [showDueModal, setShowDueModal] = useState(false);
@@ -676,7 +759,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
     const q = deferredProductSearch.trim();
     if (!q) return [];
     const filteredCatalog =
-      !isCustomCompanyMode && supplierCompany && supplierCompany !== 'সকল কোম্পানি'
+      !activeSupplierPharmacy && !isCustomCompanyMode && supplierCompany && supplierCompany !== 'সকল কোম্পানি'
         ? expandedCatalog.filter(
             (m) => m.companyName.toLowerCase().trim() === supplierCompany.toLowerCase().trim()
           )
@@ -718,7 +801,14 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
       }
     }
     return merged.slice(0, 26);
-  }, [expandedCatalog, deferredProductSearch, supplierCompany, isCustomCompanyMode, medexLiveResults]);
+  }, [
+    expandedCatalog,
+    deferredProductSearch,
+    supplierCompany,
+    isCustomCompanyMode,
+    activeSupplierPharmacy,
+    medexLiveResults,
+  ]);
 
   // Handle selecting a medicine from search
   const handleSelectMedicine = (med: MedicineCatalogItem) => {
@@ -947,8 +1037,8 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
   );
 
   const cartWhatsAppHref = useMemo(
-    () => getWhatsAppShareHref(cartWhatsAppText),
-    [cartWhatsAppText]
+    () => getWhatsAppShareHref(cartWhatsAppText, activeSupplierWhatsAppTarget),
+    [cartWhatsAppText, activeSupplierWhatsAppTarget]
   );
 
   const invoiceWhatsAppText = useMemo(
@@ -977,19 +1067,16 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
   );
 
   const invoiceWhatsAppHref = useMemo(
-    () => getWhatsAppShareHref(invoiceWhatsAppText),
-    [invoiceWhatsAppText]
+    () => getWhatsAppShareHref(invoiceWhatsAppText, activeSupplierWhatsAppTarget),
+    [invoiceWhatsAppText, activeSupplierWhatsAppTarget]
   );
 
   return (
-    <div className="p-3 sm:p-5 space-y-4 bg-indigo-50/20">
+    <div className="p-3 sm:p-5 space-y-4 bg-[#0B1F1A] text-white">
       {/* =========================================================================
-          TOP PROGRESS BAR / 3-STEP WIZARD TABS (Exact match to User Request)
-          ১ম ধাপ:- কোম্পানি সিলেকশন (লিস্ট/কাস্টম),প্রোডাক্ট নির্বাচন,প্যাক সাইজ,পরিমাণ।
-          ২য় ধাপ:- বোনাস,ভ্যাট,সিঙ্গেল টিপি,সিঙ্গেল ভ্যাট,মোট টিপি,মোট ভ্যাট।
-          ৩য় ধাপ:- প্রিভিউ/সংশোধন এবং সমপন্ন।
+          TOP PROGRESS BAR / 3-STEP WIZARD TABS
           ========================================================================= */}
-      <div className="bg-white p-3 sm:p-4 rounded-xl border border-indigo-200 shadow-xs">
+      <div className="bg-[#112620] p-3 sm:p-4 rounded-xl border border-emerald-800/50 shadow-xs">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-3">
           {/* Step 1 Button */}
           <button
@@ -997,15 +1084,15 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
             onClick={() => setPurchaseStep(1)}
             className={`p-2.5 sm:p-3 rounded-lg border text-left transition-all cursor-pointer flex items-center justify-between gap-2 ${
               purchaseStep === 1
-                ? 'bg-indigo-700 text-white border-indigo-700 shadow-sm ring-2 ring-indigo-600/30'
-                : 'bg-indigo-50/70 border-indigo-200 text-indigo-950 hover:bg-indigo-100/70'
+                ? 'bg-[#24CFA4] text-[#042A21] border-[#24CFA4] shadow-sm ring-2 ring-[#24CFA4]/30'
+                : 'bg-[#0E241E] border-emerald-800/50 text-emerald-100 hover:bg-[#15322A]'
             }`}
           >
             <div className="min-w-0">
               <div className="flex items-center gap-2 text-xs font-bold truncate">
                 <span
                   className={`w-5 h-5 rounded-full flex items-center justify-center text-[11px] shrink-0 font-bold ${
-                    purchaseStep === 1 ? 'bg-white text-indigo-900' : 'bg-indigo-200 text-indigo-900'
+                    purchaseStep === 1 ? 'bg-[#042A21] text-[#24CFA4]' : 'bg-[#153D32] text-[#3BE5B9]'
                   }`}
                 >
                   ১
@@ -1014,13 +1101,13 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
               </div>
               <div
                 className={`text-[10px] mt-0.5 truncate ${
-                  purchaseStep === 1 ? 'text-indigo-100' : 'text-slate-500'
+                  purchaseStep === 1 ? 'text-[#042A21]/80 font-medium' : 'text-emerald-200/65'
                 }`}
               >
-                কোম্পানি, প্রোডাক্ট, প্যাক সাইজ ও পরিমাণ
+                কোম্পানি/সাপ্লায়ার, প্রোডাক্ট, প্যাক সাইজ ও পরিমাণ
               </div>
             </div>
-            <span className="text-xs font-mono">
+            <span className="text-xs font-mono tabular-nums font-bold">
               {purchaseCart.length > 0 && `(${purchaseCart.length})`}
             </span>
           </button>
@@ -1031,17 +1118,17 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
             onClick={() => setPurchaseStep(2)}
             className={`p-2.5 sm:p-3 rounded-lg border text-left transition-all cursor-pointer flex items-center justify-between gap-2 ${
               purchaseStep === 2
-                ? 'bg-indigo-700 text-white border-indigo-700 shadow-sm ring-2 ring-indigo-600/30'
+                ? 'bg-[#24CFA4] text-[#042A21] border-[#24CFA4] shadow-sm ring-2 ring-[#24CFA4]/30'
                 : purchaseCart.length > 0
-                ? 'bg-indigo-50/70 border-indigo-200 text-indigo-950 hover:bg-indigo-100/70'
-                : 'bg-slate-50 border-slate-200 text-slate-400'
+                ? 'bg-[#0E241E] border-emerald-800/50 text-emerald-100 hover:bg-[#15322A]'
+                : 'bg-[#0A1915] border-emerald-900/40 text-emerald-200/40'
             }`}
           >
             <div className="min-w-0">
               <div className="flex items-center gap-2 text-xs font-bold truncate">
                 <span
                   className={`w-5 h-5 rounded-full flex items-center justify-center text-[11px] shrink-0 font-bold ${
-                    purchaseStep === 2 ? 'bg-white text-indigo-900' : 'bg-indigo-200 text-indigo-900'
+                    purchaseStep === 2 ? 'bg-[#042A21] text-[#24CFA4]' : 'bg-[#153D32] text-[#3BE5B9]'
                   }`}
                 >
                   ২
@@ -1050,13 +1137,17 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
               </div>
               <div
                 className={`text-[10px] mt-0.5 truncate ${
-                  purchaseStep === 2 ? 'text-indigo-100' : 'text-slate-500'
+                  purchaseStep === 2 ? 'text-[#042A21]/80 font-medium' : 'text-emerald-200/65'
                 }`}
               >
                 বোনাস, ভ্যাট%, সিঙ্গেল ও মোট টিপি/ভ্যাট
               </div>
             </div>
-            <span className="text-xs font-mono font-bold text-indigo-800">
+            <span
+              className={`text-xs font-mono tabular-nums font-bold ${
+                purchaseStep === 2 ? 'text-[#042A21]' : 'text-[#3BE5B9]'
+              }`}
+            >
               {purchaseCart.length > 0 && `৳${calculations.subTotalTp.toFixed(0)}`}
             </span>
           </button>
@@ -1067,17 +1158,17 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
             onClick={() => setPurchaseStep(3)}
             className={`p-2.5 sm:p-3 rounded-lg border text-left transition-all cursor-pointer flex items-center justify-between gap-2 ${
               purchaseStep === 3
-                ? 'bg-indigo-700 text-white border-indigo-700 shadow-sm ring-2 ring-indigo-600/30'
+                ? 'bg-[#24CFA4] text-[#042A21] border-[#24CFA4] shadow-sm ring-2 ring-[#24CFA4]/30'
                 : purchaseCart.length > 0
-                ? 'bg-indigo-50/70 border-indigo-200 text-indigo-950 hover:bg-indigo-100/70'
-                : 'bg-slate-50 border-slate-200 text-slate-400'
+                ? 'bg-[#0E241E] border-emerald-800/50 text-emerald-100 hover:bg-[#15322A]'
+                : 'bg-[#0A1915] border-emerald-900/40 text-emerald-200/40'
             }`}
           >
             <div className="min-w-0">
               <div className="flex items-center gap-2 text-xs font-bold truncate">
                 <span
                   className={`w-5 h-5 rounded-full flex items-center justify-center text-[11px] shrink-0 font-bold ${
-                    purchaseStep === 3 ? 'bg-white text-indigo-900' : 'bg-indigo-200 text-indigo-900'
+                    purchaseStep === 3 ? 'bg-[#042A21] text-[#24CFA4]' : 'bg-[#153D32] text-[#3BE5B9]'
                   }`}
                 >
                   ৩
@@ -1086,13 +1177,17 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
               </div>
               <div
                 className={`text-[10px] mt-0.5 truncate ${
-                  purchaseStep === 3 ? 'text-indigo-100' : 'text-slate-500'
+                  purchaseStep === 3 ? 'text-[#042A21]/80 font-medium' : 'text-emerald-200/65'
                 }`}
               >
                 চালান প্রিভিউ, সংশোধন, পেমেন্ট ও স্টক বৃদ্ধি
               </div>
             </div>
-            <span className="text-xs font-mono font-bold text-emerald-700">
+            <span
+              className={`text-xs font-mono tabular-nums font-bold ${
+                purchaseStep === 3 ? 'text-[#042A21]' : 'text-[#3BE5B9]'
+              }`}
+            >
               {purchaseCart.length > 0 && `৳${calculations.grandTotal.toFixed(0)}`}
             </span>
           </button>
@@ -1105,29 +1200,133 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
       {purchaseStep === 1 && (
         <div className="space-y-4 animate-in fade-in duration-150">
           {/* Company Selection & Challan Header Box */}
-          <div className="bg-white p-4 sm:p-5 rounded-xl border border-indigo-200 shadow-xs space-y-4">
-            <div className="flex items-center justify-between border-b border-indigo-100 pb-2.5">
+          <div className="bg-[#112620] p-4 sm:p-5 rounded-xl border border-emerald-800/50 shadow-xs space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-800/50 pb-2.5">
               <div className="flex items-center gap-2">
-                <span className="w-6 h-6 rounded-full bg-indigo-700 text-white flex items-center justify-center text-xs font-bold">
+                <span className="w-6 h-6 rounded-full bg-[#24CFA4] text-[#042A21] flex items-center justify-center text-xs font-extrabold">
                   ১
                 </span>
-                <h3 className="text-sm font-bold text-indigo-950">
-                  সরবরাহকারী কোম্পানি ও চালান পরিচিতি
+                <h3 className="text-sm font-bold text-white">
+                  সরবরাহকারী কোম্পানি / ফার্মেসী ও চালান পরিচিতি
                 </h3>
               </div>
-              <div className="text-xs text-slate-500">
-                অপারেটর: <strong className="text-slate-800">{activeStaff.name}</strong>
+              <div className="text-xs text-emerald-200/70">
+                অপারেটর: <strong className="text-white">{activeStaff.name}</strong>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-              {/* Company Selection (List vs Custom) */}
+            {/* Supplier Pharmacies Quick Bar (Sells All Companies) */}
+            {(supplierPharmacies.length > 0 || onSaveSupplierPharmacy) && (
+              <div className="p-3 rounded-xl bg-[#0E241E] border border-emerald-700/50 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-bold text-[#45EBBE]">
+                    <Store className="w-4 h-4 shrink-0" />
+                    <span>সাপ্লায়ার ফার্মেসী (সকল কোম্পানির ঔষধ)</span>
+                  </div>
+                  {onSaveSupplierPharmacy && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setQuickSupError('');
+                        setShowQuickSupplierModal(true);
+                      }}
+                      className="px-2.5 py-1 text-[11px] font-bold bg-[#153D32] hover:bg-[#1B4E40] text-[#45EBBE] border border-emerald-600/50 rounded-lg inline-flex items-center gap-1 cursor-pointer transition-colors"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>নতুন সাপ্লায়ার ফার্মেসী</span>
+                    </button>
+                  )}
+                </div>
+
+                {supplierPharmacies.length > 0 ? (
+                  <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+                    {supplierPharmacies.map((sp) => {
+                      const isSelected = activeSupplierPharmacy?.id === sp.id;
+                      return (
+                        <button
+                          key={sp.id}
+                          type="button"
+                          onClick={() => handleSelectSupplierPharmacy(sp)}
+                          className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-all whitespace-nowrap shrink-0 flex items-center gap-1.5 cursor-pointer ${
+                            isSelected
+                              ? 'bg-[#24CFA4] text-[#042A21] border-[#24CFA4] font-extrabold shadow-xs'
+                              : 'bg-[#0A1915] hover:bg-[#15322A] text-emerald-100 border-emerald-800/60'
+                          }`}
+                        >
+                          <Store className="w-3.5 h-3.5 shrink-0" />
+                          <span>{sp.name}</span>
+                          <span
+                            className={`text-[10px] font-mono tabular-nums ${
+                              isSelected ? 'text-[#042A21]/80' : 'text-emerald-300/70'
+                            }`}
+                          >
+                            ({sp.whatsappNumber || sp.phone})
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-emerald-200/70">
+                    এখনো কোনো সাপ্লায়ার ফার্মেসী যোগ করা হয়নি। উপরে &ldquo;নতুন সাপ্লায়ার ফার্মেসী&rdquo; বোতামে ক্লিক করে মোবাইল ও হোয়াটসঅ্যাপ নম্বরসহ যোগ করুন।
+                  </p>
+                )}
+
+                {(activeSupplierPharmacy || supplierPhone.trim()) && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-emerald-800/40 text-xs">
+                    <div className="flex flex-wrap items-center gap-2 text-emerald-100">
+                      <span className="font-bold text-white">
+                        {activeSupplierPharmacy?.name || supplierCompany}
+                      </span>
+                      {activeSupplierPharmacy?.sellsAllCompanies !== false && (
+                        <span className="px-2 py-0.5 text-[10px] font-bold bg-[#153D32] text-[#45EBBE] border border-emerald-700/50 rounded-md">
+                          সকল কোম্পানির ঔষধ
+                        </span>
+                      )}
+                      {activeSupplierPharmacy?.address && (
+                        <span className="text-[11px] text-emerald-200/65">
+                          · {activeSupplierPharmacy.address}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {getTelHref(activeSupplierPharmacy?.phone || supplierPhone) && (
+                        <a
+                          href={getTelHref(activeSupplierPharmacy?.phone || supplierPhone)}
+                          className="px-2.5 py-1 bg-[#153D32] hover:bg-[#1B4E40] text-emerald-100 border border-emerald-700/50 rounded-lg text-[11px] font-mono font-bold inline-flex items-center gap-1 transition-colors"
+                          title="সরাসরি কল করুন"
+                        >
+                          <Phone className="w-3 h-3 text-[#3BE5B9]" />
+                          <span>{activeSupplierPharmacy?.phone || supplierPhone}</span>
+                        </a>
+                      )}
+                      {getWhatsAppChatHref(activeSupplierWhatsAppTarget) && (
+                        <a
+                          href={getWhatsAppChatHref(activeSupplierWhatsAppTarget)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="px-2.5 py-1 bg-[#25D366] hover:bg-[#1ebe5d] text-white rounded-lg text-[11px] font-bold inline-flex items-center gap-1 shadow-2xs transition-colors"
+                          title="সাপ্লায়ারকে হোয়াটসঅ্যাপে মেসেজ পাঠান"
+                        >
+                          <MessageCircle className="w-3 h-3" />
+                          <span>WhatsApp মেসেজ</span>
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
+              {/* Company Selection (List vs Custom / Supplier Pharmacy) */}
               <div className="sm:col-span-2 space-y-1">
-                <div className="flex items-center justify-between">
-                  <label className="font-bold text-slate-800">
-                    সরবরাহকারী ফার্মা কোম্পানি *
+                <div className="flex items-center justify-between gap-2">
+                  <label className="font-bold text-emerald-100">
+                    সরবরাহকারী কোম্পানি / ফার্মেসী *
                   </label>
-                  <label className="inline-flex items-center gap-1 text-[11px] text-indigo-700 font-semibold cursor-pointer">
+                  <label className="inline-flex items-center gap-1 text-[11px] text-[#3BE5B9] font-semibold cursor-pointer">
                     <input
                       type="checkbox"
                       checked={isCustomCompanyMode}
@@ -1135,9 +1334,9 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                         setIsCustomCompanyMode(e.target.checked);
                         if (!e.target.checked) setSupplierCompany(BD_PHARMA_COMPANIES[0]);
                       }}
-                      className="w-3.5 h-3.5 rounded text-indigo-600 focus:ring-indigo-500"
+                      className="w-3.5 h-3.5 rounded accent-[#24CFA4]"
                     />
-                    <span>কাস্টম কোম্পানির নাম লিখুন</span>
+                    <span>কাস্টম নাম / ফার্মেসী</span>
                   </label>
                 </div>
 
@@ -1148,26 +1347,38 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                       required
                       list="purchase-supplier-due-history-list"
                       value={supplierCompany}
-                      onChange={(e) => setSupplierCompany(e.target.value)}
+                      onChange={(e) => {
+                        const nextVal = e.target.value;
+                        setSupplierCompany(nextVal);
+                        const matchedSp = findMatchingSupplierPharmacy(supplierPharmacies, nextVal);
+                        if (matchedSp) {
+                          setSupplierPhone(matchedSp.phone || matchedSp.whatsappNumber || '');
+                        }
+                      }}
                       placeholder="যেমন: Belal Pharmacy Odar Hat / লোকাল ডিপো"
-                      className="w-full px-3 py-2 text-xs border border-indigo-300 rounded-md bg-white font-semibold text-indigo-950 focus:border-indigo-600 focus:outline-none"
+                      className="w-full px-3 py-2 text-xs border border-emerald-700/60 rounded-lg bg-[#0A1915] font-semibold text-white placeholder-emerald-200/35 focus:border-[#24CFA4] focus:outline-none"
                     />
                     <datalist id="purchase-supplier-due-history-list">
+                      {supplierPharmacies.map((sp) => (
+                        <option key={sp.id} value={sp.name}>
+                          সাপ্লায়ার ফার্মেসী · WhatsApp: {sp.whatsappNumber || sp.phone}
+                        </option>
+                      ))}
                       {allSupplierDueSummaries.map((s) => (
                         <option key={s.normalizedKey} value={s.displayName}>
                           বকেয়া: ৳{formatCleanMoney(s.totalDue)} ({s.invoiceCount}টি ইনভয়েস)
                         </option>
                       ))}
                     </datalist>
-                    <p className="text-[10.5px] text-indigo-700 font-medium">
-                      কাস্টম নাম শুধুমাত্র এই ইনভয়েসের সরবরাহকারী হিসেবে থাকবে; ঔষধের মূল প্রস্তুতকারক কোম্পানি পরিবর্তন হবে না।
+                    <p className="text-[10.5px] text-emerald-200/65">
+                      সাপ্লায়ার ফার্মেসী বা কাস্টম নাম দিলে সকল কোম্পানির ঔষধ সার্চ করে এক চালানে যোগ করা যাবে।
                     </p>
                   </div>
                 ) : (
                   <select
                     value={supplierCompany}
                     onChange={(e) => setSupplierCompany(e.target.value)}
-                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-indigo-200 rounded-md font-semibold text-slate-800 focus:border-indigo-600 focus:outline-none"
+                    className="w-full px-3 py-2 text-xs bg-[#0A1915] border border-emerald-800/60 rounded-lg font-semibold text-white focus:border-[#24CFA4] focus:outline-none"
                   >
                     <option value="সকল কোম্পানি">🌐 সকল কোম্পানি (All Pharma Companies)</option>
                     {BD_PHARMA_COMPANIES.map((c) => (
@@ -1179,9 +1390,23 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                 )}
               </div>
 
+              {/* Supplier Phone / WhatsApp */}
+              <div>
+                <label className="block font-bold text-emerald-100 mb-1">
+                  মোবাইল / WhatsApp
+                </label>
+                <input
+                  type="text"
+                  value={supplierPhone}
+                  onChange={(e) => setSupplierPhone(e.target.value)}
+                  placeholder="01XXXXXXXXX"
+                  className="w-full px-3 py-2 text-xs border border-emerald-800/60 rounded-lg font-mono tabular-nums font-bold text-white bg-[#0A1915] placeholder-emerald-200/35 focus:border-[#24CFA4] focus:outline-none"
+                />
+              </div>
+
               {/* Challan / Invoice No */}
               <div>
-                <label className="block font-bold text-slate-800 mb-1">
+                <label className="block font-bold text-emerald-100 mb-1">
                   চালান / মেমো নম্বর *
                 </label>
                 <input
@@ -1189,13 +1414,13 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                   required
                   value={purInvoiceNo}
                   onChange={(e) => setPurInvoiceNo(e.target.value)}
-                  className="w-full px-3 py-2 text-xs border border-slate-200 rounded-md font-mono font-bold text-indigo-950 bg-white"
+                  className="w-full px-3 py-2 text-xs border border-emerald-800/60 rounded-lg font-mono tabular-nums font-bold text-white bg-[#0A1915] focus:border-[#24CFA4] focus:outline-none"
                 />
               </div>
 
               {/* Challan Date */}
               <div>
-                <label className="block font-bold text-slate-800 mb-1">
+                <label className="block font-bold text-emerald-100 mb-1">
                   চালানের তারিখ *
                 </label>
                 <input
@@ -1203,33 +1428,33 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                   required
                   value={purDateStr}
                   onChange={(e) => setPurDateStr(e.target.value)}
-                  className="w-full px-3 py-2 text-xs border border-slate-200 rounded-md font-mono bg-white"
+                  className="w-full px-3 py-2 text-xs border border-emerald-800/60 rounded-lg font-mono tabular-nums text-white bg-[#0A1915] focus:border-[#24CFA4] focus:outline-none [color-scheme:dark]"
                 />
               </div>
             </div>
 
             {/* Auto-Suggestion Banner for Supplier Previous Due & Reconciliation */}
             {activeSupplierTotalDue > 0 && (
-              <div className="p-3 bg-rose-50/90 border border-rose-200 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+              <div className="p-3 bg-rose-950/50 border border-rose-700/50 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
                 <div className="space-y-1">
-                  <div className="font-bold text-rose-950 flex flex-wrap items-center gap-1.5">
+                  <div className="font-bold text-rose-100 flex flex-wrap items-center gap-1.5">
                     <span>
                       ⚠️ &ldquo;{supplierCompany}&rdquo;-এর পূর্বের {activeSupplierDueInvoices.length}টি ইনভয়েসে মোট বকেয়া রয়েছে:{' '}
-                      <span className="font-mono text-rose-700">৳{formatCleanMoney(activeSupplierTotalDue)}</span>
+                      <span className="font-mono tabular-nums text-rose-300">৳{formatCleanMoney(activeSupplierTotalDue)}</span>
                     </span>
                     {dueAlreadyInCart > 0 && (
-                      <span className="px-1.5 py-0.5 text-[10.5px] bg-emerald-100 text-emerald-900 rounded font-mono">
+                      <span className="px-1.5 py-0.5 text-[10.5px] bg-[#153D32] text-[#45EBBE] border border-emerald-700/50 rounded font-mono tabular-nums">
                         কার্টে যুক্ত: ৳{formatCleanMoney(dueAlreadyInCart)}
                       </span>
                     )}
                   </div>
-                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-rose-800">
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-rose-200">
                     {activeSupplierDueInvoices.map((inv) => (
                       <button
                         key={inv.id}
                         type="button"
                         onClick={() => handleQuickAddPreviousDue(undefined, inv)}
-                        className="px-2 py-0.5 bg-white hover:bg-rose-100 border border-rose-300 rounded font-mono text-[10.5px] text-rose-900 cursor-pointer"
+                        className="px-2 py-0.5 bg-[#0A1915] hover:bg-rose-900/60 border border-rose-700/60 rounded font-mono tabular-nums text-[10.5px] text-rose-100 cursor-pointer"
                         title="এই একটি ইনভয়েসের বকেয়া যোগ ও সমন্বয় করুন"
                       >
                         {inv.invoiceNo} ({inv.dateStr}) · ৳{formatCleanMoney(inv.dueAmount)} +
@@ -1242,7 +1467,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                   <button
                     type="button"
                     onClick={() => handleQuickAddPreviousDue()}
-                    className="px-3.5 py-2 text-xs font-bold text-white bg-rose-700 hover:bg-rose-800 rounded-lg shadow-2xs cursor-pointer whitespace-nowrap shrink-0"
+                    className="px-3.5 py-2 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-lg shadow-2xs cursor-pointer whitespace-nowrap shrink-0"
                   >
                     + পূর্বের Due (৳{formatCleanMoney(remainingSuggestedDue)}) যোগ ও সমন্বয় করুন
                   </button>
@@ -1251,8 +1476,8 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
             )}
 
             {activeSupplierTotalDue === 0 && allSupplierDueSummaries.length > 0 && (
-              <div className="p-2.5 bg-amber-50/70 border border-amber-200 rounded-lg flex flex-wrap items-center gap-2 text-xs">
-                <span className="font-bold text-amber-950 text-[11px]">
+              <div className="p-2.5 bg-amber-950/35 border border-amber-700/40 rounded-xl flex flex-wrap items-center gap-2 text-xs">
+                <span className="font-bold text-amber-200 text-[11px]">
                   পূর্বের বকেয়া থাকা সরবরাহকারী (ক্লিক করে নির্বাচন করুন):
                 </span>
                 {allSupplierDueSummaries.slice(0, 6).map((s) => (
@@ -1260,10 +1485,10 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                     key={s.normalizedKey}
                     type="button"
                     onClick={() => selectSupplierFromDueSummary(s)}
-                    className="px-2.5 py-1 bg-white hover:bg-amber-100 border border-amber-300 rounded-md text-[11px] font-semibold text-amber-950 cursor-pointer flex items-center gap-1.5"
+                    className="px-2.5 py-1 bg-[#0A1915] hover:bg-amber-900/40 border border-amber-700/50 rounded-md text-[11px] font-semibold text-amber-100 cursor-pointer flex items-center gap-1.5"
                   >
                     <span>{s.displayName}</span>
-                    <span className="font-mono font-bold text-rose-700">
+                    <span className="font-mono tabular-nums font-bold text-rose-300">
                       — ৳{formatCleanMoney(s.totalDue)} Due
                     </span>
                   </button>
@@ -1273,13 +1498,13 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
           </div>
 
           {/* Product Selection, Pack Size & Quantity Box */}
-          <div className="bg-white p-4 sm:p-5 rounded-xl border border-indigo-200 shadow-xs space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-indigo-100 pb-2.5">
+          <div className="bg-[#112620] p-4 sm:p-5 rounded-xl border border-emerald-800/50 shadow-xs space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-800/50 pb-2.5">
               <div className="flex items-center gap-2">
-                <span className="p-1 rounded bg-indigo-100 text-indigo-800">
+                <span className="p-1.5 rounded-lg bg-[#153D32] text-[#3BE5B9]">
                   <PackagePlus className="w-4 h-4" />
                 </span>
-                <h3 className="text-sm font-bold text-indigo-950">
+                <h3 className="text-sm font-bold text-white">
                   ঔষধ / প্রোডাক্ট নির্বাচন, প্যাক সাইজ ও পরিমাণ নির্ধারণ
                 </h3>
               </div>
@@ -1288,7 +1513,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                 <button
                   type="button"
                   onClick={() => openDueModal()}
-                  className="px-2.5 py-1 text-xs font-bold text-rose-800 bg-rose-50 hover:bg-rose-100 border border-rose-300 rounded cursor-pointer"
+                  className="px-2.5 py-1 text-xs font-bold text-rose-200 bg-rose-950/60 hover:bg-rose-900/70 border border-rose-700/60 rounded-lg cursor-pointer"
                   title="পূর্বের বকেয়া (Due) টাকা যোগ করুন"
                 >
                   + বকেয়া (Due) যোগ করুন
@@ -1296,7 +1521,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowCustomDrugForm(!showCustomDrugForm)}
-                  className="px-2.5 py-1 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-300 rounded cursor-pointer"
+                  className="px-2.5 py-1 text-xs font-semibold text-[#45EBBE] bg-[#153D32] hover:bg-[#1B4E40] border border-emerald-700/50 rounded-lg cursor-pointer"
                 >
                   {showCustomDrugForm ? 'সার্চে ফিরে যান' : '+ নতুন কাস্টম প্রোডাক্ট যোগ করুন'}
                 </button>
@@ -1305,14 +1530,14 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
 
             {showCustomDrugForm ? (
               /* Custom Drug Manual Entry Form (with full Pack Size + Company + Live Calculation) */
-              <form onSubmit={handleAddCustomDrugSubmit} className="p-3.5 bg-indigo-50/50 rounded-lg border border-indigo-200 space-y-3">
-                <div className="font-bold text-xs text-indigo-950">
+              <form onSubmit={handleAddCustomDrugSubmit} className="p-3.5 bg-[#0E241E] rounded-xl border border-emerald-700/50 space-y-3">
+                <div className="font-bold text-xs text-[#45EBBE]">
                   ক্যাটালগে না থাকা নতুন ওষুধ বা সার্জিক্যাল আইটেম প্যাক সাইজসহ সরাসরি ক্রয় তালিকায় যোগ করুন:
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 text-xs">
                   <div>
-                    <label className="block font-medium text-slate-700 mb-0.5">ব্র্যান্ড নাম *</label>
+                    <label className="block font-medium text-emerald-200/80 mb-0.5">ব্র্যান্ড নাম *</label>
                     <input
                       type="text"
                       required
@@ -1327,30 +1552,30 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                         }
                       }}
                       placeholder="যেমন: Napa Extra, Seclo"
-                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded bg-white font-semibold"
+                      className="w-full px-2.5 py-1.5 border border-emerald-800/60 rounded-lg bg-[#0A1915] text-white placeholder-emerald-200/35 font-semibold focus:border-[#24CFA4] focus:outline-none"
                     />
                   </div>
                   {!isDueEntryItem({ brandName: customBrand, dosageForm: customForm }) && (
                     <>
                       <div>
-                        <label className="block font-medium text-slate-700 mb-0.5">জেনেরিক নাম</label>
+                        <label className="block font-medium text-emerald-200/80 mb-0.5">জেনেরিক নাম</label>
                         <input
                           type="text"
                           value={customGeneric}
                           onChange={(e) => setCustomGeneric(e.target.value)}
                           placeholder="যেমন: Paracetamol + Caffeine"
-                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded bg-white"
+                          className="w-full px-2.5 py-1.5 border border-emerald-800/60 rounded-lg bg-[#0A1915] text-white placeholder-emerald-200/35 focus:border-[#24CFA4] focus:outline-none"
                         />
                       </div>
                       <div>
-                        <label className="block font-medium text-slate-700 mb-0.5">প্রস্তুতকারক কোম্পানি</label>
+                        <label className="block font-medium text-emerald-200/80 mb-0.5">প্রস্তুতকারক কোম্পানি</label>
                         <input
                           type="text"
                           list="purchase-custom-company-list"
                           value={customCompany}
                           onChange={(e) => setCustomCompany(e.target.value)}
                           placeholder="যেমন: Square Pharmaceuticals PLC"
-                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded bg-white"
+                          className="w-full px-2.5 py-1.5 border border-emerald-800/60 rounded-lg bg-[#0A1915] text-white placeholder-emerald-200/35 focus:border-[#24CFA4] focus:outline-none"
                         />
                         <datalist id="purchase-custom-company-list">
                           {BD_PHARMA_COMPANIES.map((c) => (
@@ -1359,7 +1584,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                         </datalist>
                       </div>
                       <div>
-                        <label className="block font-medium text-slate-700 mb-0.5">ধরণ (Form)</label>
+                        <label className="block font-medium text-emerald-200/80 mb-0.5">ধরণ (Form)</label>
                         <select
                           value={customForm}
                           onChange={(e) => {
@@ -1386,7 +1611,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                               if (tp > 0) setCustomPackRate((tp * 100).toFixed(2));
                             }
                           }}
-                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded bg-white"
+                          className="w-full px-2.5 py-1.5 border border-emerald-800/60 rounded-lg bg-[#0A1915] text-white focus:border-[#24CFA4] focus:outline-none"
                         >
                           {DOSAGE_FORM_OPTIONS.map((f) => (
                             <option key={f.shortCode} value={f.value}>
@@ -1396,13 +1621,13 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                         </select>
                       </div>
                       <div>
-                        <label className="block font-medium text-slate-700 mb-0.5">মাত্রা (Strength)</label>
+                        <label className="block font-medium text-emerald-200/80 mb-0.5">মাত্রা (Strength)</label>
                         <input
                           type="text"
                           value={customStrength}
                           onChange={(e) => setCustomStrength(e.target.value)}
                           placeholder="যেমন: 500 mg, 20 mg, 100 ml"
-                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded bg-white"
+                          className="w-full px-2.5 py-1.5 border border-emerald-800/60 rounded-lg bg-[#0A1915] text-white placeholder-emerald-200/35 focus:border-[#24CFA4] focus:outline-none"
                         />
                       </div>
                     </>
@@ -1410,9 +1635,9 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                 </div>
 
                 {isDueEntryItem({ brandName: customBrand, dosageForm: customForm }) ? (
-                  <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg flex flex-wrap items-end gap-3 text-xs">
+                  <div className="p-3 bg-rose-950/50 border border-rose-700/50 rounded-lg flex flex-wrap items-end gap-3 text-xs">
                     <div className="flex-1 min-w-[200px]">
-                      <label className="block font-bold text-rose-900 mb-1">
+                      <label className="block font-bold text-rose-200 mb-1">
                         বকেয়া টাকার পরিমাণ (৳) *
                       </label>
                       <input
@@ -1426,12 +1651,12 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                           setCustomTpPrice(e.target.value);
                         }}
                         placeholder="টাকার পরিমাণ লিখুন (যেমন: 5070)"
-                        className="w-full px-3 py-1.5 border border-rose-300 rounded bg-white font-mono font-bold text-slate-900"
+                        className="w-full px-3 py-1.5 border border-rose-700/60 rounded-lg bg-[#0A1915] font-mono tabular-nums font-bold text-white"
                       />
                     </div>
                     <button
                       type="submit"
-                      className="py-1.5 px-4 bg-rose-700 hover:bg-rose-800 text-white font-bold rounded cursor-pointer shadow-xs"
+                      className="py-1.5 px-4 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-lg cursor-pointer shadow-xs"
                     >
                       + বকেয়া (Due) যোগ করুন
                     </button>
@@ -1440,13 +1665,13 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                 <>
 
                 {/* Pack Size Configuration Row */}
-                <div className="p-2.5 bg-white/90 border border-indigo-200 rounded-lg space-y-2">
-                  <div className="text-[11px] font-bold text-indigo-900">
+                <div className="p-2.5 bg-[#0A1915]/80 border border-emerald-800/50 rounded-lg space-y-2">
+                  <div className="text-[11px] font-bold text-[#3BE5B9]">
                     প্যাক সাইজ ও পরিমাণ নির্ধারণ (Pack Size &amp; Quantity)
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 text-xs">
                     <div>
-                      <label className="block font-medium text-slate-700 mb-0.5">প্যাক সাইজ ধরণ *</label>
+                      <label className="block font-medium text-emerald-200/80 mb-0.5">প্যাক সাইজ ধরণ *</label>
                       <select
                         value={customPackUnit}
                         onChange={(e) => {
@@ -1466,7 +1691,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                             setCustomPackRate((tp * nextUnits).toFixed(2));
                           }
                         }}
-                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded bg-white font-semibold"
+                        className="w-full px-2.5 py-1.5 border border-emerald-800/60 rounded-lg bg-[#112620] text-white font-semibold"
                       >
                         <option value="box">📦 সম্পূর্ণ বক্স (Box)</option>
                         <option value="strip">💊 পাতা / স্ট্রিপ (Strip)</option>
@@ -1476,7 +1701,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                     </div>
 
                     <div>
-                      <label className="block font-medium text-slate-700 mb-0.5">
+                      <label className="block font-medium text-emerald-200/80 mb-0.5">
                         {customPackUnit === 'box'
                           ? 'কত বক্স? *'
                           : customPackUnit === 'strip'
@@ -1491,13 +1716,13 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                         required
                         value={customPackCount}
                         onChange={(e) => setCustomPackCount(e.target.value)}
-                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded bg-white font-mono font-bold text-slate-900"
+                        className="w-full px-2.5 py-1.5 border border-emerald-800/60 rounded-lg bg-[#112620] font-mono tabular-nums font-bold text-white"
                       />
                     </div>
 
                     {customPackUnit !== 'piece' && (
                       <div>
-                        <label className="block font-medium text-slate-700 mb-0.5">
+                        <label className="block font-medium text-emerald-200/80 mb-0.5">
                           প্রতি প্যাকে পিস সংখ্যা *
                         </label>
                         <input
@@ -1514,14 +1739,14 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                               setCustomPackRate((tp * u).toFixed(2));
                             }
                           }}
-                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded bg-white font-mono font-bold"
+                          className="w-full px-2.5 py-1.5 border border-emerald-800/60 rounded-lg bg-[#112620] text-white font-mono tabular-nums font-bold"
                         />
                       </div>
                     )}
 
                     {customPackUnit !== 'piece' && (
                       <div>
-                        <label className="block font-medium text-slate-700 mb-0.5">
+                        <label className="block font-medium text-emerald-200/80 mb-0.5">
                           প্যাক রেট / বক্স দর (৳)
                         </label>
                         <input
@@ -1539,13 +1764,13 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                             }
                           }}
                           placeholder="যেমন: 528.00"
-                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded bg-white font-mono font-bold text-indigo-900"
+                          className="w-full px-2.5 py-1.5 border border-emerald-800/60 rounded-lg bg-[#112620] font-mono tabular-nums font-bold text-[#3BE5B9]"
                         />
                       </div>
                     )}
 
                     <div>
-                      <label className="block font-medium text-slate-700 mb-0.5">
+                      <label className="block font-medium text-emerald-200/80 mb-0.5">
                         প্যাক সাইজ নোট (ঐচ্ছিক)
                       </label>
                       <input
@@ -1557,14 +1782,14 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                             ? 'যেমন: 100 ml Bottle'
                             : 'যেমন: 10 × 10 (100 pcs)'
                         }
-                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded bg-white"
+                        className="w-full px-2.5 py-1.5 border border-emerald-800/60 rounded-lg bg-[#112620] text-white placeholder-emerald-200/35"
                       />
                     </div>
                   </div>
-                  <div className="text-[11px] text-indigo-900 font-medium flex flex-wrap items-center gap-3">
+                  <div className="text-[11px] text-emerald-200/80 font-medium flex flex-wrap items-center gap-3">
                     <span>
                       হিসাব: মোট পরিমাণ ={' '}
-                      <strong className="font-mono text-slate-900">
+                      <strong className="font-mono tabular-nums text-white">
                         {customPackUnit === 'piece'
                           ? `${Math.max(1, parseInt(customPackCount, 10) || 1)} পিস`
                           : `${Math.max(1, parseInt(customPackCount, 10) || 1)} ${
@@ -1579,10 +1804,10 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                             } পিস`}
                       </strong>
                     </span>
-                    <span className="text-slate-400">·</span>
+                    <span className="text-emerald-700">·</span>
                     <span>
                       মোট টিপি:{' '}
-                      <strong className="font-mono text-indigo-900">
+                      <strong className="font-mono tabular-nums text-[#3BE5B9]">
                         ৳
                         {(
                           (customPackUnit === 'piece'
@@ -1598,7 +1823,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
 
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs pt-0.5">
                   <div>
-                    <label className="block font-medium text-slate-700 mb-0.5">সিঙ্গেল ক্রয়মূল্য (প্রতি পিস টিপি ৳) *</label>
+                    <label className="block font-medium text-emerald-200/80 mb-0.5">সিঙ্গেল ক্রয়মূল্য (প্রতি পিস টিপি ৳) *</label>
                     <input
                       type="number"
                       step="any"
@@ -1614,24 +1839,24 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                             : Math.max(1, parseInt(customUnitsPerPack, 10) || 1);
                         setCustomPackRate((tp * u).toFixed(2));
                       }}
-                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded bg-white font-mono font-bold text-indigo-950"
+                      className="w-full px-2.5 py-1.5 border border-emerald-800/60 rounded-lg bg-[#0A1915] font-mono tabular-nums font-bold text-white"
                     />
                   </div>
                   <div>
-                    <label className="block font-medium text-slate-700 mb-0.5">একক বিক্রয়মূল্য (MRP ৳) *</label>
+                    <label className="block font-medium text-emerald-200/80 mb-0.5">একক বিক্রয়মূল্য (MRP ৳) *</label>
                     <input
                       type="number"
                       step="any"
                       required
                       value={customMrpPrice}
                       onChange={(e) => setCustomMrpPrice(e.target.value)}
-                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded bg-white font-mono font-bold text-emerald-800"
+                      className="w-full px-2.5 py-1.5 border border-emerald-800/60 rounded-lg bg-[#0A1915] font-mono tabular-nums font-bold text-[#3BE5B9]"
                     />
                   </div>
                   <div className="flex items-end col-span-2 sm:col-span-1">
                     <button
                       type="submit"
-                      className="w-full py-1.5 px-3 bg-indigo-700 hover:bg-indigo-800 text-white font-bold rounded cursor-pointer shadow-xs"
+                      className="w-full py-1.5 px-3 bg-[#24CFA4] hover:bg-[#1EC097] text-[#042A21] font-extrabold rounded-lg cursor-pointer shadow-xs"
                     >
                       + প্যাক সাইজসহ তালিকায় যোগ করুন
                     </button>
@@ -1644,7 +1869,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
               /* Standard Search & Pack Selector */
               <div className="space-y-3">
                 <div className="relative">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Search className="w-4 h-4 text-emerald-300/60 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="text"
                     value={productSearch}
@@ -1653,7 +1878,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                       if (selectedMed) setSelectedMed(null);
                     }}
                     placeholder="ঔষধের নাম বা জেনেরিক দিয়ে খুঁজুন (যেমন: Seclo, Napa, A-Cal, Ceevit, Azithromycin)..."
-                    className="w-full pl-9 pr-8 py-2 text-xs sm:text-sm border border-indigo-200 rounded-lg bg-white focus:border-indigo-600 focus:outline-none"
+                    className="w-full pl-9 pr-8 py-2 text-xs sm:text-sm border border-emerald-700/60 rounded-xl bg-[#0A1915] text-white placeholder-emerald-200/40 focus:border-[#24CFA4] focus:outline-none"
                   />
                   {productSearch && (
                     <button
@@ -1662,7 +1887,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                         setProductSearch('');
                         setSelectedMed(null);
                       }}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-emerald-300/60 hover:text-white cursor-pointer"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -1670,28 +1895,28 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
 
                   {/* Search Autocomplete Dropdown */}
                   {!selectedMed && (searchResults.length > 0 || medexSearching || /(due|বকেয়া)/i.test(productSearch)) && (
-                    <div className="absolute left-0 right-0 top-full mt-1 bg-white border border-slate-200 rounded-lg shadow-xl max-h-64 overflow-y-auto z-30 divide-y divide-slate-100">
+                    <div className="absolute left-0 right-0 top-full mt-1 bg-[#112620] border border-emerald-700/70 rounded-xl shadow-2xl max-h-64 overflow-y-auto z-30 divide-y divide-emerald-800/40">
                       {/(due|বকেয়া)/i.test(productSearch) && (
                         <div
                           onClick={() => openDueModal()}
-                          className="p-2.5 bg-rose-50 hover:bg-rose-100 cursor-pointer flex items-center justify-between text-xs transition-colors"
+                          className="p-2.5 bg-rose-950/60 hover:bg-rose-900/60 cursor-pointer flex items-center justify-between text-xs transition-colors"
                         >
                           <div>
-                            <div className="font-bold text-rose-900">
+                            <div className="font-bold text-rose-100">
                               + Due (পূর্বের বকেয়া) যোগ করুন
                             </div>
-                            <div className="text-[11px] text-rose-700">
+                            <div className="text-[11px] text-rose-200/80">
                               ক্লিক করলে টাকা লেখার পপআপ আসবে (কোনো mg/ml বা প্যাক সাইজ ছাড়া)
                             </div>
                           </div>
-                          <span className="px-2 py-0.5 rounded bg-rose-700 text-white font-bold text-[11px]">
+                          <span className="px-2 py-0.5 rounded bg-rose-600 text-white font-bold text-[11px]">
                             টাকা যোগ করুন
                           </span>
                         </div>
                       )}
                       {medexSearching && (
-                        <div className="px-3 py-1.5 bg-teal-50 text-[11px] font-medium text-teal-800 flex items-center gap-1.5">
-                          <span className="w-3 h-3 rounded-full border-2 border-teal-600 border-t-transparent animate-spin shrink-0" />
+                        <div className="px-3 py-1.5 bg-[#153D32] text-[11px] font-medium text-[#45EBBE] flex items-center gap-1.5">
+                          <span className="w-3 h-3 rounded-full border-2 border-[#3BE5B9] border-t-transparent animate-spin shrink-0" />
                           <span>medex.com.bd থেকে সরাসরি অনুসন্ধান ও লাইভ মূল্য যাচাই হচ্ছে...</span>
                         </div>
                       )}
@@ -1699,31 +1924,31 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                         <div
                           key={m.id}
                           onClick={() => handleSelectMedicine(m)}
-                          className="p-2.5 hover:bg-indigo-50/80 cursor-pointer flex items-center justify-between text-xs transition-colors"
+                          className="p-2.5 hover:bg-[#15322A] cursor-pointer flex items-center justify-between text-xs transition-colors"
                         >
                           <div>
-                            <div className="font-bold text-slate-900 flex items-center gap-1.5">
+                            <div className="font-bold text-white flex items-center gap-1.5">
                               <span>{m.variantDisplayName || m.brandName}</span>
                               {!isDueEntryItem(m) && (
-                                <span className="font-normal text-slate-500">
+                                <span className="font-normal text-emerald-200/70">
                                   ({m.dosageForm} · {m.strength})
                                 </span>
                               )}
                               {m.source === 'medex' && (
-                                <span className="text-[9px] font-bold px-1 py-0.2 bg-teal-100 text-teal-800 rounded">
+                                <span className="text-[9px] font-bold px-1.5 py-0.5 bg-[#153D32] text-[#45EBBE] border border-emerald-700/50 rounded">
                                   MedEx
                                 </span>
                               )}
                             </div>
-                            <div className="text-[11px] text-teal-800 font-medium">
+                            <div className="text-[11px] text-[#3BE5B9] font-medium">
                               {isDueEntryItem(m) ? 'বকেয়া / Due এন্ট্রি' : `${m.genericName} · `}
-                              {!isDueEntryItem(m) && <span className="text-slate-500">{m.companyName}</span>}
+                              {!isDueEntryItem(m) && <span className="text-emerald-200/60">{m.companyName}</span>}
                             </div>
                           </div>
                           {!isDueEntryItem(m) && (
-                            <div className="text-right font-mono font-bold text-indigo-900">
+                            <div className="text-right font-mono tabular-nums font-bold text-[#3BE5B9]">
                               টিপি: ৳{(m.purchasePrice || m.unitPrice * 0.88).toFixed(2)}
-                              <div className="text-[10px] text-slate-500 font-normal">
+                              <div className="text-[10px] text-emerald-200/60 font-normal">
                                 MRP: ৳{m.unitPrice.toFixed(2)}
                               </div>
                             </div>
@@ -1736,16 +1961,16 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
 
                 {/* If a medicine is selected: Pack Size and Quantity Configuration Box */}
                 {selectedMed && (
-                  <div className="p-3.5 bg-indigo-50/70 border border-indigo-200 rounded-lg space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className="font-bold text-xs text-indigo-950 flex items-center gap-1.5">
-                        <Check className="w-4 h-4 text-emerald-600" />
+                  <div className="p-3.5 bg-[#0E241E] border border-[#24CFA4]/40 rounded-xl space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-xs text-white flex items-center gap-1.5">
+                        <Check className="w-4 h-4 text-[#24CFA4] shrink-0" />
                         <span>নির্বাচিত: {selectedMed.variantDisplayName || selectedMed.brandName} ({selectedMed.dosageForm} {selectedMed.strength}) - {selectedMed.companyName}</span>
                       </span>
                       <button
                         type="button"
                         onClick={() => setSelectedMed(null)}
-                        className="text-[11px] text-red-600 hover:underline cursor-pointer"
+                        className="text-[11px] text-rose-400 hover:underline cursor-pointer shrink-0"
                       >
                         বাতিল করুন
                       </button>
@@ -1754,7 +1979,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                     <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-2.5 text-xs">
                       {/* Pack Unit */}
                       <div>
-                        <label className="block text-slate-700 font-semibold mb-1">
+                        <label className="block text-emerald-200/80 font-semibold mb-1">
                           প্যাক সাইজ ধরণ *
                         </label>
                         <select
@@ -1770,7 +1995,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                               setUnitsPerPackInput(String((selectedMed.unitsPerStrip || 10) * 10));
                             }
                           }}
-                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded bg-white font-semibold"
+                          className="w-full px-2.5 py-1.5 border border-emerald-800/60 rounded-lg bg-[#0A1915] text-white font-semibold"
                         >
                           <option value="box">📦 সম্পূর্ণ বক্স (Box)</option>
                           <option value="strip">💊 পাতা / স্ট্রিপ (Strip)</option>
@@ -1780,7 +2005,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
 
                       {/* Pack Count (Quantity) */}
                       <div>
-                        <label className="block text-slate-700 font-semibold mb-1">
+                        <label className="block text-emerald-200/80 font-semibold mb-1">
                           {selectedPackUnit === 'box'
                             ? 'কত বক্স? (Box Qty) *'
                             : selectedPackUnit === 'strip'
@@ -1793,14 +2018,14 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                           required
                           value={packCountInput}
                           onChange={(e) => setPackCountInput(e.target.value)}
-                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded bg-white font-mono font-bold text-slate-900"
+                          className="w-full px-2.5 py-1.5 border border-emerald-800/60 rounded-lg bg-[#0A1915] font-mono tabular-nums font-bold text-white"
                         />
                       </div>
 
                       {/* Units per Pack */}
                       {selectedPackUnit !== 'piece' && (
                         <div>
-                          <label className="block text-slate-700 font-semibold mb-1">
+                          <label className="block text-emerald-200/80 font-semibold mb-1">
                             প্রতি প্যাকে পিস সংখ্যা
                           </label>
                           <input
@@ -1808,14 +2033,14 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                             min="1"
                             value={unitsPerPackInput}
                             onChange={(e) => setUnitsPerPackInput(e.target.value)}
-                            className="w-full px-2.5 py-1.5 border border-slate-300 rounded bg-white font-mono"
+                            className="w-full px-2.5 py-1.5 border border-emerald-800/60 rounded-lg bg-[#0A1915] text-white font-mono tabular-nums"
                           />
                         </div>
                       )}
 
                       {/* Single TP Price */}
                       <div>
-                        <label className="block text-slate-700 font-semibold mb-1">
+                        <label className="block text-emerald-200/80 font-semibold mb-1">
                           প্রতি পিসের টিপি (Single TP ৳)
                         </label>
                         <input
@@ -1828,7 +2053,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                             const u = parseInt(unitsPerPackInput, 10) || 1;
                             setPackRateInput((val * u).toFixed(2));
                           }}
-                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded bg-white font-mono font-bold text-indigo-950"
+                          className="w-full px-2.5 py-1.5 border border-emerald-800/60 rounded-lg bg-[#0A1915] font-mono tabular-nums font-bold text-[#3BE5B9]"
                         />
                       </div>
 
@@ -1837,7 +2062,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                         <button
                           type="button"
                           onClick={handleAddItemToCart}
-                          className="w-full py-1.5 px-3 bg-indigo-700 hover:bg-indigo-800 text-white font-bold rounded cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
+                          className="w-full py-1.5 px-3 bg-[#24CFA4] hover:bg-[#1EC097] text-[#042A21] font-extrabold rounded-lg cursor-pointer shadow-xs flex items-center justify-center gap-1.5"
                         >
                           <Plus className="w-3.5 h-3.5" />
                           <span>+ তালিকায় যুক্ত</span>
@@ -1845,9 +2070,9 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                       </div>
                     </div>
 
-                    <div className="text-[11px] text-indigo-900 font-medium">
+                    <div className="text-[11px] text-emerald-200/80 font-medium">
                       হিসাব: মোট পরিমাণ ={' '}
-                      <strong className="font-mono text-slate-900">
+                      <strong className="font-mono tabular-nums text-white">
                         {selectedPackUnit === 'piece'
                           ? `${packCountInput || 1} পিস`
                           : `${packCountInput || 1} ${selectedPackUnit === 'box' ? 'বক্স' : 'পাতা'} × ${unitsPerPackInput || 1} = ${(parseInt(packCountInput, 10) || 1) * (parseInt(unitsPerPackInput, 10) || 1)} পিস`}
@@ -1860,10 +2085,10 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
           </div>
 
           {/* Current Purchase Items Table in Step 1 */}
-          <div className="bg-white p-4 sm:p-5 rounded-xl border border-indigo-200 shadow-xs space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-indigo-100 pb-2">
+          <div className="bg-[#112620] p-4 sm:p-5 rounded-xl border border-emerald-800/50 shadow-xs space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-800/50 pb-2">
               <div className="flex items-center gap-2">
-                <span className="font-bold text-xs text-slate-900">
+                <span className="font-bold text-xs text-white">
                   চালানে অন্তর্ভুক্ত আইটেমসমূহ (
                   {purchaseCart.filter((i) => i.brandName && i.brandName.trim().length > 0).length}টি আইটেম, মোট{' '}
                   {purchaseCart
@@ -1880,21 +2105,29 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                         href={cartWhatsAppHref}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="px-3 py-1.5 bg-[#25D366] hover:bg-[#1ebe5d] text-white font-bold text-xs rounded-md inline-flex items-center gap-1.5 shadow-2xs transition-colors"
-                        title="কার্টের প্রোডাক্টের নাম ও কোয়ান্টিটি WhatsApp এ শেয়ার করুন"
+                        className="px-3 py-1.5 bg-[#25D366] hover:bg-[#1ebe5d] text-white font-bold text-xs rounded-lg inline-flex items-center gap-1.5 shadow-2xs transition-colors"
+                        title={
+                          activeSupplierWhatsAppTarget
+                            ? `${activeSupplierPharmacy?.name || supplierCompany} (${activeSupplierWhatsAppTarget}) এ অর্ডার লিস্ট পাঠান`
+                            : 'কার্টের প্রোডাক্টের নাম ও কোয়ান্টিটি WhatsApp এ শেয়ার করুন'
+                        }
                       >
                         <MessageCircle className="w-3.5 h-3.5" />
-                        <span>WhatsApp এ শেয়ার</span>
+                        <span>
+                          {activeSupplierWhatsAppTarget
+                            ? `WhatsApp অর্ডার (${activeSupplierPharmacy?.name || supplierCompany})`
+                            : 'WhatsApp এ শেয়ার'}
+                        </span>
                       </a>
                       <button
                         type="button"
                         onClick={() => handleCopyWhatsAppText('cart', cartWhatsAppText)}
-                        className="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-semibold text-xs rounded-md inline-flex items-center gap-1 cursor-pointer transition-colors"
+                        className="px-2.5 py-1.5 bg-[#153D32] hover:bg-[#1B4E40] text-[#45EBBE] border border-emerald-700/50 font-semibold text-xs rounded-lg inline-flex items-center gap-1 cursor-pointer transition-colors"
                         title="কার্ট তালিকা কপি করুন"
                       >
                         {copiedWhatsAppType === 'cart' ? (
                           <>
-                            <Check className="w-3.5 h-3.5 text-emerald-700" />
+                            <Check className="w-3.5 h-3.5 text-[#3BE5B9]" />
                             <span>কপি হয়েছে</span>
                           </>
                         ) : (
@@ -1909,7 +2142,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                   <button
                     type="button"
                     onClick={onClearPurchaseCart}
-                    className="text-xs text-red-600 hover:underline cursor-pointer ml-1"
+                    className="text-xs text-rose-400 hover:underline cursor-pointer ml-1"
                   >
                     সবগুলো মুছুন
                   </button>
@@ -1918,17 +2151,17 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
             </div>
 
             {purchaseCart.length === 0 ? (
-              <div className="py-8 text-center text-xs text-slate-400">
+              <div className="py-8 text-center text-xs text-emerald-200/50">
                 বর্তমানে কোনো ওষুধ তালিকায় যুক্ত নেই। উপরের সার্চ বক্স থেকে প্রোডাক্ট নির্বাচন করুন।
               </div>
             ) : (
               <div className="overflow-x-auto">
-                <div className="text-[11px] text-indigo-700 font-semibold mb-1.5 flex items-center gap-1">
+                <div className="text-[11px] text-[#3BE5B9] font-semibold mb-1.5 flex items-center gap-1">
                   <Edit3 className="w-3 h-3" />
                   <span>টিপস: যেকোনো প্যাক সাইজ, পরিমাণ, একক টিপি বা মোট টিপির উপর ক্লিক করে সরাসরি পরিবর্তন করতে পারবেন।</span>
                 </div>
                 <table className="w-full text-left border-collapse text-xs">
-                  <thead className="bg-indigo-50/70 border-b border-indigo-200 text-slate-700 font-bold">
+                  <thead className="bg-[#0E241E] border-b border-emerald-800/60 text-emerald-200/80 font-bold">
                     <tr>
                       <th className="py-2 px-3">নং</th>
                       <th className="py-2 px-3">ঔষধের নাম ও বিবরণ</th>
@@ -1939,7 +2172,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                       <th className="py-2 px-2 text-center">অ্যাকশন</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100 font-sans">
+                  <tbody className="divide-y divide-emerald-800/40 font-sans">
                     {orderCartItemsWithDueLast(
                       purchaseCart.filter((i) => i.brandName && i.brandName.trim().length > 0)
                     ).map((item, idx) => {
@@ -1951,21 +2184,21 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                       const isEdLineTp = editingCell?.medId === item.medicineId && editingCell.field === 'step1_lineTp';
 
                       return (
-                        <tr key={item.medicineId} className="hover:bg-slate-50/80">
-                          <td className="py-2 px-3 font-mono text-slate-400 font-bold">{idx + 1}</td>
+                        <tr key={item.medicineId} className="hover:bg-[#15322A]/60">
+                          <td className="py-2 px-3 font-mono tabular-nums text-emerald-300/60 font-bold">{idx + 1}</td>
                           <td className="py-2 px-3">
-                            <div className="font-bold text-slate-900">
+                            <div className="font-bold text-white">
                               {item.brandName}
                               {!isDue && (item.dosageForm || item.strength) ? (
                                 <>
                                   {' '}
-                                  <span className="text-[10px] text-slate-500 font-normal">
+                                  <span className="text-[10px] text-emerald-200/65 font-normal">
                                     ({[item.dosageForm, item.strength].filter(Boolean).join(' ')})
                                   </span>
                                 </>
                               ) : null}
                             </div>
-                            <div className="text-[10.5px] text-teal-800">
+                            <div className="text-[10.5px] text-[#3BE5B9]">
                               {item.companyName}
                               {isDue &&
                                 item.reconcilePreviousInvoices !== false &&
@@ -1975,16 +2208,16 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                                     : activeSupplierDueInvoices;
                                   if (matched.length === 0) return null;
                                   return (
-                                    <span className="ml-1.5 inline-block px-1.5 py-0.2 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded font-semibold">
+                                    <span className="ml-1.5 inline-block px-1.5 py-0.2 bg-[#153D32] border border-emerald-700/50 text-[#45EBBE] rounded font-semibold">
                                       সমন্বয় হবে: {matched.map((t) => t.invoiceNo).join(', ')}
                                     </span>
                                   );
                                 })()}
                             </div>
                           </td>
-                          <td className="py-2 px-2 text-center text-slate-600 font-mono">
+                          <td className="py-2 px-2 text-center text-emerald-200/80 font-mono tabular-nums">
                             {isDue ? null : isEdPack ? (
-                              <div className="inline-flex flex-wrap items-center justify-center gap-1 bg-indigo-50 p-1 rounded border border-indigo-300">
+                              <div className="inline-flex flex-wrap items-center justify-center gap-1 bg-[#0E241E] p-1 rounded border border-[#24CFA4]/50">
                                 <select
                                   value={editingPackUnit}
                                   onChange={(e) => {
@@ -1998,7 +2231,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                                       );
                                     }
                                   }}
-                                  className="px-1 py-0.5 border border-indigo-300 rounded bg-white text-[11px] font-bold text-indigo-950"
+                                  className="px-1 py-0.5 border border-emerald-700/60 rounded bg-[#0A1915] text-[11px] font-bold text-white"
                                   title="প্যাকের ধরন"
                                 >
                                   <option value="box">বক্স</option>
@@ -2016,7 +2249,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                                     if (e.key === 'Enter') commitCellEdit();
                                     if (e.key === 'Escape') setEditingCell(null);
                                   }}
-                                  className="w-12 px-1 py-0.5 text-center border border-indigo-300 rounded bg-white text-xs font-bold"
+                                  className="w-12 px-1 py-0.5 text-center border border-emerald-700/60 rounded bg-[#0A1915] text-white text-xs font-bold"
                                   title="প্যাক/বক্স সংখ্যা"
                                 />
                                 {editingPackUnit !== 'piece' && (
@@ -2031,7 +2264,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                                         if (e.key === 'Enter') commitCellEdit();
                                         if (e.key === 'Escape') setEditingCell(null);
                                       }}
-                                      className="w-14 px-1 py-0.5 text-center border border-indigo-300 rounded bg-white text-xs font-bold"
+                                      className="w-14 px-1 py-0.5 text-center border border-emerald-700/60 rounded bg-[#0A1915] text-white text-xs font-bold"
                                       title="প্রতি প্যাকে পিস"
                                     />
                                   </>
@@ -2039,7 +2272,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                                 <button
                                   type="button"
                                   onClick={commitCellEdit}
-                                  className="px-1.5 py-0.5 bg-indigo-700 text-white rounded text-[10px] font-bold cursor-pointer"
+                                  className="px-1.5 py-0.5 bg-[#24CFA4] text-[#042A21] rounded text-[10px] font-extrabold cursor-pointer"
                                 >
                                   ✓
                                 </button>
@@ -2054,14 +2287,14 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                                   setEditingUnitsPerPack(String(item.unitsPerPack || (curUnit === 'piece' ? 1 : item.qty)));
                                   startCellEdit(item.medicineId, 'step1_pack', '');
                                 }}
-                                className="px-1.5 py-0.5 rounded border border-dashed border-transparent hover:border-indigo-300 hover:bg-indigo-50/80 hover:text-indigo-800 cursor-pointer transition-colors"
+                                className="px-1.5 py-0.5 rounded border border-dashed border-transparent hover:border-[#24CFA4]/60 hover:bg-[#153D32] hover:text-[#45EBBE] cursor-pointer transition-colors"
                                 title="ক্লিক করে প্যাক সাইজ পরিবর্তন করুন"
                               >
                                 {item.packDetailFormula || `${item.qty} পিস`}
                               </button>
                             )}
                           </td>
-                          <td className="py-2 px-2 text-center font-bold font-mono text-indigo-950">
+                          <td className="py-2 px-2 text-center font-bold font-mono tabular-nums text-white">
                             {isDue ? null : isEdQty ? (
                               <input
                                 type="number"
@@ -2074,20 +2307,20 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                                   if (e.key === 'Enter') commitCellEdit();
                                   if (e.key === 'Escape') setEditingCell(null);
                                 }}
-                                className="w-20 px-1.5 py-0.5 text-center border border-indigo-400 rounded bg-white text-xs font-bold"
+                                className="w-20 px-1.5 py-0.5 text-center border border-[#24CFA4] rounded bg-[#0A1915] text-white text-xs font-bold"
                               />
                             ) : (
                               <button
                                 type="button"
                                 onClick={() => startCellEdit(item.medicineId, 'step1_qty', metrics.qty)}
-                                className="px-2 py-0.5 rounded border border-dashed border-transparent hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-800 cursor-pointer"
+                                className="px-2 py-0.5 rounded border border-dashed border-transparent hover:border-[#24CFA4]/60 hover:bg-[#153D32] hover:text-[#45EBBE] cursor-pointer"
                                 title="ক্লিক করে পরিমাণ (পিস) পরিবর্তন করুন"
                               >
                                 {metrics.qty} পিস
                               </button>
                             )}
                           </td>
-                          <td className="py-2 px-3 text-right font-mono font-bold text-slate-800">
+                          <td className="py-2 px-3 text-right font-mono tabular-nums font-bold text-emerald-100">
                             {isDue ? null : isEdTp ? (
                               <input
                                 type="number"
@@ -2101,25 +2334,25 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                                   if (e.key === 'Enter') commitCellEdit();
                                   if (e.key === 'Escape') setEditingCell(null);
                                 }}
-                                className="w-24 px-1.5 py-0.5 text-right border border-indigo-400 rounded bg-white text-xs font-bold"
+                                className="w-24 px-1.5 py-0.5 text-right border border-[#24CFA4] rounded bg-[#0A1915] text-white text-xs font-bold"
                               />
                             ) : (
                               <button
                                 type="button"
                                 onClick={() => startCellEdit(item.medicineId, 'step1_tp', metrics.tp.toFixed(2))}
-                                className="px-2 py-0.5 rounded border border-dashed border-transparent hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-800 cursor-pointer"
+                                className="px-2 py-0.5 rounded border border-dashed border-transparent hover:border-[#24CFA4]/60 hover:bg-[#153D32] hover:text-[#45EBBE] cursor-pointer"
                                 title="ক্লিক করে একক টিপি পরিবর্তন করুন"
                               >
                                 ৳{metrics.tp.toFixed(2)}
                               </button>
                             )}
                           </td>
-                          <td className="py-2 px-3 text-right font-mono font-bold text-indigo-900">
+                          <td className="py-2 px-3 text-right font-mono tabular-nums font-bold text-[#3BE5B9]">
                             {isDue ? (
                               <button
                                 type="button"
                                 onClick={() => openDueModal(item)}
-                                className="px-2 py-0.5 rounded border border-dashed border-transparent hover:border-rose-300 hover:bg-rose-50 hover:text-rose-800 cursor-pointer"
+                                className="px-2 py-0.5 rounded border border-dashed border-transparent hover:border-rose-400 hover:bg-rose-950/60 text-rose-300 cursor-pointer"
                                 title="ক্লিক করে বকেয়া টাকা পরিবর্তন করুন"
                               >
                                 ৳{metrics.lineTp.toFixed(2)}
@@ -2137,13 +2370,13 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                                   if (e.key === 'Enter') commitCellEdit();
                                   if (e.key === 'Escape') setEditingCell(null);
                                 }}
-                                className="w-24 px-1.5 py-0.5 text-right border border-indigo-400 rounded bg-white text-xs font-bold"
+                                className="w-24 px-1.5 py-0.5 text-right border border-[#24CFA4] rounded bg-[#0A1915] text-white text-xs font-bold"
                               />
                             ) : (
                               <button
                                 type="button"
                                 onClick={() => startCellEdit(item.medicineId, 'step1_lineTp', metrics.lineTp.toFixed(2))}
-                                className="px-2 py-0.5 rounded border border-dashed border-transparent hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-800 cursor-pointer"
+                                className="px-2 py-0.5 rounded border border-dashed border-transparent hover:border-[#24CFA4]/60 hover:bg-[#153D32] hover:text-[#45EBBE] cursor-pointer"
                                 title="ক্লিক করে মোট টিপি পরিবর্তন করুন"
                               >
                                 ৳{metrics.lineTp.toFixed(2)}
@@ -2154,7 +2387,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                             <button
                               type="button"
                               onClick={() => onRemoveFromPurchaseCart(item.medicineId)}
-                              className="p-1 text-slate-400 hover:text-red-600 cursor-pointer"
+                              className="p-1 text-emerald-300/50 hover:text-rose-400 cursor-pointer"
                               title="তালিকা থেকে বাদ দিন"
                             >
                               <Trash2 className="w-4 h-4" />
@@ -2169,12 +2402,12 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
             )}
 
             {/* Bottom Proceed to Step 2 */}
-            <div className="flex justify-end pt-3 border-t border-indigo-100">
+            <div className="flex justify-end pt-3 border-t border-emerald-800/50">
               <button
                 type="button"
                 disabled={purchaseCart.length === 0}
                 onClick={() => setPurchaseStep(2)}
-                className="px-5 py-2.5 bg-indigo-700 hover:bg-indigo-800 disabled:opacity-40 text-white font-bold text-xs rounded-lg flex items-center gap-2 cursor-pointer shadow-xs transition-colors"
+                className="px-5 py-2.5 bg-[#24CFA4] hover:bg-[#1EC097] disabled:opacity-40 text-[#042A21] font-extrabold text-xs rounded-lg flex items-center gap-2 cursor-pointer shadow-xs transition-colors"
               >
                 <span>পরবর্তী ধাপ: বোনাস, ভ্যাট ও টিপি হিসাব (ধাপ ২)</span>
                 <ArrowRight className="w-4 h-4" />
@@ -2186,21 +2419,20 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
 
       {/* =========================================================================
           STEP 2: BONUS, VAT %, SINGLE TP, SINGLE VAT, TOTAL TP, TOTAL VAT
-          (Exact table columns asked by user)
           ========================================================================= */}
       {purchaseStep === 2 && (
-        <div className="bg-white p-4 sm:p-5 rounded-xl border border-indigo-200 shadow-xs space-y-4 animate-in fade-in duration-150">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-indigo-100 pb-3">
+        <div className="bg-[#112620] p-4 sm:p-5 rounded-xl border border-emerald-800/50 shadow-xs space-y-4 animate-in fade-in duration-150">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-800/50 pb-3">
             <div>
               <div className="flex items-center gap-2">
-                <span className="w-6 h-6 rounded-full bg-indigo-700 text-white flex items-center justify-center text-xs font-bold">
+                <span className="w-6 h-6 rounded-full bg-[#24CFA4] text-[#042A21] flex items-center justify-center text-xs font-extrabold">
                   ২
                 </span>
-                <h3 className="text-sm font-bold text-indigo-950">
+                <h3 className="text-sm font-bold text-white">
                   ধাপ ২: বোনাস, ভ্যাট, সিঙ্গেল টিপি, সিঙ্গেল ভ্যাট, মোট টিপি ও মোট ভ্যাট হিসাব
                 </h3>
               </div>
-              <p className="text-xs text-slate-500 mt-0.5">
+              <p className="text-xs text-emerald-200/65 mt-0.5">
                 প্রতিটি ওষুধের বোনাস পিস, ভ্যাট হার এবং সঠিক ট্রেড প্রাইস (টিপি) নিশ্চিত করুন
               </p>
             </div>
@@ -2211,7 +2443,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                   href={cartWhatsAppHref}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="px-3 py-1.5 text-xs font-bold text-white bg-[#25D366] hover:bg-[#1ebe5d] rounded-md inline-flex items-center gap-1.5 shadow-2xs transition-colors"
+                  className="px-3 py-1.5 text-xs font-bold text-white bg-[#25D366] hover:bg-[#1ebe5d] rounded-lg inline-flex items-center gap-1.5 shadow-2xs transition-colors"
                   title="কার্টের প্রোডাক্টের নাম ও কোয়ান্টিটি WhatsApp এ শেয়ার করুন"
                 >
                   <MessageCircle className="w-3.5 h-3.5" />
@@ -2221,7 +2453,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
               <button
                 type="button"
                 onClick={() => setPurchaseStep(1)}
-                className="px-3 py-1.5 text-xs font-bold text-indigo-800 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-md flex items-center gap-1 cursor-pointer"
+                className="px-3 py-1.5 text-xs font-bold text-[#45EBBE] bg-[#153D32] hover:bg-[#1B4E40] border border-emerald-700/50 rounded-lg flex items-center gap-1 cursor-pointer"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 <span>+ আরও প্রোডাক্ট যোগ করুন</span>
@@ -2230,9 +2462,9 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
           </div>
 
           {/* Comprehensive 10-Column Financial Calculation Table */}
-          <div className="border border-slate-200 rounded-lg overflow-x-auto bg-white">
+          <div className="border border-emerald-800/60 rounded-xl overflow-x-auto bg-[#0E241E]">
             <table className="w-full text-left border-collapse text-xs min-w-[900px]">
-              <thead className="bg-indigo-50/90 border-b border-indigo-200 text-indigo-950 font-bold">
+              <thead className="bg-[#0A1915] border-b border-emerald-800/60 text-emerald-200/80 font-bold">
                 <tr>
                   <th className="py-2.5 px-3">ঔষধের নাম ও পরিমাণ</th>
                   <th className="py-2.5 px-2 text-center w-20">বোনাস (Pcs)</th>
@@ -2246,7 +2478,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                   <th className="py-2.5 px-2 text-center">স্টক</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200 text-xs font-sans">
+              <tbody className="divide-y divide-emerald-800/40 text-xs font-sans">
                 {orderCartItemsWithDueLast(
                   purchaseCart.filter((i) => i.brandName && i.brandName.trim().length > 0)
                 ).map((item, idx) => {
@@ -2260,21 +2492,21 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                   const isEdLineTotal = editingCell?.medId === item.medicineId && editingCell.field === 'step2_lineTotal';
 
                   return (
-                    <tr key={item.medicineId} className="hover:bg-indigo-50/30">
+                    <tr key={item.medicineId} className="hover:bg-[#15322A]/60">
                       {/* Product Name & Pcs (Click Qty to Edit) */}
                       <td className="py-2.5 px-3">
-                        <div className="font-bold text-slate-900 text-xs">
+                        <div className="font-bold text-white text-xs">
                           {idx + 1}. {item.brandName}
                           {!isDue && (item.dosageForm || item.strength) ? (
                             <>
                               {' '}
-                              <span className="text-[10px] text-slate-500 font-normal">
+                              <span className="text-[10px] text-emerald-200/65 font-normal">
                                 ({[item.dosageForm, item.strength].filter(Boolean).join(' ')})
                               </span>
                             </>
                           ) : null}
                         </div>
-                        <div className="text-[10.5px] text-slate-500 flex items-center gap-1 mt-0.5">
+                        <div className="text-[10.5px] text-emerald-200/65 flex items-center gap-1 mt-0.5">
                           <span>{item.companyName}</span>
                           {!isDue && (
                             <>
@@ -2291,13 +2523,13 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                                     if (e.key === 'Enter') commitCellEdit();
                                     if (e.key === 'Escape') setEditingCell(null);
                                   }}
-                                  className="w-16 px-1 py-0.5 text-center border border-indigo-400 rounded bg-white text-xs font-bold font-mono"
+                                  className="w-16 px-1 py-0.5 text-center border border-[#24CFA4] rounded bg-[#0A1915] text-white text-xs font-bold font-mono"
                                 />
                               ) : (
                                 <button
                                   type="button"
                                   onClick={() => startCellEdit(item.medicineId, 'step2_qty', qty)}
-                                  className="font-mono font-bold text-indigo-900 px-1 rounded border border-dashed border-transparent hover:border-indigo-300 hover:bg-indigo-50 cursor-pointer"
+                                  className="font-mono tabular-nums font-bold text-[#3BE5B9] px-1 rounded border border-dashed border-transparent hover:border-[#24CFA4]/60 hover:bg-[#153D32] cursor-pointer"
                                   title="ক্লিক করে পরিমাণ পরিবর্তন করুন"
                                 >
                                   {qty} পিস
@@ -2320,7 +2552,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                                 bonusQty: Math.max(0, parseInt(e.target.value, 10) || 0),
                               })
                             }
-                            className="w-16 text-center py-1 px-1 border border-slate-300 rounded font-mono font-bold text-emerald-800 bg-white"
+                            className="w-16 text-center py-1 px-1 border border-emerald-800/60 rounded font-mono tabular-nums font-bold text-[#3BE5B9] bg-[#0A1915]"
                           />
                         )}
                       </td>
@@ -2341,7 +2573,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                                 packRate: Number((newCost * (item.unitsPerPack || 1)).toFixed(4)),
                               });
                             }}
-                            className="w-20 text-center py-1 px-1 border border-slate-300 rounded font-mono font-bold text-indigo-950 bg-white"
+                            className="w-20 text-center py-1 px-1 border border-emerald-800/60 rounded font-mono tabular-nums font-bold text-white bg-[#0A1915]"
                           />
                         )}
                       </td>
@@ -2365,7 +2597,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                                 productVatMode: '%',
                               });
                             }}
-                            className="w-16 text-center py-1 px-1 border border-slate-300 rounded font-mono text-slate-800 bg-white"
+                            className="w-16 text-center py-1 px-1 border border-emerald-800/60 rounded font-mono tabular-nums text-emerald-100 bg-[#0A1915]"
                           />
                         )}
                       </td>
@@ -2389,13 +2621,13 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                                 productVatMode: 'piece_vat',
                               });
                             }}
-                            className="w-20 text-center py-1 px-1 border border-slate-200 rounded font-mono text-slate-700 bg-slate-50"
+                            className="w-20 text-center py-1 px-1 border border-emerald-800/60 rounded font-mono tabular-nums text-emerald-200/80 bg-[#0A1915]"
                           />
                         )}
                       </td>
 
                       {/* Total TP (Click to Edit) */}
-                      <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-900">
+                      <td className="py-2.5 px-3 text-right font-mono tabular-nums font-bold text-white">
                         {isEdLineTp ? (
                           <input
                             type="number"
@@ -2409,7 +2641,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                               if (e.key === 'Enter') commitCellEdit();
                               if (e.key === 'Escape') setEditingCell(null);
                             }}
-                            className="w-24 px-1.5 py-0.5 text-right border border-indigo-400 rounded bg-white text-xs font-bold"
+                            className="w-24 px-1.5 py-0.5 text-right border border-[#24CFA4] rounded bg-[#0A1915] text-white text-xs font-bold"
                           />
                         ) : (
                           <button
@@ -2419,7 +2651,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                                 ? openDueModal(item)
                                 : startCellEdit(item.medicineId, 'step2_lineTp', lineTp.toFixed(2))
                             }
-                            className="px-1.5 py-0.5 rounded border border-dashed border-transparent hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-800 cursor-pointer"
+                            className="px-1.5 py-0.5 rounded border border-dashed border-transparent hover:border-[#24CFA4]/60 hover:bg-[#153D32] hover:text-[#45EBBE] cursor-pointer"
                             title="ক্লিক করে মোট টিপি পরিবর্তন করুন"
                           >
                             ৳{lineTp.toFixed(2)}
@@ -2428,7 +2660,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                       </td>
 
                       {/* Total VAT (Click to Edit) */}
-                      <td className="py-2.5 px-3 text-right font-mono font-bold text-indigo-800">
+                      <td className="py-2.5 px-3 text-right font-mono tabular-nums font-bold text-[#3BE5B9]">
                         {isDue ? null : isEdLineVat ? (
                           <input
                             type="number"
@@ -2442,13 +2674,13 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                               if (e.key === 'Enter') commitCellEdit();
                               if (e.key === 'Escape') setEditingCell(null);
                             }}
-                            className="w-24 px-1.5 py-0.5 text-right border border-indigo-400 rounded bg-white text-xs font-bold"
+                            className="w-24 px-1.5 py-0.5 text-right border border-[#24CFA4] rounded bg-[#0A1915] text-white text-xs font-bold"
                           />
                         ) : (
                           <button
                             type="button"
                             onClick={() => startCellEdit(item.medicineId, 'step2_lineVat', lineVat.toFixed(2))}
-                            className="px-1.5 py-0.5 rounded border border-dashed border-transparent hover:border-indigo-300 hover:bg-indigo-50 cursor-pointer"
+                            className="px-1.5 py-0.5 rounded border border-dashed border-transparent hover:border-[#24CFA4]/60 hover:bg-[#153D32] cursor-pointer"
                             title="ক্লিক করে মোট ভ্যাট পরিবর্তন করুন"
                           >
                             ৳{lineVat.toFixed(2)}
@@ -2457,7 +2689,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                       </td>
 
                       {/* Line Total (Click to Edit) */}
-                      <td className="py-2.5 px-3 text-right font-mono font-black text-indigo-950">
+                      <td className="py-2.5 px-3 text-right font-mono tabular-nums font-black text-white">
                         {isEdLineTotal ? (
                           <input
                             type="number"
@@ -2471,7 +2703,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                               if (e.key === 'Enter') commitCellEdit();
                               if (e.key === 'Escape') setEditingCell(null);
                             }}
-                            className="w-24 px-1.5 py-0.5 text-right border border-indigo-400 rounded bg-white text-xs font-bold"
+                            className="w-24 px-1.5 py-0.5 text-right border border-[#24CFA4] rounded bg-[#0A1915] text-white text-xs font-bold"
                           />
                         ) : (
                           <button
@@ -2481,7 +2713,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                                 ? openDueModal(item)
                                 : startCellEdit(item.medicineId, 'step2_lineTotal', lineNetTotal.toFixed(2))
                             }
-                            className="px-1.5 py-0.5 rounded border border-dashed border-transparent hover:border-indigo-300 hover:bg-indigo-50 cursor-pointer"
+                            className="px-1.5 py-0.5 rounded border border-dashed border-transparent hover:border-[#24CFA4]/60 hover:bg-[#153D32] cursor-pointer"
                             title="ক্লিক করে লাইন মোট টাকা পরিবর্তন করুন"
                           >
                             ৳{lineNetTotal.toFixed(2)}
@@ -2502,7 +2734,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                                 })
                               }
                               placeholder="ব্যাচ নং"
-                              className="w-20 text-[10px] text-center px-1 py-0.5 border border-slate-300 rounded font-mono"
+                              className="w-20 text-[10px] text-center px-1 py-0.5 border border-emerald-800/60 bg-[#0A1915] text-white rounded font-mono"
                             />
                             <input
                               type="date"
@@ -2512,7 +2744,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                                   expiryDate: e.target.value,
                                 })
                               }
-                              className="w-20 text-[10px] text-center px-0.5 py-0.5 border border-slate-300 rounded font-mono"
+                              className="w-20 text-[10px] text-center px-0.5 py-0.5 border border-emerald-800/60 bg-[#0A1915] text-white rounded font-mono [color-scheme:dark]"
                             />
                           </>
                         )}
@@ -2521,7 +2753,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                       {/* Stock Checkbox */}
                       <td className="py-2.5 px-2 text-center">
                         {isDue ? (
-                          <span className="text-[10px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded">
+                          <span className="text-[10px] font-bold text-rose-200 bg-rose-950/60 border border-rose-700/50 px-1.5 py-0.5 rounded">
                             বকেয়া / নন-স্টক
                           </span>
                         ) : (
@@ -2534,9 +2766,9 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                                   updateStock: e.target.checked,
                                 })
                               }
-                              className="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500"
+                              className="w-4 h-4 rounded accent-[#24CFA4]"
                             />
-                            <span className="text-[10px] font-bold text-indigo-900">
+                            <span className="text-[10px] font-bold text-emerald-100">
                               {item.updateStock !== false ? '✅ স্টক বৃদ্ধি' : '❌ স্টক বাড়বে না'}
                             </span>
                           </label>
@@ -2550,16 +2782,16 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
           </div>
 
           {/* 4-Column Step 2 Financial Summary Strip (Click Money Fields to Edit) */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-indigo-50/80 p-3.5 rounded-lg border border-indigo-200">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-[#0E241E] p-3.5 rounded-xl border border-emerald-800/50">
             <div>
-              <span className="text-slate-600 text-xs">মোট পরিমাণ ও বোনাস:</span>
-              <div className="text-base font-bold font-mono text-slate-900 mt-0.5">
+              <span className="text-emerald-200/70 text-xs">মোট পরিমাণ ও বোনাস:</span>
+              <div className="text-base font-bold font-mono tabular-nums text-white mt-0.5">
                 {calculations.totalPcs} পিস {calculations.totalBonusPcs > 0 && `(+${calculations.totalBonusPcs} বোনাস)`}
               </div>
             </div>
 
             <div>
-              <span className="text-slate-600 text-xs">সর্বমোট টিপি (SubTotal TP):</span>
+              <span className="text-emerald-200/70 text-xs">সর্বমোট টিপি (SubTotal TP):</span>
               {editingCell?.medId === '__SUMMARY__' && editingCell.field === 'summary_subTotalTp' ? (
                 <input
                   type="number"
@@ -2573,13 +2805,13 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                     if (e.key === 'Enter') commitCellEdit();
                     if (e.key === 'Escape') setEditingCell(null);
                   }}
-                  className="mt-0.5 w-32 px-2 py-1 border border-indigo-400 rounded bg-white font-mono font-bold text-sm"
+                  className="mt-0.5 w-32 px-2 py-1 border border-[#24CFA4] rounded bg-[#0A1915] text-white font-mono font-bold text-sm"
                 />
               ) : (
                 <button
                   type="button"
                   onClick={() => startCellEdit('__SUMMARY__', 'summary_subTotalTp', calculations.subTotalTp.toFixed(2))}
-                  className="block text-base font-bold font-mono text-slate-900 mt-0.5 px-1.5 py-0.5 -ml-1.5 rounded border border-dashed border-transparent hover:border-indigo-400 hover:bg-white cursor-pointer"
+                  className="block text-base font-bold font-mono tabular-nums text-white mt-0.5 px-1.5 py-0.5 -ml-1.5 rounded border border-dashed border-transparent hover:border-[#24CFA4]/60 hover:bg-[#153D32] cursor-pointer"
                   title="ক্লিক করে সর্বমোট টিপি পরিবর্তন করুন"
                 >
                   ৳{calculations.subTotalTp.toFixed(2)}
@@ -2588,7 +2820,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
             </div>
 
             <div>
-              <span className="text-slate-600 text-xs">সর্বমোট ভ্যাট (Total VAT):</span>
+              <span className="text-emerald-200/70 text-xs">সর্বমোট ভ্যাট (Total VAT):</span>
               {editingCell?.medId === '__SUMMARY__' && editingCell.field === 'summary_totalVat' ? (
                 <input
                   type="number"
@@ -2602,13 +2834,13 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                     if (e.key === 'Enter') commitCellEdit();
                     if (e.key === 'Escape') setEditingCell(null);
                   }}
-                  className="mt-0.5 w-32 px-2 py-1 border border-indigo-400 rounded bg-white font-mono font-bold text-sm"
+                  className="mt-0.5 w-32 px-2 py-1 border border-[#24CFA4] rounded bg-[#0A1915] text-white font-mono font-bold text-sm"
                 />
               ) : (
                 <button
                   type="button"
                   onClick={() => startCellEdit('__SUMMARY__', 'summary_totalVat', calculations.totalVat.toFixed(2))}
-                  className="block text-base font-bold font-mono text-indigo-800 mt-0.5 px-1.5 py-0.5 -ml-1.5 rounded border border-dashed border-transparent hover:border-indigo-400 hover:bg-white cursor-pointer"
+                  className="block text-base font-bold font-mono tabular-nums text-[#3BE5B9] mt-0.5 px-1.5 py-0.5 -ml-1.5 rounded border border-dashed border-transparent hover:border-[#24CFA4]/60 hover:bg-[#153D32] cursor-pointer"
                   title="ক্লিক করে সর্বমোট ভ্যাট পরিবর্তন করুন"
                 >
                   ৳{calculations.totalVat.toFixed(2)}
@@ -2617,7 +2849,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
             </div>
 
             <div>
-              <span className="text-slate-600 text-xs">টিপি + ভ্যাট সর্বমোট:</span>
+              <span className="text-emerald-200/70 text-xs">টিপি + ভ্যাট সর্বমোট:</span>
               {editingCell?.medId === '__SUMMARY__' && editingCell.field === 'summary_grandTotal' ? (
                 <input
                   type="number"
@@ -2631,7 +2863,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                     if (e.key === 'Enter') commitCellEdit();
                     if (e.key === 'Escape') setEditingCell(null);
                   }}
-                  className="mt-0.5 w-32 px-2 py-1 border border-indigo-400 rounded bg-white font-mono font-black text-base"
+                  className="mt-0.5 w-32 px-2 py-1 border border-[#24CFA4] rounded bg-[#0A1915] text-white font-mono font-black text-base"
                 />
               ) : (
                 <button
@@ -2643,7 +2875,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                       (calculations.subTotalTp + calculations.totalVat).toFixed(2)
                     )
                   }
-                  className="block text-lg font-black font-mono text-indigo-950 mt-0.5 px-1.5 py-0.5 -ml-1.5 rounded border border-dashed border-transparent hover:border-indigo-400 hover:bg-white cursor-pointer"
+                  className="block text-lg font-black font-mono tabular-nums text-[#45EBBE] mt-0.5 px-1.5 py-0.5 -ml-1.5 rounded border border-dashed border-transparent hover:border-[#24CFA4]/60 hover:bg-[#153D32] cursor-pointer"
                   title="ক্লিক করে সর্বমোট টাকা পরিবর্তন করুন"
                 >
                   ৳{(calculations.subTotalTp + calculations.totalVat).toFixed(2)}
@@ -2653,11 +2885,11 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
           </div>
 
           {/* Bottom Navigation */}
-          <div className="flex items-center justify-between pt-3 border-t border-indigo-100">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-emerald-800/50">
             <button
               type="button"
               onClick={() => setPurchaseStep(1)}
-              className="px-4 py-2 text-xs font-bold text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg flex items-center gap-1.5 cursor-pointer shadow-2xs"
+              className="px-4 py-2 text-xs font-bold text-emerald-100 bg-[#0E241E] hover:bg-[#15322A] border border-emerald-800/60 rounded-lg flex items-center gap-1.5 cursor-pointer shadow-2xs"
             >
               <ArrowLeft className="w-4 h-4" />
               <span>পূর্ববর্তী ধাপ: কোম্পানি ও প্রোডাক্ট পরিবর্তন (ধাপ ১)</span>
@@ -2666,7 +2898,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
             <button
               type="button"
               onClick={() => setPurchaseStep(3)}
-              className="px-5 py-2.5 bg-indigo-700 hover:bg-indigo-800 text-white font-bold text-xs rounded-lg flex items-center gap-2 cursor-pointer shadow-xs transition-colors"
+              className="px-5 py-2.5 bg-[#24CFA4] hover:bg-[#1EC097] text-[#042A21] font-extrabold text-xs rounded-lg flex items-center gap-2 cursor-pointer shadow-xs transition-colors"
             >
               <span>পরবর্তী ধাপ: চালান প্রিভিউ ও সম্পন্ন (ধাপ ৩)</span>
               <ArrowRight className="w-4 h-4" />
@@ -2681,18 +2913,18 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
       {purchaseStep === 3 && (
         <div className="space-y-4 animate-in fade-in duration-150">
           {/* Invoice Summary & Itemized Review */}
-          <div className="bg-white p-4 sm:p-5 rounded-xl border border-indigo-200 shadow-xs space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-indigo-100 pb-3">
+          <div className="bg-[#112620] p-4 sm:p-5 rounded-xl border border-emerald-800/50 shadow-xs space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-800/50 pb-3">
               <div>
                 <div className="flex items-center gap-2">
-                  <span className="w-6 h-6 rounded-full bg-indigo-700 text-white flex items-center justify-center text-xs font-bold">
+                  <span className="w-6 h-6 rounded-full bg-[#24CFA4] text-[#042A21] flex items-center justify-center text-xs font-extrabold">
                     ৩
                   </span>
-                  <h3 className="text-sm font-bold text-indigo-950">
+                  <h3 className="text-sm font-bold text-white">
                     ধাপ ৩: ক্রয় চালান প্রিভিউ, সংশোধন এবং চূড়ান্ত সম্পন্ন
                   </h3>
                 </div>
-                <p className="text-xs text-slate-500 mt-0.5">
+                <p className="text-xs text-emerald-200/65 mt-0.5">
                   চালানের সকল তথ্য ও হিসাব যাচাই করুন। কোনো তথ্য পরিবর্তন করতে চাইলে পাশে থাকা সংশোধন বাটনে ক্লিক করুন।
                 </p>
               </div>
@@ -2701,18 +2933,18 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                 <button
                   type="button"
                   onClick={onPreviewCurrentPurchaseInvoice}
-                  className="px-3.5 py-1.5 text-xs font-bold text-indigo-900 bg-indigo-50 hover:bg-indigo-100 border border-indigo-300 rounded-md flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                  className="px-3.5 py-1.5 text-xs font-bold text-[#45EBBE] bg-[#153D32] hover:bg-[#1B4E40] border border-emerald-700/50 rounded-lg flex items-center gap-1.5 cursor-pointer shadow-2xs"
                 >
-                  <Printer className="w-3.5 h-3.5 text-indigo-700" />
+                  <Printer className="w-3.5 h-3.5 text-[#3BE5B9]" />
                   <span>A4 চালান প্রিন্ট প্রিভিউ</span>
                 </button>
               )}
             </div>
 
             {/* Challan Metadata Badge (Click any field to edit inline) */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-slate-50 p-3 rounded-lg border border-slate-200 text-xs">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-[#0E241E] p-3 rounded-xl border border-emerald-800/50 text-xs">
               <div>
-                <span className="text-slate-500 block">সরবরাহকারী:</span>
+                <span className="text-emerald-200/65 block">সরবরাহকারী:</span>
                 {editingCell?.medId === '__META__' && editingCell.field === 'meta_supplier' ? (
                   <input
                     type="text"
@@ -2724,22 +2956,38 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                       if (e.key === 'Enter') commitCellEdit();
                       if (e.key === 'Escape') setEditingCell(null);
                     }}
-                    className="w-full px-1.5 py-0.5 border border-indigo-400 rounded bg-white font-bold text-xs"
+                    className="w-full px-1.5 py-0.5 border border-[#24CFA4] rounded bg-[#0A1915] text-white font-bold text-xs"
                   />
                 ) : (
                   <button
                     type="button"
                     onClick={() => startCellEdit('__META__', 'meta_supplier', supplierCompany)}
-                    className="font-bold text-indigo-950 text-sm block text-left hover:text-indigo-700 hover:underline cursor-pointer"
+                    className="font-bold text-white text-sm block text-left hover:text-[#3BE5B9] hover:underline cursor-pointer"
                     title="ক্লিক করে সরবরাহকারীর নাম পরিবর্তন করুন"
                   >
                     {supplierCompany}
                   </button>
                 )}
-                <span className="text-slate-500 text-[11px] font-mono">{supplierPhone}</span>
+                <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                  {supplierPhone && (
+                    <span className="text-emerald-200/70 text-[11px] font-mono tabular-nums">{supplierPhone}</span>
+                  )}
+                  {getWhatsAppChatHref(activeSupplierWhatsAppTarget) && (
+                    <a
+                      href={getWhatsAppChatHref(activeSupplierWhatsAppTarget)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[10px] font-bold px-1.5 py-0.5 bg-[#25D366]/20 text-[#45EBBE] border border-[#25D366]/40 rounded inline-flex items-center gap-1 hover:bg-[#25D366]/30"
+                      title="সরাসরি WhatsApp চ্যাট খুলুন"
+                    >
+                      <MessageCircle className="w-2.5 h-2.5" />
+                      <span>WhatsApp</span>
+                    </a>
+                  )}
+                </div>
               </div>
               <div>
-                <span className="text-slate-500 block">চালান নম্বর:</span>
+                <span className="text-emerald-200/65 block">চালান নম্বর:</span>
                 {editingCell?.medId === '__META__' && editingCell.field === 'meta_invoiceNo' ? (
                   <input
                     type="text"
@@ -2751,13 +2999,13 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                       if (e.key === 'Enter') commitCellEdit();
                       if (e.key === 'Escape') setEditingCell(null);
                     }}
-                    className="w-full px-1.5 py-0.5 border border-indigo-400 rounded bg-white font-mono font-bold text-xs"
+                    className="w-full px-1.5 py-0.5 border border-[#24CFA4] rounded bg-[#0A1915] text-white font-mono font-bold text-xs"
                   />
                 ) : (
                   <button
                     type="button"
                     onClick={() => startCellEdit('__META__', 'meta_invoiceNo', purInvoiceNo)}
-                    className="font-mono font-bold text-slate-900 text-sm block hover:text-indigo-700 hover:underline cursor-pointer"
+                    className="font-mono tabular-nums font-bold text-[#3BE5B9] text-sm block hover:underline cursor-pointer"
                     title="ক্লিক করে চালান নম্বর পরিবর্তন করুন"
                   >
                     {purInvoiceNo}
@@ -2765,7 +3013,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                 )}
               </div>
               <div>
-                <span className="text-slate-500 block">চালানের তারিখ:</span>
+                <span className="text-emerald-200/65 block">চালানের তারিখ:</span>
                 {editingCell?.medId === '__META__' && editingCell.field === 'meta_dateStr' ? (
                   <input
                     type="date"
@@ -2777,13 +3025,13 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                       if (e.key === 'Enter') commitCellEdit();
                       if (e.key === 'Escape') setEditingCell(null);
                     }}
-                    className="w-full px-1.5 py-0.5 border border-indigo-400 rounded bg-white font-mono font-bold text-xs"
+                    className="w-full px-1.5 py-0.5 border border-[#24CFA4] rounded bg-[#0A1915] text-white font-mono font-bold text-xs [color-scheme:dark]"
                   />
                 ) : (
                   <button
                     type="button"
                     onClick={() => startCellEdit('__META__', 'meta_dateStr', purDateStr)}
-                    className="font-mono font-bold text-slate-800 block hover:text-indigo-700 hover:underline cursor-pointer"
+                    className="font-mono tabular-nums font-bold text-white block hover:text-[#3BE5B9] hover:underline cursor-pointer"
                     title="ক্লিক করে তারিখ পরিবর্তন করুন"
                   >
                     {purDateStr}
@@ -2791,19 +3039,19 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                 )}
               </div>
               <div>
-                <span className="text-slate-500 block">অপারেটর:</span>
-                <strong className="text-slate-800 block">{activeStaff.name}</strong>
+                <span className="text-emerald-200/65 block">অপারেটর:</span>
+                <strong className="text-white block">{activeStaff.name}</strong>
               </div>
             </div>
 
             {/* Review Items Table with Inline Click-to-Edit on ALL Values + Amend Button */}
-            <div className="border border-slate-200 rounded-lg overflow-x-auto">
-              <div className="bg-indigo-50/40 px-3 py-1.5 border-b border-indigo-100 text-[11px] text-indigo-800 font-semibold flex items-center gap-1.5">
+            <div className="border border-emerald-800/60 rounded-xl overflow-x-auto bg-[#0E241E]">
+              <div className="bg-[#153D32]/60 px-3 py-1.5 border-b border-emerald-800/50 text-[11px] text-[#45EBBE] font-semibold flex items-center gap-1.5">
                 <Edit3 className="w-3.5 h-3.5" />
                 <span>যেকোনো পরিমাণ, বোনাস বা টাকার অংকের উপর সরাসরি ক্লিক করে এডিট করতে পারবেন।</span>
               </div>
               <table className="w-full text-left border-collapse text-xs">
-                <thead className="bg-indigo-50/80 border-b border-indigo-200 text-slate-700 font-bold">
+                <thead className="bg-[#0A1915] border-b border-emerald-800/60 text-emerald-200/80 font-bold">
                   <tr>
                     <th className="py-2.5 px-3">নং</th>
                     <th className="py-2.5 px-3">ঔষধের নাম ও বিবরণ</th>
@@ -2817,7 +3065,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                     <th className="py-2.5 px-2 text-center">সংশোধন</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 font-sans">
+                <tbody className="divide-y divide-emerald-800/40 font-sans">
                   {orderCartItemsWithDueLast(
                     purchaseCart.filter((i) => i.brandName && i.brandName.trim().length > 0)
                   ).map((item, idx) => {
@@ -2834,21 +3082,21 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                     const isEdLineTotal = editingCell?.medId === item.medicineId && editingCell.field === 'step3_lineTotal';
 
                     return (
-                      <tr key={item.medicineId} className="hover:bg-slate-50">
-                        <td className="py-2 px-3 font-mono text-slate-400 font-bold">{idx + 1}</td>
+                      <tr key={item.medicineId} className="hover:bg-[#15322A]/60">
+                        <td className="py-2 px-3 font-mono tabular-nums text-emerald-300/60 font-bold">{idx + 1}</td>
                         <td className="py-2 px-3">
-                          <div className="font-bold text-slate-900">
+                          <div className="font-bold text-white">
                             {item.brandName}
                             {!isDue && (item.dosageForm || item.strength) ? (
                               <>
                                 {' '}
-                                <span className="text-[10px] text-slate-500 font-normal">
+                                <span className="text-[10px] text-emerald-200/65 font-normal">
                                   ({[item.dosageForm, item.strength].filter(Boolean).join(' ')})
                                 </span>
                               </>
                             ) : null}
                           </div>
-                          <div className="text-[10.5px] text-teal-800">
+                          <div className="text-[10.5px] text-[#3BE5B9]">
                             {item.companyName}
                             {isDue &&
                               item.reconcilePreviousInvoices !== false &&
@@ -2858,14 +3106,14 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                                   : activeSupplierDueInvoices;
                                 if (matched.length === 0) return null;
                                 return (
-                                  <span className="ml-1.5 inline-block px-1.5 py-0.2 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded font-semibold">
+                                  <span className="ml-1.5 inline-block px-1.5 py-0.2 bg-[#153D32] border border-emerald-700/50 text-[#45EBBE] rounded font-semibold">
                                     সমন্বয় হবে: {matched.map((t) => t.invoiceNo).join(', ')}
                                   </span>
                                 );
                               })()}
                           </div>
                         </td>
-                        <td className="py-2 px-2 text-center font-mono font-bold text-slate-900">
+                        <td className="py-2 px-2 text-center font-mono tabular-nums font-bold text-white">
                           {isDue ? null : isEdQty ? (
                             <input
                               type="number"
@@ -2878,20 +3126,20 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                                 if (e.key === 'Enter') commitCellEdit();
                                 if (e.key === 'Escape') setEditingCell(null);
                               }}
-                              className="w-16 px-1 py-0.5 text-center border border-indigo-400 rounded bg-white text-xs font-bold"
+                              className="w-16 px-1 py-0.5 text-center border border-[#24CFA4] rounded bg-[#0A1915] text-white text-xs font-bold"
                             />
                           ) : (
                             <button
                               type="button"
                               onClick={() => startCellEdit(item.medicineId, 'step3_qty', qty)}
-                              className="px-1.5 py-0.5 rounded border border-dashed border-transparent hover:border-indigo-300 hover:bg-indigo-50 cursor-pointer"
+                              className="px-1.5 py-0.5 rounded border border-dashed border-transparent hover:border-[#24CFA4]/60 hover:bg-[#153D32] cursor-pointer"
                               title="ক্লিক করে পরিমাণ পরিবর্তন করুন"
                             >
                               {qty} পিস
                             </button>
                           )}
                         </td>
-                        <td className="py-2 px-2 text-center font-mono text-emerald-700 font-bold">
+                        <td className="py-2 px-2 text-center font-mono tabular-nums text-[#3BE5B9] font-bold">
                           {isDue ? null : isEdBonus ? (
                             <input
                               type="number"
@@ -2904,20 +3152,20 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                                 if (e.key === 'Enter') commitCellEdit();
                                 if (e.key === 'Escape') setEditingCell(null);
                               }}
-                              className="w-16 px-1 py-0.5 text-center border border-indigo-400 rounded bg-white text-xs font-bold"
+                              className="w-16 px-1 py-0.5 text-center border border-[#24CFA4] rounded bg-[#0A1915] text-white text-xs font-bold"
                             />
                           ) : (
                             <button
                               type="button"
                               onClick={() => startCellEdit(item.medicineId, 'step3_bonus', bonus)}
-                              className="px-1.5 py-0.5 rounded border border-dashed border-transparent hover:border-indigo-300 hover:bg-indigo-50 cursor-pointer"
+                              className="px-1.5 py-0.5 rounded border border-dashed border-transparent hover:border-[#24CFA4]/60 hover:bg-[#153D32] cursor-pointer"
                               title="ক্লিক করে বোনাস সংখ্যা পরিবর্তন করুন"
                             >
                               {bonus > 0 ? `${bonus} পিস` : '0'}
                             </button>
                           )}
                         </td>
-                        <td className="py-2 px-3 text-right font-mono">
+                        <td className="py-2 px-3 text-right font-mono tabular-nums text-emerald-100">
                           {isDue ? null : isEdTp ? (
                             <input
                               type="number"
@@ -2931,20 +3179,20 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                                 if (e.key === 'Enter') commitCellEdit();
                                 if (e.key === 'Escape') setEditingCell(null);
                               }}
-                              className="w-20 px-1 py-0.5 text-right border border-indigo-400 rounded bg-white text-xs font-bold"
+                              className="w-20 px-1 py-0.5 text-right border border-[#24CFA4] rounded bg-[#0A1915] text-white text-xs font-bold"
                             />
                           ) : (
                             <button
                               type="button"
                               onClick={() => startCellEdit(item.medicineId, 'step3_tp', tp.toFixed(2))}
-                              className="px-1.5 py-0.5 rounded border border-dashed border-transparent hover:border-indigo-300 hover:bg-indigo-50 cursor-pointer"
+                              className="px-1.5 py-0.5 rounded border border-dashed border-transparent hover:border-[#24CFA4]/60 hover:bg-[#153D32] cursor-pointer"
                               title="ক্লিক করে সিঙ্গেল টিপি পরিবর্তন করুন"
                             >
                               ৳{tp.toFixed(2)}
                             </button>
                           )}
                         </td>
-                        <td className="py-2 px-3 text-right font-mono">
+                        <td className="py-2 px-3 text-right font-mono tabular-nums text-emerald-200/80">
                           {isDue ? null : isEdSingleVat ? (
                             <input
                               type="number"
@@ -2958,20 +3206,20 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                                 if (e.key === 'Enter') commitCellEdit();
                                 if (e.key === 'Escape') setEditingCell(null);
                               }}
-                              className="w-20 px-1 py-0.5 text-right border border-indigo-400 rounded bg-white text-xs font-bold"
+                              className="w-20 px-1 py-0.5 text-right border border-[#24CFA4] rounded bg-[#0A1915] text-white text-xs font-bold"
                             />
                           ) : (
                             <button
                               type="button"
                               onClick={() => startCellEdit(item.medicineId, 'step3_singleVat', singleVat.toFixed(2))}
-                              className="px-1.5 py-0.5 rounded border border-dashed border-transparent hover:border-indigo-300 hover:bg-indigo-50 cursor-pointer"
+                              className="px-1.5 py-0.5 rounded border border-dashed border-transparent hover:border-[#24CFA4]/60 hover:bg-[#153D32] cursor-pointer"
                               title="ক্লিক করে সিঙ্গেল ভ্যাট পরিবর্তন করুন"
                             >
                               ৳{singleVat.toFixed(2)}
                             </button>
                           )}
                         </td>
-                        <td className="py-2 px-3 text-right font-mono font-bold text-slate-900">
+                        <td className="py-2 px-3 text-right font-mono tabular-nums font-bold text-white">
                           {isEdLineTp ? (
                             <input
                               type="number"
@@ -2985,7 +3233,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                                 if (e.key === 'Enter') commitCellEdit();
                                 if (e.key === 'Escape') setEditingCell(null);
                               }}
-                              className="w-24 px-1 py-0.5 text-right border border-indigo-400 rounded bg-white text-xs font-bold"
+                              className="w-24 px-1 py-0.5 text-right border border-[#24CFA4] rounded bg-[#0A1915] text-white text-xs font-bold"
                             />
                           ) : (
                             <button
@@ -2995,14 +3243,14 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                                   ? openDueModal(item)
                                   : startCellEdit(item.medicineId, 'step3_lineTp', lineTp.toFixed(2))
                               }
-                              className="px-1.5 py-0.5 rounded border border-dashed border-transparent hover:border-indigo-300 hover:bg-indigo-50 cursor-pointer"
+                              className="px-1.5 py-0.5 rounded border border-dashed border-transparent hover:border-[#24CFA4]/60 hover:bg-[#153D32] cursor-pointer"
                               title="ক্লিক করে মোট টিপি পরিবর্তন করুন"
                             >
                               ৳{lineTp.toFixed(2)}
                             </button>
                           )}
                         </td>
-                        <td className="py-2 px-3 text-right font-mono font-bold text-indigo-800">
+                        <td className="py-2 px-3 text-right font-mono tabular-nums font-bold text-[#3BE5B9]">
                           {isDue ? null : isEdLineVat ? (
                             <input
                               type="number"
@@ -3016,20 +3264,20 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                                 if (e.key === 'Enter') commitCellEdit();
                                 if (e.key === 'Escape') setEditingCell(null);
                               }}
-                              className="w-24 px-1 py-0.5 text-right border border-indigo-400 rounded bg-white text-xs font-bold"
+                              className="w-24 px-1 py-0.5 text-right border border-[#24CFA4] rounded bg-[#0A1915] text-white text-xs font-bold"
                             />
                           ) : (
                             <button
                               type="button"
                               onClick={() => startCellEdit(item.medicineId, 'step3_lineVat', lineVat.toFixed(2))}
-                              className="px-1.5 py-0.5 rounded border border-dashed border-transparent hover:border-indigo-300 hover:bg-indigo-50 cursor-pointer"
+                              className="px-1.5 py-0.5 rounded border border-dashed border-transparent hover:border-[#24CFA4]/60 hover:bg-[#153D32] cursor-pointer"
                               title="ক্লিক করে মোট ভ্যাট পরিবর্তন করুন"
                             >
                               ৳{lineVat.toFixed(2)}
                             </button>
                           )}
                         </td>
-                        <td className="py-2 px-3 text-right font-mono font-black text-indigo-950">
+                        <td className="py-2 px-3 text-right font-mono tabular-nums font-black text-[#45EBBE]">
                           {isEdLineTotal ? (
                             <input
                               type="number"
@@ -3043,7 +3291,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                                 if (e.key === 'Enter') commitCellEdit();
                                 if (e.key === 'Escape') setEditingCell(null);
                               }}
-                              className="w-24 px-1 py-0.5 text-right border border-indigo-400 rounded bg-white text-xs font-bold"
+                              className="w-24 px-1 py-0.5 text-right border border-[#24CFA4] rounded bg-[#0A1915] text-white text-xs font-bold"
                             />
                           ) : (
                             <button
@@ -3053,7 +3301,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                                   ? openDueModal(item)
                                   : startCellEdit(item.medicineId, 'step3_lineTotal', lineTotal.toFixed(2))
                               }
-                              className="px-1.5 py-0.5 rounded border border-dashed border-transparent hover:border-indigo-300 hover:bg-indigo-50 cursor-pointer"
+                              className="px-1.5 py-0.5 rounded border border-dashed border-transparent hover:border-[#24CFA4]/60 hover:bg-[#153D32] cursor-pointer"
                               title="ক্লিক করে লাইন মোট টাকা পরিবর্তন করুন"
                             >
                               ৳{lineTotal.toFixed(2)}
@@ -3064,7 +3312,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                           <button
                             type="button"
                             onClick={() => (isDue ? openDueModal(item) : setPurchaseStep(2))}
-                            className="px-2 py-0.5 text-[10.5px] font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded cursor-pointer"
+                            className="px-2 py-0.5 text-[10.5px] font-semibold text-[#45EBBE] bg-[#153D32] hover:bg-[#1B4E40] border border-emerald-700/50 rounded cursor-pointer"
                           >
                             ✏️ সংশোধন
                           </button>
@@ -3094,14 +3342,14 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
               if (targetInvs.length === 0) return null;
               const targetTotal = targetInvs.reduce((s, t) => s + (t.dueAmount || 0), 0);
               return (
-                <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-950 flex flex-wrap items-center justify-between gap-2">
+                <div className="p-3 bg-[#153D32]/80 border border-emerald-700/60 rounded-xl text-xs text-emerald-100 flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <strong>✓ পূর্বের ইনভয়েস সমন্বয় সক্রিয়:</strong> এই চালান সম্পন্ন হলে{' '}
-                    <span className="font-mono font-bold">
+                    <strong className="text-[#45EBBE]">✓ পূর্বের ইনভয়েস সমন্বয় সক্রিয়:</strong> এই চালান সম্পন্ন হলে{' '}
+                    <span className="font-mono font-bold text-white">
                       {targetInvs.map((t) => `${t.invoiceNo} (৳${formatCleanMoney(t.dueAmount)})`).join(', ')}
                     </span>{' '}
                     থেকে ৳{formatCleanMoney(Math.min(dueAlreadyInCart, targetTotal))} বকেয়া সমন্বয় হয়ে ঐ ইনভয়েসগুলোর Due বাদ যাবে এবং লেখা থাকবে{' '}
-                    <span className="font-bold text-indigo-900">
+                    <span className="font-bold text-[#45EBBE]">
                       &ldquo;সমন্বয় করা হয়েছে {purInvoiceNo} নাম্বার ইনভয়েস এ&rdquo;
                     </span>
                     ।
@@ -3113,18 +3361,18 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
           {/* Final Financial Settlement & Checkout Form */}
           <form
             onSubmit={onSubmitPurchase}
-            className="bg-white p-4 sm:p-5 rounded-xl border border-indigo-200 shadow-xs space-y-4"
+            className="bg-[#112620] p-4 sm:p-5 rounded-xl border border-emerald-800/50 shadow-xs space-y-4"
           >
-            <div className="font-bold text-sm text-indigo-950 border-b border-indigo-100 pb-2 flex items-center justify-between">
+            <div className="font-bold text-sm text-white border-b border-emerald-800/50 pb-2 flex flex-wrap items-center justify-between gap-2">
               <span>চূড়ান্ত বিল হিসাব ও পেমেন্ট সেটেলমেন্ট (যেকোনো টাকার উপর ক্লিক করে পরিবর্তনযোগ্য):</span>
-              <span className="text-xs font-normal text-slate-500">
+              <span className="text-xs font-normal text-emerald-200/65">
                 ইনভয়েস সম্পন্ন করলে স্টকে স্বয়ংক্রিয়ভাবে মাল যোগ হবে
               </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 bg-indigo-50/50 p-4 rounded-xl border border-indigo-200 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 bg-[#0E241E] p-4 rounded-xl border border-emerald-800/50 text-xs">
               <div>
-                <label className="block font-semibold text-slate-700">সর্বমোট টিপি (SubTotal TP ৳)</label>
+                <label className="block font-semibold text-emerald-200/75">সর্বমোট টিপি (SubTotal TP ৳)</label>
                 {editingCell?.medId === '__SUMMARY__' && editingCell.field === 'summary_subTotalTp' ? (
                   <input
                     type="number"
@@ -3138,13 +3386,13 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                       if (e.key === 'Enter') commitCellEdit();
                       if (e.key === 'Escape') setEditingCell(null);
                     }}
-                    className="mt-1 w-full px-2.5 py-1 border border-indigo-400 rounded bg-white font-mono font-black text-base"
+                    className="mt-1 w-full px-2.5 py-1 border border-[#24CFA4] rounded bg-[#0A1915] text-white font-mono font-black text-base"
                   />
                 ) : (
                   <button
                     type="button"
                     onClick={() => startCellEdit('__SUMMARY__', 'summary_subTotalTp', calculations.subTotalTp.toFixed(2))}
-                    className="text-lg font-black font-mono text-slate-900 mt-1 px-2 py-0.5 -ml-2 rounded border border-dashed border-transparent hover:border-indigo-400 hover:bg-white cursor-pointer"
+                    className="text-lg font-black font-mono tabular-nums text-white mt-1 px-2 py-0.5 -ml-2 rounded border border-dashed border-transparent hover:border-[#24CFA4]/60 hover:bg-[#153D32] cursor-pointer"
                     title="ক্লিক করে সর্বমোট টিপি পরিবর্তন করুন"
                   >
                     ৳{calculations.subTotalTp.toFixed(2)}
@@ -3153,7 +3401,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700">সর্বমোট ভ্যাট (Total VAT ৳)</label>
+                <label className="block font-semibold text-emerald-200/75">সর্বমোট ভ্যাট (Total VAT ৳)</label>
                 {editingCell?.medId === '__SUMMARY__' && editingCell.field === 'summary_totalVat' ? (
                   <input
                     type="number"
@@ -3167,13 +3415,13 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                       if (e.key === 'Enter') commitCellEdit();
                       if (e.key === 'Escape') setEditingCell(null);
                     }}
-                    className="mt-1 w-full px-2.5 py-1 border border-indigo-400 rounded bg-white font-mono font-black text-base"
+                    className="mt-1 w-full px-2.5 py-1 border border-[#24CFA4] rounded bg-[#0A1915] text-white font-mono font-black text-base"
                   />
                 ) : (
                   <button
                     type="button"
                     onClick={() => startCellEdit('__SUMMARY__', 'summary_totalVat', calculations.totalVat.toFixed(2))}
-                    className="text-lg font-black font-mono text-indigo-800 mt-1 px-2 py-0.5 -ml-2 rounded border border-dashed border-transparent hover:border-indigo-400 hover:bg-white cursor-pointer"
+                    className="text-lg font-black font-mono tabular-nums text-[#3BE5B9] mt-1 px-2 py-0.5 -ml-2 rounded border border-dashed border-transparent hover:border-[#24CFA4]/60 hover:bg-[#153D32] cursor-pointer"
                     title="ক্লিক করে সর্বমোট ভ্যাট পরিবর্তন করুন"
                   >
                     ৳{calculations.totalVat.toFixed(2)}
@@ -3182,7 +3430,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">
+                <label className="block font-semibold text-emerald-200/75 mb-1">
                   কোম্পানি ডিসকাউন্ট / কমিশন (৳)
                 </label>
                 <input
@@ -3192,12 +3440,12 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                   value={purDiscountStr}
                   onChange={(e) => setPurDiscountStr(e.target.value)}
                   placeholder="0.00"
-                  className="w-full px-2.5 py-1.5 text-xs font-mono font-bold border border-slate-300 rounded bg-white"
+                  className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums font-bold border border-emerald-800/60 rounded-lg bg-[#0A1915] text-white placeholder-emerald-200/35 focus:border-[#24CFA4] focus:outline-none"
                 />
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700">চূড়ান্ত প্রদেয় বিল (Grand Total ৳)</label>
+                <label className="block font-semibold text-emerald-200/75">চূড়ান্ত প্রদেয় বিল (Grand Total ৳)</label>
                 {editingCell?.medId === '__SUMMARY__' && editingCell.field === 'summary_grandTotal' ? (
                   <input
                     type="number"
@@ -3211,13 +3459,13 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                       if (e.key === 'Enter') commitCellEdit();
                       if (e.key === 'Escape') setEditingCell(null);
                     }}
-                    className="mt-1 w-full px-2.5 py-1 border border-indigo-400 rounded bg-white font-mono font-black text-lg"
+                    className="mt-1 w-full px-2.5 py-1 border border-[#24CFA4] rounded bg-[#0A1915] text-white font-mono font-black text-lg"
                   />
                 ) : (
                   <button
                     type="button"
                     onClick={() => startCellEdit('__SUMMARY__', 'summary_grandTotal', calculations.grandTotal.toFixed(2))}
-                    className="text-xl font-black font-mono text-indigo-950 mt-1 px-2 py-0.5 -ml-2 rounded border border-dashed border-transparent hover:border-indigo-400 hover:bg-white cursor-pointer"
+                    className="text-xl font-black font-mono tabular-nums text-[#45EBBE] mt-1 px-2 py-0.5 -ml-2 rounded border border-dashed border-transparent hover:border-[#24CFA4]/60 hover:bg-[#153D32] cursor-pointer"
                     title="ক্লিক করে চূড়ান্ত প্রদেয় বিল পরিবর্তন করুন"
                   >
                     ৳{calculations.grandTotal.toFixed(2)}
@@ -3228,7 +3476,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs pt-1">
               <div>
-                <label className="block font-bold text-slate-800 mb-1">
+                <label className="block font-bold text-emerald-100 mb-1">
                   পরিশোধিত টাকা (Paid Amount ৳) *
                 </label>
                 <input
@@ -3238,37 +3486,37 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                   value={purPaidStr}
                   onChange={(e) => setPurPaidStr(e.target.value)}
                   placeholder={calculations.grandTotal.toFixed(2)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-md font-mono font-bold text-sm text-emerald-800 bg-white"
+                  className="w-full px-3 py-2 border border-emerald-800/60 rounded-lg font-mono tabular-nums font-bold text-sm text-[#3BE5B9] bg-[#0A1915] placeholder-emerald-200/35 focus:border-[#24CFA4] focus:outline-none"
                 />
-                <div className="text-[10.5px] text-slate-500 mt-0.5">
+                <div className="text-[10.5px] text-emerald-200/60 mt-0.5">
                   বাকি বা চালান বিল হলে ০ লিখুন
                 </div>
               </div>
 
               <div>
-                <label className="block font-bold text-slate-800 mb-1">
+                <label className="block font-bold text-emerald-100 mb-1">
                   বাকি চালান (Due ৳)
                 </label>
-                <div className={`px-3 py-2 border rounded-md font-mono font-bold text-sm ${
+                <div className={`px-3 py-2 border rounded-lg font-mono tabular-nums font-bold text-sm ${
                   calculations.dueAmount > 0
-                    ? 'border-amber-300 bg-amber-50 text-amber-900'
-                    : 'border-slate-200 bg-slate-50 text-slate-500'
+                    ? 'border-amber-600/60 bg-amber-950/50 text-amber-200'
+                    : 'border-emerald-800/60 bg-[#0A1915] text-emerald-200/60'
                 }`}>
                   ৳{calculations.dueAmount.toFixed(2)}
                 </div>
-                <div className="text-[10.5px] text-slate-500 mt-0.5">
+                <div className="text-[10.5px] text-emerald-200/60 mt-0.5">
                   {calculations.dueAmount > 0 ? 'কোম্পানি বাকি লেজারে জমা হবে' : 'পরিশোধিত বিল'}
                 </div>
               </div>
 
               <div>
-                <label className="block font-bold text-slate-800 mb-1">
+                <label className="block font-bold text-emerald-100 mb-1">
                   পরিশোধ মাধ্যম (Payment Method)
                 </label>
                 <select
                   value={purPaymentMethod}
-                  onChange={(e) => setPurPaymentMethod(e.target.value as any)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-md bg-white font-semibold text-xs"
+                  onChange={(e) => setPurPaymentMethod(e.target.value as Transaction['paymentMethod'])}
+                  className="w-full px-3 py-2 border border-emerald-800/60 rounded-lg bg-[#0A1915] text-white font-semibold text-xs focus:border-[#24CFA4] focus:outline-none"
                 >
                   <option value="cash">💵 নগদ টাকা (Cash)</option>
                   <option value="bank">🏛️ ব্যাংক ডিপোজিট (Bank / Cheque)</option>
@@ -3278,26 +3526,26 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
               </div>
             </div>
 
-            <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg">
-              <label className="inline-flex items-center gap-2 cursor-pointer select-none text-xs text-slate-700">
+            <div className="p-3 bg-[#0E241E] border border-emerald-800/50 rounded-xl">
+              <label className="inline-flex items-center gap-2 cursor-pointer select-none text-xs text-emerald-100">
                 <input
                   type="checkbox"
                   checked={syncPurPricesToCatalog}
                   onChange={(e) => setSyncPurPricesToCatalog(e.target.checked)}
-                  className="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500"
+                  className="w-4 h-4 rounded accent-[#24CFA4]"
                 />
                 <span>
-                  <strong>ক্যাটালগ মূল্য আপডেট:</strong> পরিবর্তিত ক্রয়মূল্য ও বিক্রয়মূল্য ভবিষ্যতে ব্যবহারের জন্য সেন্ট্রাল মেডিসিন ক্যাটালগে সেভ করে রাখুন
+                  <strong className="text-[#45EBBE]">ক্যাটালগ মূল্য আপডেট:</strong> পরিবর্তিত ক্রয়মূল্য ও বিক্রয়মূল্য ভবিষ্যতে ব্যবহারের জন্য সেন্ট্রাল মেডিসিন ক্যাটালগে সেভ করে রাখুন
                 </span>
               </label>
             </div>
 
             {/* Final Action Buttons */}
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-indigo-100">
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-emerald-800/50">
               <button
                 type="button"
                 onClick={() => setPurchaseStep(2)}
-                className="px-4 py-2.5 text-xs font-bold text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                className="px-4 py-2.5 text-xs font-bold text-emerald-100 bg-[#0E241E] hover:bg-[#15322A] border border-emerald-800/60 rounded-lg flex items-center gap-1.5 cursor-pointer shadow-2xs"
               >
                 <ArrowLeft className="w-4 h-4" />
                 <span>পূর্ববর্তী ধাপ: বোনাস ও ভ্যাট সংশোধন (ধাপ ২)</span>
@@ -3311,20 +3559,28 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                       target="_blank"
                       rel="noopener noreferrer"
                       className="px-4 py-2.5 text-xs font-bold text-white bg-[#25D366] hover:bg-[#1ebe5d] rounded-lg inline-flex items-center gap-1.5 shadow-xs transition-colors"
-                      title="ইনভয়েস (নাম, কোয়ান্টিটি, দাম, মোট দাম) WhatsApp এ শেয়ার করুন"
+                      title={
+                        activeSupplierWhatsAppTarget
+                          ? `${activeSupplierPharmacy?.name || supplierCompany} (${activeSupplierWhatsAppTarget}) এ ইনভয়েস শেয়ার করুন`
+                          : 'ইনভয়েস (নাম, কোয়ান্টিটি, দাম, মোট দাম) WhatsApp এ শেয়ার করুন'
+                      }
                     >
                       <MessageCircle className="w-4 h-4" />
-                      <span>WhatsApp এ ইনভয়েস শেয়ার</span>
+                      <span>
+                        {activeSupplierWhatsAppTarget
+                          ? `WhatsApp ইনভয়েস (${activeSupplierPharmacy?.name || supplierCompany})`
+                          : 'WhatsApp এ ইনভয়েস শেয়ার'}
+                      </span>
                     </a>
                     <button
                       type="button"
                       onClick={() => handleCopyWhatsAppText('invoice', invoiceWhatsAppText)}
-                      className="px-3 py-2.5 text-xs font-bold text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-lg inline-flex items-center gap-1 cursor-pointer transition-colors"
+                      className="px-3 py-2.5 text-xs font-bold text-[#45EBBE] bg-[#153D32] hover:bg-[#1B4E40] border border-emerald-700/50 rounded-lg inline-flex items-center gap-1 cursor-pointer transition-colors"
                       title="ইনভয়েস বিবরণ কপি করুন"
                     >
                       {copiedWhatsAppType === 'invoice' ? (
                         <>
-                          <Check className="w-3.5 h-3.5 text-emerald-700" />
+                          <Check className="w-3.5 h-3.5 text-[#3BE5B9]" />
                           <span>কপি হয়েছে</span>
                         </>
                       ) : (
@@ -3341,9 +3597,9 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                   <button
                     type="button"
                     onClick={onPreviewCurrentPurchaseInvoice}
-                    className="px-4 py-2.5 text-xs font-bold text-indigo-900 bg-indigo-50 hover:bg-indigo-100 border border-indigo-300 rounded-lg flex items-center gap-1.5 cursor-pointer"
+                    className="px-4 py-2.5 text-xs font-bold text-[#45EBBE] bg-[#153D32] hover:bg-[#1B4E40] border border-emerald-700/50 rounded-lg flex items-center gap-1.5 cursor-pointer"
                   >
-                    <Printer className="w-4 h-4 text-indigo-700" />
+                    <Printer className="w-4 h-4 text-[#3BE5B9]" />
                     <span>প্রিন্ট প্রিভিউ</span>
                   </button>
                 )}
@@ -3351,7 +3607,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                 <button
                   type="submit"
                   disabled={submittingPurchase || purchaseCart.length === 0}
-                  className="px-6 py-2.5 bg-indigo-700 hover:bg-indigo-800 disabled:opacity-50 text-white font-extrabold text-xs sm:text-sm rounded-lg flex items-center gap-2 cursor-pointer shadow-md transition-colors"
+                  className="px-6 py-2.5 bg-[#24CFA4] hover:bg-[#1EC097] disabled:opacity-50 text-[#042A21] font-extrabold text-xs sm:text-sm rounded-lg flex items-center gap-2 cursor-pointer shadow-md transition-colors"
                 >
                   <PackageCheck className="w-4 h-4" />
                   <span>
@@ -3370,10 +3626,10 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
 
       {/* Due (বকেয়া) Amount Entry Popup Modal */}
       {showDueModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-xl shadow-2xl max-w-md w-full p-5 space-y-4 border border-rose-200 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-2.5">
-              <h3 className="text-sm font-bold text-rose-950">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4">
+          <div className="bg-[#112620] rounded-2xl shadow-2xl max-w-md w-full p-5 space-y-4 border border-emerald-800/60 max-h-[90vh] overflow-y-auto text-white">
+            <div className="flex items-center justify-between border-b border-emerald-800/50 pb-2.5">
+              <h3 className="text-sm font-bold text-rose-200">
                 {editingDueMedId ? 'বকেয়া (Due) টাকা সংশোধন করুন' : 'বকেয়া (Due) টাকা যোগ করুন'}
               </h3>
               <button
@@ -3384,7 +3640,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                   setEditingDueMedId(null);
                   setDueSelectedInvoiceIds([]);
                 }}
-                className="text-slate-400 hover:text-slate-700 p-1 rounded cursor-pointer"
+                className="text-emerald-300/60 hover:text-white p-1 rounded cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -3392,14 +3648,14 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
 
             <form onSubmit={handleDueModalSubmit} className="space-y-3 text-xs">
               {supplierCompany && supplierCompany !== 'সকল কোম্পানি' && (
-                <div className="text-[11px] text-slate-600 bg-slate-50 px-2.5 py-1.5 rounded border border-slate-200">
-                  সরবরাহকারী: <strong className="text-slate-900">{supplierCompany}</strong>
+                <div className="text-[11px] text-emerald-200/80 bg-[#0E241E] px-2.5 py-1.5 rounded-lg border border-emerald-800/50">
+                  সরবরাহকারী: <strong className="text-white">{supplierCompany}</strong>
                 </div>
               )}
 
               {activeSupplierDueInvoices.length > 0 ? (
-                <div className="p-2.5 bg-rose-50/80 border border-rose-200 rounded-lg space-y-2">
-                  <div className="text-[11px] font-bold text-rose-950">
+                <div className="p-2.5 bg-rose-950/50 border border-rose-700/50 rounded-xl space-y-2">
+                  <div className="text-[11px] font-bold text-rose-200">
                     পূর্বের বকেয়া সাজেস্ট (ক্লিক করলে টাকার অংকে বসবে):
                   </div>
                   <button
@@ -3408,10 +3664,10 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                       setDueAmountInput(String(activeSupplierTotalDue));
                       setDueSelectedInvoiceIds(activeSupplierDueInvoices.map((t) => t.id));
                     }}
-                    className="w-full text-left px-2.5 py-1.5 bg-white hover:bg-rose-100 border border-rose-300 rounded font-bold text-rose-900 cursor-pointer flex items-center justify-between"
+                    className="w-full text-left px-2.5 py-1.5 bg-[#0A1915] hover:bg-rose-900/50 border border-rose-700/50 rounded-lg font-bold text-rose-100 cursor-pointer flex items-center justify-between"
                   >
                     <span>মোট বকেয়া ({activeSupplierDueInvoices.length}টি ইনভয়েস)</span>
-                    <span className="font-mono">৳{formatCleanMoney(activeSupplierTotalDue)}</span>
+                    <span className="font-mono tabular-nums">৳{formatCleanMoney(activeSupplierTotalDue)}</span>
                   </button>
                   <div className="flex flex-wrap gap-1.5">
                     {activeSupplierDueInvoices.map((inv) => (
@@ -3422,7 +3678,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                           setDueAmountInput(String(inv.dueAmount));
                           setDueSelectedInvoiceIds([inv.id]);
                         }}
-                        className="px-2 py-1 bg-white hover:bg-rose-100 border border-rose-200 rounded font-mono text-[10.5px] text-slate-800 cursor-pointer"
+                        className="px-2 py-1 bg-[#0A1915] hover:bg-rose-900/50 border border-rose-700/40 rounded font-mono tabular-nums text-[10.5px] text-rose-100 cursor-pointer"
                       >
                         {inv.invoiceNo} ({inv.dateStr}) · ৳{formatCleanMoney(inv.dueAmount)}
                       </button>
@@ -3431,8 +3687,8 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                 </div>
               ) : (
                 allSupplierDueSummaries.length > 0 && (
-                  <div className="p-2.5 bg-amber-50/80 border border-amber-200 rounded-lg space-y-1.5">
-                    <div className="text-[11px] font-bold text-amber-950">
+                  <div className="p-2.5 bg-amber-950/35 border border-amber-700/40 rounded-xl space-y-1.5">
+                    <div className="text-[11px] font-bold text-amber-200">
                       পূর্বের বকেয়া থাকা সরবরাহকারী (ক্লিক করলে সরবরাহকারী ও টাকা সেট হবে):
                     </div>
                     <div className="flex flex-col gap-1.5 max-h-36 overflow-y-auto">
@@ -3445,10 +3701,10 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                             setDueAmountInput(String(s.totalDue));
                             setDueSelectedInvoiceIds(s.invoices.map((i) => i.id));
                           }}
-                          className="w-full text-left px-2.5 py-1.5 bg-white hover:bg-amber-100 border border-amber-300 rounded text-[11px] font-semibold text-slate-900 cursor-pointer flex items-center justify-between gap-2"
+                          className="w-full text-left px-2.5 py-1.5 bg-[#0A1915] hover:bg-amber-900/40 border border-amber-700/50 rounded-lg text-[11px] font-semibold text-amber-100 cursor-pointer flex items-center justify-between gap-2"
                         >
                           <span className="truncate">{s.displayName}</span>
-                          <span className="font-mono font-bold text-rose-700 shrink-0">
+                          <span className="font-mono tabular-nums font-bold text-rose-300 shrink-0">
                             ৳{formatCleanMoney(s.totalDue)} ({s.invoiceCount}টি)
                           </span>
                         </button>
@@ -3459,7 +3715,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
               )}
 
               <div>
-                <label className="block font-bold text-slate-800 mb-1">
+                <label className="block font-bold text-emerald-100 mb-1">
                   টাকার পরিমাণ (৳) *
                 </label>
                 <input
@@ -3471,20 +3727,20 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                   value={dueAmountInput}
                   onChange={(e) => setDueAmountInput(e.target.value)}
                   placeholder="টাকার পরিমাণ লিখুন (যেমন: 5070)"
-                  className="w-full px-3 py-2 border border-rose-300 rounded-lg bg-white font-mono font-bold text-base text-slate-900 focus:outline-none focus:border-rose-600"
+                  className="w-full px-3 py-2 border border-rose-700/60 rounded-lg bg-[#0A1915] font-mono tabular-nums font-bold text-base text-white placeholder-emerald-200/35 focus:outline-none focus:border-rose-500"
                 />
               </div>
 
               {activeSupplierDueInvoices.length > 0 && (
-                <label className="flex items-start gap-2 p-2 bg-emerald-50/70 border border-emerald-200 rounded-lg cursor-pointer select-none text-[11px] text-emerald-950">
+                <label className="flex items-start gap-2 p-2.5 bg-[#153D32]/70 border border-emerald-700/50 rounded-lg cursor-pointer select-none text-[11px] text-emerald-100">
                   <input
                     type="checkbox"
                     checked={dueReconcileEnabled}
                     onChange={(e) => setDueReconcileEnabled(e.target.checked)}
-                    className="mt-0.5 rounded text-emerald-700 focus:ring-emerald-600"
+                    className="mt-0.5 rounded accent-[#24CFA4]"
                   />
                   <span>
-                    <strong>পূর্বের ইনভয়েস সহ সমন্বয় করুন</strong> (
+                    <strong className="text-[#45EBBE]">পূর্বের ইনভয়েস সহ সমন্বয় করুন</strong> (
                     {(dueSelectedInvoiceIds.length > 0
                       ? activeSupplierDueInvoices.filter((t) => dueSelectedInvoiceIds.includes(t.id))
                       : activeSupplierDueInvoices
@@ -3505,15 +3761,150 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                     setEditingDueMedId(null);
                     setDueSelectedInvoiceIds([]);
                   }}
-                  className="px-3.5 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
+                  className="px-3.5 py-2 text-xs font-semibold text-emerald-100 bg-[#0E241E] hover:bg-[#15322A] border border-emerald-800/60 rounded-lg cursor-pointer"
                 >
                   বাতিল
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 text-xs font-bold text-white bg-rose-700 hover:bg-rose-800 rounded-lg cursor-pointer shadow-xs"
+                  className="px-4 py-2 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-lg cursor-pointer shadow-xs"
                 >
                   {editingDueMedId ? 'আপডেট করুন' : 'কার্টে যোগ করুন'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Quick-Add Supplier Pharmacy Modal (সকল কোম্পানির ঔষধ সরবরাহকারী) */}
+      {showQuickSupplierModal && onSaveSupplierPharmacy && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4">
+          <div className="bg-[#112620] border border-emerald-800/60 rounded-2xl shadow-2xl max-w-md w-full p-5 space-y-4 text-white max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-emerald-800/50 pb-2.5">
+              <div className="flex items-center gap-2">
+                <Store className="w-4 h-4 text-[#3BE5B9]" />
+                <h3 className="text-sm font-bold text-white">
+                  নতুন সাপ্লায়ার ফার্মেসী যোগ করুন
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowQuickSupplierModal(false)}
+                className="text-emerald-300/60 hover:text-white p-1 rounded cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {quickSupError && (
+              <div className="p-2.5 rounded-lg bg-rose-950/60 border border-rose-700/60 text-xs text-rose-200 font-semibold">
+                {quickSupError}
+              </div>
+            )}
+
+            <form onSubmit={handleSaveQuickSupplier} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold text-emerald-200/80 mb-1">
+                  সাপ্লায়ার ফার্মেসীর নাম *
+                </label>
+                <input
+                  type="text"
+                  required
+                  autoFocus
+                  value={quickSupName}
+                  onChange={(e) => setQuickSupName(e.target.value)}
+                  placeholder="যেমন: বেলাল ফার্মেসী ওদার হাট / মা ফার্মেসী"
+                  className="w-full px-3 py-2 border border-emerald-800/60 rounded-lg bg-[#0A1915] text-white placeholder-emerald-200/35 focus:border-[#24CFA4] focus:outline-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-emerald-200/80 mb-1">
+                    মোবাইল নম্বর *
+                  </label>
+                  <input
+                    type="tel"
+                    value={quickSupPhone}
+                    onChange={(e) => {
+                      setQuickSupPhone(e.target.value);
+                      if (quickSupSameAsPhone) setQuickSupWhatsapp(e.target.value);
+                    }}
+                    placeholder="017XXXXXXXX"
+                    className="w-full px-3 py-2 border border-emerald-800/60 rounded-lg bg-[#0A1915] text-white font-mono tabular-nums placeholder-emerald-200/35 focus:border-[#24CFA4] focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="font-semibold text-emerald-200/80">
+                      WhatsApp নম্বর
+                    </label>
+                    <label className="inline-flex items-center gap-1 text-[10.5px] text-[#3BE5B9] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={quickSupSameAsPhone}
+                        onChange={(e) => {
+                          setQuickSupSameAsPhone(e.target.checked);
+                          if (e.target.checked) setQuickSupWhatsapp(quickSupPhone);
+                        }}
+                        className="rounded accent-[#24CFA4]"
+                      />
+                      <span>মোবাইলের মতোই</span>
+                    </label>
+                  </div>
+                  <input
+                    type="tel"
+                    disabled={quickSupSameAsPhone}
+                    value={quickSupSameAsPhone ? quickSupPhone : quickSupWhatsapp}
+                    onChange={(e) => setQuickSupWhatsapp(e.target.value)}
+                    placeholder="017XXXXXXXX"
+                    className="w-full px-3 py-2 border border-emerald-800/60 rounded-lg bg-[#0A1915] text-white font-mono tabular-nums placeholder-emerald-200/35 focus:border-[#24CFA4] focus:outline-none disabled:opacity-60"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-emerald-200/80 mb-1">
+                  ঠিকানা (ঐচ্ছিক)
+                </label>
+                <input
+                  type="text"
+                  value={quickSupAddress}
+                  onChange={(e) => setQuickSupAddress(e.target.value)}
+                  placeholder="যেমন: ওদার হাট বাজার, মিঠাপুকুর"
+                  className="w-full px-3 py-2 border border-emerald-800/60 rounded-lg bg-[#0A1915] text-white placeholder-emerald-200/35 focus:border-[#24CFA4] focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-emerald-200/80 mb-1">
+                  মন্তব্য / নোট (ঐচ্ছিক)
+                </label>
+                <input
+                  type="text"
+                  value={quickSupNotes}
+                  onChange={(e) => setQuickSupNotes(e.target.value)}
+                  placeholder="যেমন: সকল কোম্পানির ঔষধ পাইকারি সরবরাহ করে"
+                  className="w-full px-3 py-2 border border-emerald-800/60 rounded-lg bg-[#0A1915] text-white placeholder-emerald-200/35 focus:border-[#24CFA4] focus:outline-none"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-emerald-800/50">
+                <button
+                  type="button"
+                  onClick={() => setShowQuickSupplierModal(false)}
+                  className="px-3.5 py-2 text-xs font-semibold text-emerald-100 bg-[#0E241E] hover:bg-[#15322A] border border-emerald-800/60 rounded-lg cursor-pointer"
+                >
+                  বাতিল
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingQuickSup}
+                  className="px-4 py-2 text-xs font-extrabold text-[#042A21] bg-[#24CFA4] hover:bg-[#1EC097] disabled:opacity-50 rounded-lg cursor-pointer shadow-xs"
+                >
+                  {savingQuickSup ? 'সংরক্ষণ হচ্ছে...' : 'সংরক্ষণ ও নির্বাচন করুন'}
                 </button>
               </div>
             </form>

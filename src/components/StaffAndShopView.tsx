@@ -19,19 +19,23 @@ import {
   LogIn,
   LogOut,
   MapPin,
+  MessageCircle,
   Phone,
   Plus,
   Printer,
   RefreshCw,
+  Search,
   Settings,
   ShieldAlert,
   ShieldCheck,
   Stamp,
   Store,
   Trash2,
+  Truck,
   Upload,
   UserCheck,
   Users,
+  X,
   XCircle,
 } from 'lucide-react';
 import { ShopCloudSession } from '../firebase';
@@ -45,14 +49,21 @@ import {
   ShopProfile,
   ShopRegistration,
   StaffMember,
+  SupplierPharmacy,
   Transaction,
 } from '../types';
+import { getTelHref, getWhatsAppChatHref } from '../utils/whatsappShare';
 
 interface StaffAndShopViewProps {
   shopProfile: ShopProfile;
   staffList: StaffMember[];
   activeStaff: StaffMember;
   transactions: Transaction[];
+  supplierPharmacies?: SupplierPharmacy[];
+  onSaveSupplierPharmacy?: (
+    data: Omit<SupplierPharmacy, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'> & { id?: string }
+  ) => Promise<SupplierPharmacy>;
+  onDeleteSupplierPharmacy?: (supplierId: string) => Promise<void>;
   cloudSession: ShopCloudSession | null;
   isCloudLoggedIn: boolean;
   seedingCloud: boolean;
@@ -89,6 +100,9 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
   staffList,
   activeStaff,
   transactions,
+  supplierPharmacies = [],
+  onSaveSupplierPharmacy,
+  onDeleteSupplierPharmacy,
   cloudSession,
   isCloudLoggedIn,
   seedingCloud,
@@ -108,12 +122,27 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
 }) => {
   // Navigation Sub-Tabs
   const isStrictOwnerBoot = isCloudLoggedIn && isStrictPlatformAdmin(cloudSession);
-  const [activeTab, setActiveTab] = useState<'staff' | 'branches' | 'invoice_designer' | 'admin_approvals'>(() =>
+  const [activeTab, setActiveTab] = useState<'staff' | 'suppliers' | 'branches' | 'invoice_designer' | 'admin_approvals'>(() =>
     isStrictOwnerBoot &&
     shopRegistrations.some((r) => r.status === 'pending_approval')
       ? 'admin_approvals'
       : 'staff'
   );
+
+  // Supplier Pharmacies State (সকল কোম্পানির ঔষধ সরবরাহকারী ফার্মেসী)
+  const [supplierSearch, setSupplierSearch] = useState('');
+  const [showSupplierModal, setShowSupplierModal] = useState(false);
+  const [editingSupplier, setEditingSupplier] = useState<SupplierPharmacy | null>(null);
+  const [supName, setSupName] = useState('');
+  const [supPhone, setSupPhone] = useState('');
+  const [supWhatsapp, setSupWhatsapp] = useState('');
+  const [supAddress, setSupAddress] = useState('');
+  const [supNotes, setSupNotes] = useState('');
+  const [savingSupplier, setSavingSupplier] = useState(false);
+  const [confirmDeleteSupplierId, setConfirmDeleteSupplierId] = useState<string | null>(null);
+  const [confirmDeleteStaffId, setConfirmDeleteStaffId] = useState<string | null>(null);
+  const [confirmDeleteBranchId, setConfirmDeleteBranchId] = useState<string | null>(null);
+  const [branchNotice, setBranchNotice] = useState<string | null>(null);
 
   // Multi-Institution / Branches State
   const defaultBranches: ShopBranch[] = useMemo(() => {
@@ -506,11 +535,13 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
   // Delete Branch
   const handleDeleteBranch = async (branchId: string) => {
     if (branches.length <= 1) {
-      alert('কমপক্ষে একটি প্রধান প্রতিষ্ঠান / শাখা থাকা আবশ্যক!');
+      setBranchNotice('কমপক্ষে একটি প্রধান প্রতিষ্ঠান / শাখা থাকা আবশ্যক!');
+      setTimeout(() => setBranchNotice(null), 3500);
       return;
     }
     const updated = branches.filter((b) => b.id !== branchId);
     setBranches(updated);
+    setConfirmDeleteBranchId(null);
     const nextActive = activeBranchId === branchId ? updated[0]?.id : activeBranchId;
     setActiveBranchId(nextActive);
     await onUpdateShopProfile({
@@ -522,6 +553,62 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
       activeBranchId: nextActive,
       customInvoiceSettings: invoiceSettings,
     });
+  };
+
+  // Filtered Supplier Pharmacies & Handlers
+  const filteredSupplierPharmacies = useMemo(() => {
+    const q = supplierSearch.trim().toLowerCase();
+    if (!q) return supplierPharmacies;
+    return supplierPharmacies.filter(
+      (s) =>
+        s.name.toLowerCase().includes(q) ||
+        (s.phone || '').toLowerCase().includes(q) ||
+        (s.whatsappNumber || '').toLowerCase().includes(q) ||
+        (s.address || '').toLowerCase().includes(q)
+    );
+  }, [supplierPharmacies, supplierSearch]);
+
+  const openNewSupplierModal = () => {
+    setEditingSupplier(null);
+    setSupName('');
+    setSupPhone('');
+    setSupWhatsapp('');
+    setSupAddress('');
+    setSupNotes('');
+    setShowSupplierModal(true);
+  };
+
+  const openEditSupplierModal = (sp: SupplierPharmacy) => {
+    setEditingSupplier(sp);
+    setSupName(sp.name);
+    setSupPhone(sp.phone || '');
+    setSupWhatsapp(sp.whatsappNumber || sp.phone || '');
+    setSupAddress(sp.address || '');
+    setSupNotes(sp.notes || '');
+    setShowSupplierModal(true);
+  };
+
+  const handleSaveSupplierSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!supName.trim() || !onSaveSupplierPharmacy) return;
+    setSavingSupplier(true);
+    try {
+      await onSaveSupplierPharmacy({
+        id: editingSupplier?.id,
+        shopId: shopProfile.id,
+        name: supName.trim(),
+        phone: supPhone.trim(),
+        whatsappNumber: supWhatsapp.trim() || supPhone.trim(),
+        address: supAddress.trim(),
+        notes: supNotes.trim(),
+        sellsAllCompanies: true,
+        updatedAtMs: Date.now(),
+      });
+      setShowSupplierModal(false);
+      setEditingSupplier(null);
+    } finally {
+      setSavingSupplier(false);
+    }
   };
 
   // Staff Modal Openers
@@ -586,9 +673,9 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
   return (
     <div className="space-y-6">
       {/* Top Banner: Firestore Database Status */}
-      <div className="bg-white border border-slate-200 rounded-lg p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-xs">
+      <div className="bg-[#112620] border border-emerald-800/50 rounded-2xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm">
         <div className="space-y-1">
-          <div className="flex items-center gap-2 text-xs font-semibold text-teal-700">
+          <div className="flex items-center gap-2 text-xs font-semibold text-[#3BE5B9]">
             <Cloud className="w-4 h-4" />
             <span>
               {lang === 'bn'
@@ -596,17 +683,17 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
                 : 'Firestore Live Database & Multi-Device Sync'}
             </span>
             {!isCloudLoggedIn && (
-              <span className="px-2 py-0.5 text-[10px] font-bold bg-amber-100 text-amber-800 rounded-full border border-amber-200">
+              <span className="px-2 py-0.5 text-[10px] font-bold bg-amber-950/80 text-amber-300 rounded-full border border-amber-700/50">
                 গেস্ট মোড
               </span>
             )}
           </div>
-          <h2 className="text-base font-bold text-slate-900">
+          <h2 className="text-base font-bold text-white">
             {isCloudLoggedIn
               ? `ফায়ারস্টোর সক্রিয়: ${cloudSession?.shopName || shopProfile.shopName} (${cloudSession?.email || cloudSession?.phone || 'Owner'})`
               : 'ফায়ারস্টোর ডাটাবেস: লগইন করে সব ডিভাইসে লাইভ ডেটা সিঙ্ক করুন'}
           </h2>
-          <p className="text-xs text-slate-600">
+          <p className="text-xs text-emerald-200/70">
             {isCloudLoggedIn
               ? `লগইনকৃত আইডি: ${cloudSession?.displayName || 'দোকান মালিক'} · মোবাইল: ${cloudSession?.phone || shopProfile.phone}`
               : 'সব ডিভাইসে লাইভ ডেটা সিঙ্ক ও পরিচালনার জন্য আপনার একাউন্টে লগইন করুন।'}
@@ -620,7 +707,7 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
                 type="button"
                 onClick={onSyncCloudData}
                 disabled={seedingCloud}
-                className="px-3.5 py-2 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-md flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                className="px-3.5 py-2 text-xs font-extrabold text-[#042A21] bg-[#24CFA4] hover:bg-[#1EC097] rounded-xl flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${seedingCloud ? 'animate-spin' : ''}`} />
                 <span>ক্লাউড সিঙ্ক</span>
@@ -628,7 +715,7 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
               <button
                 type="button"
                 onClick={onCloudLogout}
-                className="px-3.5 py-2 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-md flex items-center gap-1.5 cursor-pointer"
+                className="px-3.5 py-2 text-xs font-semibold text-rose-300 bg-rose-950/60 hover:bg-rose-900/70 border border-rose-800/60 rounded-xl flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
               >
                 <LogOut className="w-3.5 h-3.5" />
                 <span>লগআউট</span>
@@ -638,7 +725,7 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
             <button
               type="button"
               onClick={onOpenCloudLoginModal}
-              className="px-4 py-2 text-xs font-bold text-white bg-teal-700 hover:bg-teal-800 rounded-md flex items-center gap-2 cursor-pointer shadow-xs"
+              className="px-4 py-2 text-xs font-extrabold text-[#042A21] bg-[#24CFA4] hover:bg-[#1EC097] rounded-xl flex items-center gap-2 cursor-pointer shadow-xs whitespace-nowrap shrink-0"
             >
               <LogIn className="w-4 h-4" />
               <span>লগইন করুন</span>
@@ -647,27 +734,27 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
         </div>
       </div>
 
-      {/* Logged-out Guest Mode Guard: Do not display any user/staff list or shop settings after logout */}
+      {/* Logged-out Guest Mode Guard */}
       {!isCloudLoggedIn ? (
-        <div className="bg-white border border-slate-200 rounded-xl p-8 text-center space-y-3 shadow-xs">
-          <div className="w-12 h-12 rounded-full bg-amber-50 border border-amber-200 text-amber-700 flex items-center justify-center mx-auto">
+        <div className="bg-[#112620] border border-emerald-800/50 rounded-2xl p-8 text-center space-y-3 shadow-sm">
+          <div className="w-12 h-12 rounded-full bg-amber-950/70 border border-amber-700/50 text-amber-300 flex items-center justify-center mx-auto">
             <Lock className="w-6 h-6" />
           </div>
-          <h3 className="text-base font-bold text-slate-900">
+          <h3 className="text-base font-bold text-white">
             {lang === 'bn'
               ? 'কোনো ব্যবহারকারী লগইন অবস্থায় নেই'
               : 'No User Logged In'}
           </h3>
-          <p className="text-xs text-slate-600 max-w-md mx-auto leading-relaxed">
+          <p className="text-xs text-emerald-200/75 max-w-md mx-auto leading-relaxed">
             {lang === 'bn'
-              ? 'সফলভাবে লগআউট সম্পন্ন হয়েছে। স্টাফ তালিকা, মালিক/সাব-মালিক অ্যাকাউন্ট এবং দোকানের সেটিংস দেখতে অনুগ্রহ করে লগইন করুন।'
-              : 'You are currently logged out. Please log in to view staff accounts, shop branches, and invoice settings.'}
+              ? 'সফলভাবে লগআউট সম্পন্ন হয়েছে। স্টাফ তালিকা, সাপ্লায়ার ফার্মেসী ও দোকানের সেটিংস দেখতে অনুগ্রহ করে লগইন করুন।'
+              : 'You are currently logged out. Please log in to view staff accounts, supplier pharmacies, shop branches, and invoice settings.'}
           </p>
           <div className="pt-2">
             <button
               type="button"
               onClick={onOpenCloudLoginModal}
-              className="px-5 py-2.5 text-xs font-bold text-white bg-teal-700 hover:bg-teal-800 rounded-lg inline-flex items-center gap-2 cursor-pointer shadow-xs"
+              className="px-5 py-2.5 text-xs font-extrabold text-[#042A21] bg-[#24CFA4] hover:bg-[#1EC097] rounded-xl inline-flex items-center gap-2 cursor-pointer shadow-xs"
             >
               <LogIn className="w-4 h-4" />
               <span>{lang === 'bn' ? 'লগইন করুন' : 'Login'}</span>
@@ -677,60 +764,73 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
       ) : (
       <>
       {/* Navigation Sub-Tabs Bar */}
-      <div className="flex border-b border-slate-200 bg-white rounded-t-lg overflow-x-auto no-scrollbar scroll-smooth-touch">
+      <div className="flex border border-emerald-800/50 bg-[#0B1F1A] rounded-2xl overflow-x-auto no-scrollbar scroll-smooth-touch p-1.5 gap-1.5">
         <button
           type="button"
           onClick={() => setActiveTab('staff')}
-          className={`min-h-[44px] flex items-center gap-2 px-4 sm:px-5 py-3 text-xs font-bold whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer ${
+          className={`min-h-[40px] flex items-center gap-2 px-4 py-2 text-xs font-bold whitespace-nowrap shrink-0 rounded-xl transition-colors cursor-pointer ${
             activeTab === 'staff'
-              ? 'border-teal-700 text-teal-900 bg-teal-50/40'
-              : 'border-transparent text-slate-600 hover:text-slate-900'
+              ? 'bg-[#153D32] text-[#45EBBE] border border-emerald-700/50'
+              : 'text-emerald-200/70 hover:text-white hover:bg-[#112620]'
           }`}
         >
-          <Users className="w-4 h-4 text-teal-700" />
-          <span>স্টাফ ও রোল ব্যবস্থাপনা ({staffList.length})</span>
+          <Users className="w-4 h-4 text-[#3BE5B9]" />
+          <span>স্টাফ ও রোল ({staffList.length})</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('suppliers')}
+          className={`min-h-[40px] flex items-center gap-2 px-4 py-2 text-xs font-bold whitespace-nowrap shrink-0 rounded-xl transition-colors cursor-pointer ${
+            activeTab === 'suppliers'
+              ? 'bg-[#153D32] text-[#45EBBE] border border-emerald-700/50'
+              : 'text-emerald-200/70 hover:text-white hover:bg-[#112620]'
+          }`}
+        >
+          <Truck className="w-4 h-4 text-[#3BE5B9]" />
+          <span>সাপ্লায়ার ফার্মেসী ({supplierPharmacies.length})</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab('branches')}
-          className={`flex items-center gap-2 px-5 py-3 text-xs font-bold whitespace-nowrap border-b-2 transition-colors cursor-pointer ${
+          className={`min-h-[40px] flex items-center gap-2 px-4 py-2 text-xs font-bold whitespace-nowrap shrink-0 rounded-xl transition-colors cursor-pointer ${
             activeTab === 'branches'
-              ? 'border-teal-700 text-teal-900 bg-teal-50/40'
-              : 'border-transparent text-slate-600 hover:text-slate-900'
+              ? 'bg-[#153D32] text-[#45EBBE] border border-emerald-700/50'
+              : 'text-emerald-200/70 hover:text-white hover:bg-[#112620]'
           }`}
         >
-          <Building2 className="w-4 h-4 text-indigo-700" />
-          <span>প্রতিষ্ঠান ও শাখা ব্যবস্থাপনা ({branches.length})</span>
+          <Building2 className="w-4 h-4 text-[#3BE5B9]" />
+          <span>প্রতিষ্ঠান ও শাখা ({branches.length})</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab('invoice_designer')}
-          className={`flex items-center gap-2 px-5 py-3 text-xs font-bold whitespace-nowrap border-b-2 transition-colors cursor-pointer ${
+          className={`min-h-[40px] flex items-center gap-2 px-4 py-2 text-xs font-bold whitespace-nowrap shrink-0 rounded-xl transition-colors cursor-pointer ${
             activeTab === 'invoice_designer'
-              ? 'border-teal-700 text-teal-900 bg-teal-50/40'
-              : 'border-transparent text-slate-600 hover:text-slate-900'
+              ? 'bg-[#153D32] text-[#45EBBE] border border-emerald-700/50'
+              : 'text-emerald-200/70 hover:text-white hover:bg-[#112620]'
           }`}
         >
-          <Stamp className="w-4 h-4 text-emerald-700" />
-          <span>ক্রয়/বিক্রয় ইনভয়েস কাস্টমাইজেশন ও সিল</span>
+          <Stamp className="w-4 h-4 text-[#3BE5B9]" />
+          <span>ইনভয়েস কাস্টমাইজেশন ও সিল</span>
         </button>
 
         {isAppOwner && (
           <button
             type="button"
             onClick={() => setActiveTab('admin_approvals')}
-            className={`flex items-center gap-2 px-5 py-3 text-xs font-bold whitespace-nowrap border-b-2 transition-colors cursor-pointer ${
+            className={`min-h-[40px] flex items-center gap-2 px-4 py-2 text-xs font-bold whitespace-nowrap shrink-0 rounded-xl transition-colors cursor-pointer ${
               activeTab === 'admin_approvals'
-                ? 'border-rose-700 text-rose-900 bg-rose-50/40'
-                : 'border-transparent text-slate-600 hover:text-slate-900'
+                ? 'bg-rose-950/70 text-rose-300 border border-rose-700/60'
+                : 'text-emerald-200/70 hover:text-white hover:bg-[#112620]'
             }`}
           >
-            <ShieldCheck className="w-4 h-4 text-rose-700" />
-            <span>অ্যাপস মালিক কন্ট্রোল: শপ একাউন্ট অনুমোদন</span>
+            <ShieldCheck className="w-4 h-4 text-rose-400" />
+            <span>অ্যাপস মালিক: শপ অনুমোদন</span>
             {shopRegistrations.filter((r) => r.status === 'pending_approval').length > 0 && (
-              <span className="px-1.5 py-0.2 bg-rose-600 text-white rounded-full text-[10px] font-bold">
+              <span className="px-1.5 py-0.2 bg-rose-600 text-white rounded-full text-[10px] font-bold tabular-nums">
                 {shopRegistrations.filter((r) => r.status === 'pending_approval').length}
               </span>
             )}
@@ -740,15 +840,15 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
 
       {/* TAB 1: STAFF & ROLE MANAGEMENT */}
       {activeTab === 'staff' && (
-        <div className="space-y-6">
+        <div className="space-y-5">
           {/* Active Operator Banner */}
-          <div className="bg-teal-50 border border-teal-200 rounded-lg p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-teal-950">
+          <div className="bg-[#112620] border border-emerald-800/50 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-full bg-teal-700 text-white flex items-center justify-center font-bold text-sm shrink-0">
+              <div className="w-10 h-10 rounded-full bg-[#24CFA4] text-[#042A21] flex items-center justify-center font-black text-sm shrink-0">
                 {isMandatoryOwner(activeStaff) ? 'MO' : activeStaff.roleTitle === 'sub_owner' ? 'SO' : 'ST'}
               </div>
               <div>
-                <div className="font-bold text-sm text-teal-900">
+                <div className="font-bold text-sm text-white">
                   বর্তমান সক্রিয় মেমো অপারেটর: {isMandatoryOwner(activeStaff) ? 'Owner' : activeStaff.name} (
                   {isMandatoryOwner(activeStaff)
                     ? 'প্রধান মালিক'
@@ -757,7 +857,7 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
                     : 'স্টাফ'}
                   )
                 </div>
-                <div className="text-teal-700 text-[11px] mt-0.5">
+                <div className="text-[#3BE5B9]/85 text-[11px] mt-0.5">
                   কাউন্টার: {activeStaff.counterName} · শিফট: {activeStaff.shift} · মোবাইল: {activeStaff.phone}
                 </div>
               </div>
@@ -766,7 +866,7 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
             <button
               type="button"
               onClick={openNewStaffModal}
-              className="px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold rounded-md flex items-center gap-1.5 self-start sm:self-auto cursor-pointer shadow-xs"
+              className="px-4 py-2 bg-[#24CFA4] hover:bg-[#1EC097] text-[#042A21] text-xs font-extrabold rounded-xl flex items-center gap-1.5 self-start sm:self-auto cursor-pointer shadow-xs whitespace-nowrap shrink-0"
             >
               <Plus className="w-4 h-4" />
               <span>নতুন স্টাফ / সাব-মালিক যোগ করুন</span>
@@ -774,13 +874,13 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
           </div>
 
           {/* Staff Table */}
-          <div className="bg-white border border-slate-200 rounded-lg overflow-hidden shadow-xs">
-            <div className="p-4 border-b border-slate-200 flex items-center justify-between">
+          <div className="bg-[#112620] border border-emerald-800/50 rounded-2xl overflow-hidden shadow-sm">
+            <div className="p-4 border-b border-emerald-800/50 flex items-center justify-between">
               <div>
-                <h3 className="text-sm font-bold text-slate-900">
+                <h3 className="text-sm font-bold text-white">
                   স্টাফ তালিকা ও দায়িত্ব বন্টন
                 </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
+                <p className="text-xs text-emerald-200/65 mt-0.5">
                   প্রধান মালিক (Mandatory) স্থায়ী থাকবেন। সাব-মালিক ও সকল স্টাফদের ভূমিকা পরিবর্তন বা মুছে ফেলা যাবে।
                 </p>
               </div>
@@ -788,7 +888,7 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
 
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
-                <thead className="bg-slate-50 border-b border-slate-200 font-semibold text-slate-600">
+                <thead className="bg-[#0E201B] border-b border-emerald-800/50 font-semibold text-emerald-200/75">
                   <tr>
                     <th className="py-2.5 px-4">নাম ও পদবী</th>
                     <th className="py-2.5 px-3">মোবাইল ও ইমেইল</th>
@@ -798,7 +898,7 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
                     <th className="py-2.5 px-4 text-right">অ্যাকশন</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-emerald-800/40">
                   {staffList.map((st) => {
                     const isMand = isMandatoryOwner(st);
                     const isSub = st.roleTitle === 'sub_owner';
@@ -812,26 +912,26 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
                     return (
                       <tr
                         key={st.id}
-                        className={`hover:bg-slate-50/80 transition-colors ${
-                          isCurrent ? 'bg-teal-50/40' : ''
+                        className={`hover:bg-[#17362D] transition-colors ${
+                          isCurrent ? 'bg-[#153D32]/50' : ''
                         }`}
                       >
                         <td className="py-3 px-4">
-                          <div className="flex items-center gap-2">
-                            <span className="font-bold text-slate-900 text-sm">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-bold text-white text-sm">
                               {isMand ? 'Owner' : st.name}
                             </span>
                             {isMand ? (
-                              <span className="px-2 py-0.5 text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300 rounded-full flex items-center gap-1">
-                                <ShieldCheck className="w-3 h-3 text-amber-700" />
+                              <span className="px-2 py-0.5 text-[10px] font-bold bg-amber-950/70 text-amber-300 border border-amber-700/50 rounded-full flex items-center gap-1">
+                                <ShieldCheck className="w-3 h-3 text-amber-400" />
                                 <span>প্রধান মালিক (স্থায়ী)</span>
                               </span>
                             ) : isSub ? (
-                              <span className="px-2 py-0.5 text-[10px] font-bold bg-indigo-100 text-indigo-900 border border-indigo-300 rounded-full">
+                              <span className="px-2 py-0.5 text-[10px] font-bold bg-[#153D32] text-[#45EBBE] border border-emerald-700/50 rounded-full">
                                 সাব-মালিক (Sub Owner)
                               </span>
                             ) : (
-                              <span className="px-1.5 py-0.5 text-[10px] font-semibold bg-slate-100 text-slate-700 rounded">
+                              <span className="px-2 py-0.5 text-[10px] font-semibold bg-[#0E201B] text-emerald-200 border border-emerald-800/50 rounded">
                                 {st.roleTitle}
                               </span>
                             )}
@@ -839,43 +939,43 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
                         </td>
 
                         <td className="py-3 px-3">
-                          <div className="font-mono text-slate-800">{st.phone}</div>
+                          <div className="font-mono tabular-nums text-emerald-100">{st.phone}</div>
                           {st.email && (
-                            <div className="text-[11px] text-slate-500 font-mono truncate max-w-[160px]">
+                            <div className="text-[11px] text-emerald-200/60 font-mono truncate max-w-[160px]">
                               {st.email}
                             </div>
                           )}
                         </td>
 
                         <td className="py-3 px-3">
-                          <div className="flex items-center gap-1 font-mono">
+                          <div className="flex items-center gap-1 font-mono text-emerald-100">
                             <span>{visiblePasswords[st.id] ? st.password || '••••••' : '••••••••'}</span>
                             <button
                               type="button"
                               onClick={() => toggleTablePassword(st.id)}
-                              className="p-1 text-slate-400 hover:text-slate-600 rounded cursor-pointer"
+                              className="p-1 text-emerald-300/60 hover:text-white rounded cursor-pointer"
                             >
                               {visiblePasswords[st.id] ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
                             </button>
                             <button
                               type="button"
                               onClick={() => handleCopyStaffCredentials(st)}
-                              className="p-1 text-slate-400 hover:text-teal-700 rounded cursor-pointer"
+                              className="p-1 text-emerald-300/60 hover:text-[#3BE5B9] rounded cursor-pointer"
                               title="লগইন তথ্য কপি করুন"
                             >
-                              <Copy className="w-3 h-3" />
+                              {copiedStaffId === st.id ? <Check className="w-3 h-3 text-[#3BE5B9]" /> : <Copy className="w-3 h-3" />}
                             </button>
                           </div>
                         </td>
 
-                        <td className="py-3 px-3 text-slate-600">
+                        <td className="py-3 px-3 text-emerald-100/80">
                           <div>{st.counterName}</div>
-                          <div className="text-[11px] text-slate-400">{st.shift}</div>
+                          <div className="text-[11px] text-emerald-200/55">{st.shift}</div>
                         </td>
 
-                        <td className="py-3 px-3 text-right font-mono">
-                          <div className="font-bold text-slate-900">৳{perf.totalSaleAmount.toFixed(0)}</div>
-                          <div className="text-[11px] text-slate-500">{perf.memoCount} মেমো</div>
+                        <td className="py-3 px-3 text-right font-mono tabular-nums">
+                          <div className="font-bold text-white">৳{perf.totalSaleAmount.toFixed(0)}</div>
+                          <div className="text-[11px] text-emerald-200/60">{perf.memoCount} মেমো</div>
                         </td>
 
                         <td className="py-3 px-4 text-right">
@@ -884,7 +984,7 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
                               <button
                                 type="button"
                                 onClick={() => onSelectActiveStaff(st)}
-                                className="px-2.5 py-1 bg-teal-50 hover:bg-teal-100 text-teal-800 font-semibold rounded text-xs cursor-pointer"
+                                className="px-2.5 py-1 bg-[#153D32] hover:bg-[#1B4E40] text-[#45EBBE] border border-emerald-700/50 font-semibold rounded text-xs cursor-pointer whitespace-nowrap shrink-0"
                               >
                                 সক্রিয় করুন
                               </button>
@@ -893,25 +993,43 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
                             <button
                               type="button"
                               onClick={() => openEditStaffModal(st)}
-                              className="p-1.5 text-slate-600 hover:bg-slate-100 rounded cursor-pointer"
+                              className="p-1.5 text-emerald-200/80 hover:bg-[#15322A] hover:text-white rounded cursor-pointer"
                               title="তথ্য পরিবর্তন করুন"
                             >
                               <Edit3 className="w-3.5 h-3.5" />
                             </button>
 
                             {!isMand && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (confirm(`আপনি কি সত্যিই ${st.name}-কে মুছে ফেলতে চান?`)) {
-                                    onDeleteStaffMember(st.id);
-                                  }
-                                }}
-                                className="p-1.5 text-rose-600 hover:bg-rose-50 rounded cursor-pointer"
-                                title="মুছে ফেলুন"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
+                              confirmDeleteStaffId === st.id ? (
+                                <div className="inline-flex items-center gap-1 bg-rose-950/90 border border-rose-700/60 rounded px-1.5 py-0.5">
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      await onDeleteStaffMember(st.id);
+                                      setConfirmDeleteStaffId(null);
+                                    }}
+                                    className="text-[10px] font-bold text-rose-200 hover:text-white px-1 cursor-pointer whitespace-nowrap"
+                                  >
+                                    নিশ্চিত মুছুন
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteStaffId(null)}
+                                    className="text-[10px] text-emerald-200/70 hover:text-white px-1 cursor-pointer"
+                                  >
+                                    বাতিল
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteStaffId(st.id)}
+                                  className="p-1.5 text-rose-400 hover:bg-rose-950/70 rounded cursor-pointer"
+                                  title="মুছে ফেলুন"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )
                             )}
                           </div>
                         </td>
@@ -925,15 +1043,259 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
         </div>
       )}
 
+      {/* TAB 1B: SUPPLIER PHARMACIES (সাপ্লায়ার ফার্মেসী — সকল কোম্পানির ঔষধ বিক্রি করে) */}
+      {activeTab === 'suppliers' && (
+        <div className="space-y-5">
+          <div className="bg-[#112620] border border-emerald-800/50 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <Truck className="w-4 h-4 text-[#3BE5B9]" />
+                <h3 className="font-bold text-sm text-white">
+                  সাপ্লায়ার ফার্মেসী তালিকা (সকল কোম্পানির ঔষধ)
+                </h3>
+              </div>
+              <p className="text-emerald-200/70 text-xs">
+                একাধিক সাপ্লায়ার ফার্মেসী যুক্ত করুন যারা সকল কোম্পানির ঔষধ সরবরাহ করে। মোবাইল বা হোয়াটসঅ্যাপ নম্বরে ক্লিক করে সরাসরি কল বা WhatsApp মেসেজ পাঠাতে পারবেন।
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={openNewSupplierModal}
+              className="px-4 py-2 bg-[#24CFA4] hover:bg-[#1EC097] text-[#042A21] text-xs font-extrabold rounded-xl flex items-center gap-1.5 self-start sm:self-auto cursor-pointer shadow-xs whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              <span>+ নতুন সাপ্লায়ার ফার্মেসী যোগ</span>
+            </button>
+          </div>
+
+          <div className="relative">
+            <Search className="w-4 h-4 text-emerald-300/60 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={supplierSearch}
+              onChange={(e) => setSupplierSearch(e.target.value)}
+              placeholder="সাপ্লায়ার ফার্মেসীর নাম, মোবাইল বা WhatsApp নম্বর দিয়ে খুঁজুন..."
+              className="w-full pl-10 pr-9 py-2.5 text-xs bg-[#0A1915] border border-emerald-800/70 text-white placeholder:text-emerald-200/40 rounded-xl focus:border-[#24CFA4] focus:outline-none"
+            />
+            {supplierSearch && (
+              <button
+                type="button"
+                onClick={() => setSupplierSearch('')}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-emerald-300/60 hover:text-white cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+
+          {filteredSupplierPharmacies.length === 0 ? (
+            <div className="bg-[#112620] border border-emerald-800/50 rounded-2xl p-8 text-center space-y-3">
+              <Truck className="w-10 h-10 text-[#3BE5B9]/70 mx-auto" />
+              <div className="text-sm font-bold text-white">
+                {supplierPharmacies.length === 0
+                  ? 'এখনো কোনো সাপ্লায়ার ফার্মেসী যোগ করা হয়নি'
+                  : 'সার্চের সাথে মিলে যাওয়া সাপ্লায়ার ফার্মেসী পাওয়া যায়নি'}
+              </div>
+              <p className="text-xs text-emerald-200/65 max-w-md mx-auto">
+                বড় পাইকারি বা রিটেইল সাপ্লায়ার ফার্মেসী (যারা সকল কোম্পানির ঔষধ দেয়) যোগ করে রাখলে ক্রয় চালানে এক ক্লিকেই সিলেক্ট ও WhatsApp-এ অর্ডার পাঠানো যাবে।
+              </p>
+              <button
+                type="button"
+                onClick={openNewSupplierModal}
+                className="px-4 py-2 bg-[#24CFA4] hover:bg-[#1EC097] text-[#042A21] text-xs font-extrabold rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>প্রথম সাপ্লায়ার ফার্মেসী যোগ করুন</span>
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {filteredSupplierPharmacies.map((sp) => {
+                const telHref = getTelHref(sp.phone);
+                const waNumber = sp.whatsappNumber || sp.phone;
+                const waHref = getWhatsAppChatHref(
+                  waNumber,
+                  `আসসালামু আলাইকুম ${sp.name}, ${shopProfile.shopName || 'ইকবাল ফার্মেসী'} থেকে ঔষধের অর্ডার/তথ্যের জন্য যোগাযোগ করছি।`
+                );
+
+                return (
+                  <div
+                    key={sp.id}
+                    className="bg-[#112620] border border-emerald-800/50 hover:border-[#24CFA4]/60 rounded-2xl p-4 shadow-sm flex flex-col justify-between gap-3 transition-colors"
+                  >
+                    <div className="space-y-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-start gap-2.5 min-w-0">
+                          <div className="w-9 h-9 rounded-xl bg-[#153D32] border border-emerald-700/50 text-[#45EBBE] flex items-center justify-center shrink-0">
+                            <Store className="w-4 h-4" />
+                          </div>
+                          <div className="min-w-0">
+                            <h4 className="font-bold text-white text-sm truncate">{sp.name}</h4>
+                            <span className="inline-block mt-0.5 px-2 py-0.5 text-[10px] font-bold bg-[#153D32] text-[#45EBBE] border border-emerald-700/50 rounded-full">
+                              সকল কোম্পানির ঔষধ
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => openEditSupplierModal(sp)}
+                            className="p-1.5 text-emerald-200/80 hover:bg-[#15322A] hover:text-white rounded-lg cursor-pointer"
+                            title="তথ্য পরিবর্তন করুন"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+                          {onDeleteSupplierPharmacy && (
+                            confirmDeleteSupplierId === sp.id ? (
+                              <div className="inline-flex items-center gap-1 bg-rose-950/90 border border-rose-700/60 rounded-lg px-1.5 py-0.5">
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    await onDeleteSupplierPharmacy(sp.id);
+                                    setConfirmDeleteSupplierId(null);
+                                  }}
+                                  className="text-[10px] font-bold text-rose-200 hover:text-white px-1 cursor-pointer"
+                                >
+                                  মুছুন
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteSupplierId(null)}
+                                  className="text-[10px] text-emerald-200/70 hover:text-white px-1 cursor-pointer"
+                                >
+                                  না
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteSupplierId(sp.id)}
+                                className="p-1.5 text-rose-400 hover:bg-rose-950/70 rounded-lg cursor-pointer"
+                                title="সাপ্লায়ার মুছুন"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5 pt-2 border-t border-emerald-800/40 text-xs">
+                        {sp.address && (
+                          <div className="flex items-center gap-1.5 text-emerald-200/75">
+                            <MapPin className="w-3.5 h-3.5 text-emerald-400/70 shrink-0" />
+                            <span className="truncate">{sp.address}</span>
+                          </div>
+                        )}
+                        {sp.phone && (
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-emerald-200/60 flex items-center gap-1.5">
+                              <Phone className="w-3.5 h-3.5 text-emerald-400/70 shrink-0" />
+                              <span>মোবাইল:</span>
+                            </span>
+                            {telHref ? (
+                              <a
+                                href={telHref}
+                                className="font-mono tabular-nums font-bold text-[#45EBBE] hover:underline"
+                              >
+                                {sp.phone}
+                              </a>
+                            ) : (
+                              <span className="font-mono text-emerald-100">{sp.phone}</span>
+                            )}
+                          </div>
+                        )}
+                        {waNumber && (
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-emerald-200/60 flex items-center gap-1.5">
+                              <MessageCircle className="w-3.5 h-3.5 text-[#25D366] shrink-0" />
+                              <span>হোয়াটসঅ্যাপ:</span>
+                            </span>
+                            {waHref ? (
+                              <a
+                                href={waHref}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="font-mono tabular-nums font-bold text-[#25D366] hover:underline"
+                              >
+                                {waNumber}
+                              </a>
+                            ) : (
+                              <span className="font-mono text-emerald-100">{waNumber}</span>
+                            )}
+                          </div>
+                        )}
+                        {sp.notes && (
+                          <div className="text-[11px] text-emerald-200/60 bg-[#0E201B] border border-emerald-800/40 rounded-lg px-2.5 py-1.5">
+                            {sp.notes}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 pt-2 border-t border-emerald-800/40">
+                      {telHref ? (
+                        <a
+                          href={telHref}
+                          className="px-3 py-2 text-xs font-bold text-emerald-100 bg-[#15322A] hover:bg-[#1B4237] border border-emerald-800/60 rounded-xl flex items-center justify-center gap-1.5 whitespace-nowrap"
+                        >
+                          <Phone className="w-3.5 h-3.5 text-[#3BE5B9]" />
+                          <span>কল করুন</span>
+                        </a>
+                      ) : (
+                        <span className="px-3 py-2 text-xs text-emerald-200/40 bg-[#0E201B] border border-emerald-800/40 rounded-xl text-center">
+                          মোবাইল নেই
+                        </span>
+                      )}
+
+                      {waHref ? (
+                        <a
+                          href={waHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="px-3 py-2 text-xs font-extrabold text-white bg-[#25D366] hover:bg-[#1ebe5d] rounded-xl flex items-center justify-center gap-1.5 whitespace-nowrap shadow-2xs"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" />
+                          <span>WhatsApp মেসেজ</span>
+                        </a>
+                      ) : (
+                        <span className="px-3 py-2 text-xs text-emerald-200/40 bg-[#0E201B] border border-emerald-800/40 rounded-xl text-center">
+                          WhatsApp নেই
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* TAB 2: MULTI-INSTITUTION / BRANCHES MANAGEMENT */}
       {activeTab === 'branches' && (
-        <div className="space-y-6">
-          <div className="bg-indigo-50 border border-indigo-200 rounded-lg p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-indigo-950">
+        <div className="space-y-5">
+          {branchNotice && (
+            <div className="p-3 rounded-xl bg-amber-950/75 border border-amber-700/60 text-amber-200 text-xs font-semibold flex items-center justify-between">
+              <span>{branchNotice}</span>
+              <button
+                type="button"
+                onClick={() => setBranchNotice(null)}
+                className="text-amber-300 hover:text-white cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+          )}
+
+          <div className="bg-[#112620] border border-emerald-800/50 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
             <div>
-              <h3 className="font-bold text-sm text-indigo-900">
+              <h3 className="font-bold text-sm text-white">
                 বিভিন্ন প্রতিষ্ঠান ও শাখা ব্যবস্থাপনা (Multi-Branch Management)
               </h3>
-              <p className="text-indigo-700 text-xs mt-0.5">
+              <p className="text-emerald-200/70 text-xs mt-0.5">
                 আপনার ফার্মেসীর অধীনে বিভিন্ন শাখা, পয়েন্ট বা চেম্বার তৈরি করুন। সক্রিয় শাখা নির্বাচন করলে মেমোতে স্বয়ংক্রিয়ভাবে সেই প্রতিষ্ঠানের সিল ও নাম যুক্ত হবে।
               </p>
             </div>
@@ -941,7 +1303,7 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
             <button
               type="button"
               onClick={openNewBranchModal}
-              className="px-4 py-2 bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-semibold rounded-md flex items-center gap-1.5 self-start sm:self-auto cursor-pointer shadow-xs"
+              className="px-4 py-2 bg-[#24CFA4] hover:bg-[#1EC097] text-[#042A21] text-xs font-extrabold rounded-xl flex items-center gap-1.5 self-start sm:self-auto cursor-pointer shadow-xs whitespace-nowrap shrink-0"
             >
               <Plus className="w-4 h-4" />
               <span>নতুন শাখা / প্রতিষ্ঠান যোগ করুন</span>
@@ -954,54 +1316,54 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
               return (
                 <div
                   key={br.id}
-                  className={`bg-white border rounded-xl p-5 shadow-xs transition-all relative flex flex-col justify-between ${
-                    isActive ? 'border-indigo-600 ring-2 ring-indigo-500/20' : 'border-slate-200 hover:border-slate-300'
+                  className={`bg-[#112620] border rounded-2xl p-5 shadow-sm transition-all relative flex flex-col justify-between ${
+                    isActive ? 'border-[#24CFA4] ring-2 ring-[#24CFA4]/20' : 'border-emerald-800/50 hover:border-emerald-700'
                   }`}
                 >
                   <div className="space-y-2">
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex items-center gap-2">
-                        <Store className="w-5 h-5 text-indigo-700 shrink-0" />
+                        <Store className="w-5 h-5 text-[#3BE5B9] shrink-0" />
                         <div>
-                          <h4 className="font-bold text-slate-900 text-sm">{br.name}</h4>
-                          <span className="text-[10px] font-mono text-slate-500">{br.branchCode}</span>
+                          <h4 className="font-bold text-white text-sm">{br.name}</h4>
+                          <span className="text-[10px] font-mono text-emerald-200/60">{br.branchCode}</span>
                         </div>
                       </div>
                       {isActive && (
-                        <span className="px-2 py-0.5 text-[10px] font-bold bg-emerald-100 text-emerald-800 rounded-full border border-emerald-300">
+                        <span className="px-2 py-0.5 text-[10px] font-bold bg-[#153D32] text-[#45EBBE] rounded-full border border-emerald-700/50">
                           সক্রিয় শাখা
                         </span>
                       )}
                     </div>
 
-                    <div className="text-xs text-slate-600 space-y-1 pt-1 border-t border-slate-100">
+                    <div className="text-xs text-emerald-200/75 space-y-1 pt-2 border-t border-emerald-800/40">
                       <div className="flex items-center gap-1.5">
-                        <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                        <MapPin className="w-3.5 h-3.5 text-emerald-400/60 shrink-0" />
                         <span className="truncate">{br.address || 'ঠিকানা নির্ধারিত নেই'}</span>
                       </div>
                       <div className="flex items-center gap-1.5">
-                        <Phone className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                        <span className="font-mono">{br.phone || 'মোবাইল নেই'}</span>
+                        <Phone className="w-3.5 h-3.5 text-emerald-400/60 shrink-0" />
+                        <span className="font-mono tabular-nums">{br.phone || 'মোবাইল নেই'}</span>
                       </div>
                       {br.drugLicenseNo && (
-                        <div className="text-[11px] text-slate-500">
-                          ড্রাগ লাইসেন্স: <strong className="font-mono">{br.drugLicenseNo}</strong>
+                        <div className="text-[11px] text-emerald-200/60">
+                          ড্রাগ লাইসেন্স: <strong className="font-mono text-emerald-100">{br.drugLicenseNo}</strong>
                         </div>
                       )}
                     </div>
                   </div>
 
-                  <div className="pt-4 mt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+                  <div className="pt-4 mt-3 border-t border-emerald-800/40 flex items-center justify-between gap-2">
                     {!isActive ? (
                       <button
                         type="button"
                         onClick={() => handleSetActiveBranch(br.id)}
-                        className="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold rounded-md cursor-pointer transition-colors"
+                        className="px-3 py-1.5 bg-[#153D32] hover:bg-[#1B4E40] text-[#45EBBE] border border-emerald-700/50 font-semibold rounded-lg text-xs cursor-pointer whitespace-nowrap"
                       >
                         সক্রিয় শাখা করুন
                       </button>
                     ) : (
-                      <span className="text-xs text-emerald-700 font-semibold flex items-center gap-1">
+                      <span className="text-xs text-[#3BE5B9] font-semibold flex items-center gap-1">
                         <Check className="w-3.5 h-3.5" /> ইনভয়েসে ব্যবহৃত হচ্ছে
                       </span>
                     )}
@@ -1010,20 +1372,39 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
                       <button
                         type="button"
                         onClick={() => openEditBranchModal(br)}
-                        className="p-1.5 text-slate-600 hover:bg-slate-100 rounded cursor-pointer"
+                        className="p-1.5 text-emerald-200/80 hover:bg-[#15322A] hover:text-white rounded cursor-pointer"
                         title="সম্পাদনা করুন"
                       >
                         <Edit3 className="w-4 h-4" />
                       </button>
                       {branches.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteBranch(br.id)}
-                          className="p-1.5 text-rose-600 hover:bg-rose-50 rounded cursor-pointer"
-                          title="শাখা মুছুন"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                        confirmDeleteBranchId === br.id ? (
+                          <div className="inline-flex items-center gap-1 bg-rose-950/90 border border-rose-700/60 rounded px-1.5 py-0.5">
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteBranch(br.id)}
+                              className="text-[10px] font-bold text-rose-200 hover:text-white px-1 cursor-pointer"
+                            >
+                              মুছুন
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteBranchId(null)}
+                              className="text-[10px] text-emerald-200/70 hover:text-white px-1 cursor-pointer"
+                            >
+                              না
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteBranchId(br.id)}
+                            className="p-1.5 text-rose-400 hover:bg-rose-950/70 rounded cursor-pointer"
+                            title="শাখা মুছুন"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )
                       )}
                     </div>
                   </div>
@@ -1038,20 +1419,20 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
       {activeTab === 'invoice_designer' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Left 6 Cols: Customization Form */}
-          <div className="lg:col-span-6 bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-4">
+          <div className="lg:col-span-6 bg-[#112620] border border-emerald-800/50 rounded-2xl p-5 shadow-sm space-y-4">
             <div>
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <Stamp className="w-4 h-4 text-emerald-700" />
+              <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                <Stamp className="w-4 h-4 text-[#3BE5B9]" />
                 <span>ক্রয় ও বিক্রয় ইনভয়েস এবং সিল কাস্টমাইজেশন</span>
               </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
+              <p className="text-xs text-emerald-200/65 mt-0.5">
                 ইনভয়েসের হেডার, সিল, স্লোগান, ঠিকানা ও শর্তাবলী আপনার পছন্দমতো সাজিয়ে নিন
               </p>
             </div>
 
             <form onSubmit={handleSaveInvoiceCustomization} className="space-y-3.5">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label className="block text-xs font-semibold text-emerald-200/80 mb-1">
                   প্রতিষ্ঠানের নাম / ইনভয়েস হেডার *
                 </label>
                 <input
@@ -1060,12 +1441,12 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
                   value={invoiceSettings.invoiceTitle || ''}
                   onChange={(e) => setInvoiceSettings({ ...invoiceSettings, invoiceTitle: e.target.value })}
                   placeholder="যেমন: ইকবাল ফার্মেসী"
-                  className="w-full px-3 py-2 text-xs border border-slate-200 rounded-md font-semibold text-slate-900"
+                  className="w-full px-3 py-2 text-xs bg-[#0A1915] border border-emerald-800/70 rounded-xl font-semibold text-white placeholder:text-emerald-200/40 focus:border-[#24CFA4] focus:outline-none"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label className="block text-xs font-semibold text-emerald-200/80 mb-1">
                   স্লোগান / ট্যাগলাইন
                 </label>
                 <input
@@ -1073,13 +1454,13 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
                   value={invoiceSettings.tagline || ''}
                   onChange={(e) => setInvoiceSettings({ ...invoiceSettings, tagline: e.target.value })}
                   placeholder="যেমন: সুলভ মূল্যে জেনুইন ঔষধের বিশ্বস্ত প্রতিষ্ঠান"
-                  className="w-full px-3 py-2 text-xs border border-slate-200 rounded-md text-slate-800"
+                  className="w-full px-3 py-2 text-xs bg-[#0A1915] border border-emerald-800/70 rounded-xl text-white placeholder:text-emerald-200/40 focus:border-[#24CFA4] focus:outline-none"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label className="block text-xs font-semibold text-emerald-200/80 mb-1">
                     মোবাইল নম্বর / হটলাইন
                   </label>
                   <input
@@ -1087,11 +1468,11 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
                     value={invoiceSettings.phone || ''}
                     onChange={(e) => setInvoiceSettings({ ...invoiceSettings, phone: e.target.value })}
                     placeholder="01812-358839"
-                    className="w-full px-3 py-2 text-xs border border-slate-200 rounded-md font-mono"
+                    className="w-full px-3 py-2 text-xs bg-[#0A1915] border border-emerald-800/70 rounded-xl font-mono text-white placeholder:text-emerald-200/40 focus:border-[#24CFA4] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label className="block text-xs font-semibold text-emerald-200/80 mb-1">
                     ড্রাগ লাইসেন্স নং
                   </label>
                   <input
@@ -1099,13 +1480,13 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
                     value={invoiceSettings.licenseNo || ''}
                     onChange={(e) => setInvoiceSettings({ ...invoiceSettings, licenseNo: e.target.value })}
                     placeholder="DGDA-12904"
-                    className="w-full px-3 py-2 text-xs border border-slate-200 rounded-md font-mono"
+                    className="w-full px-3 py-2 text-xs bg-[#0A1915] border border-emerald-800/70 rounded-xl font-mono text-white placeholder:text-emerald-200/40 focus:border-[#24CFA4] focus:outline-none"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label className="block text-xs font-semibold text-emerald-200/80 mb-1">
                   প্রতিষ্ঠানের পূর্ণাঙ্গ ঠিকানা
                 </label>
                 <textarea
@@ -1113,40 +1494,40 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
                   value={invoiceSettings.address || ''}
                   onChange={(e) => setInvoiceSettings({ ...invoiceSettings, address: e.target.value })}
                   placeholder="যেমন: নতুনহাট, চন্দ্রগঞ্জ, লক্ষ্মীপুর"
-                  className="w-full px-3 py-2 text-xs border border-slate-200 rounded-md text-slate-800"
+                  className="w-full px-3 py-2 text-xs bg-[#0A1915] border border-emerald-800/70 rounded-xl text-white placeholder:text-emerald-200/40 focus:border-[#24CFA4] focus:outline-none"
                 />
               </div>
 
               {/* Shop Logo & Seal Uploads */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 bg-teal-50/50 border border-teal-200/70 rounded-lg">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 bg-[#0E201B] border border-emerald-800/50 rounded-xl">
                 {/* Logo Upload */}
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-bold text-slate-800">
+                  <label className="block text-xs font-bold text-emerald-100">
                     দোকানের লোগো (Shop Logo)
                   </label>
                   {invoiceSettings.logoImageDataUrl ? (
-                    <div className="flex items-center gap-3 bg-white p-2 border border-slate-200 rounded-md">
+                    <div className="flex items-center gap-3 bg-[#0A1915] p-2 border border-emerald-800/60 rounded-lg">
                       <img
                         src={invoiceSettings.logoImageDataUrl}
                         alt="Shop Logo Preview"
-                        className="w-12 h-12 object-contain rounded border border-slate-100 bg-slate-50"
+                        className="w-12 h-12 object-contain rounded border border-emerald-800/40 bg-white"
                       />
                       <div className="flex-1 min-w-0">
-                        <div className="text-[11px] font-semibold text-emerald-800">লোগো আপলোড করা হয়েছে ✓</div>
+                        <div className="text-[11px] font-semibold text-[#3BE5B9]">লোগো আপলোড করা হয়েছে ✓</div>
                         <button
                           type="button"
                           onClick={() => setInvoiceSettings({ ...invoiceSettings, logoImageDataUrl: undefined })}
-                          className="mt-1 text-[10px] text-red-600 hover:text-red-800 font-semibold cursor-pointer"
+                          className="mt-1 text-[10px] text-rose-400 hover:text-rose-300 font-semibold cursor-pointer"
                         >
                           লোগো মুছে ফেলুন
                         </button>
                       </div>
                     </div>
                   ) : (
-                    <label className="flex flex-col items-center justify-center p-3 border-2 border-dashed border-teal-300 hover:border-teal-500 rounded-md bg-white cursor-pointer transition-colors text-center">
-                      <Upload className="w-5 h-5 text-teal-600 mb-1" />
-                      <span className="text-[11px] font-semibold text-teal-900">লোগো ছবি নির্বাচন করুন</span>
-                      <span className="text-[9.5px] text-slate-500">PNG, JPG (সর্বোচ্চ 2MB)</span>
+                    <label className="flex flex-col items-center justify-center p-3 border-2 border-dashed border-emerald-700/60 hover:border-[#24CFA4] rounded-lg bg-[#0A1915] cursor-pointer transition-colors text-center">
+                      <Upload className="w-5 h-5 text-[#3BE5B9] mb-1" />
+                      <span className="text-[11px] font-semibold text-emerald-100">লোগো ছবি নির্বাচন করুন</span>
+                      <span className="text-[9.5px] text-emerald-200/55">PNG, JPG (সর্বোচ্চ 2MB)</span>
                       <input
                         type="file"
                         accept="image/*"
@@ -1159,32 +1540,32 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
 
                 {/* Seal Image Upload */}
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-bold text-slate-800">
-                    দোকানের অফিসিয়াল সিল ছবি (Official Seal Stamp Image)
+                  <label className="block text-xs font-bold text-emerald-100">
+                    দোকানের অফিসিয়াল সিল ছবি (Official Seal Stamp)
                   </label>
                   {invoiceSettings.sealImageDataUrl ? (
-                    <div className="flex items-center gap-3 bg-white p-2 border border-slate-200 rounded-md">
+                    <div className="flex items-center gap-3 bg-[#0A1915] p-2 border border-emerald-800/60 rounded-lg">
                       <img
                         src={invoiceSettings.sealImageDataUrl}
                         alt="Seal Preview"
-                        className="w-12 h-12 object-contain rounded border border-slate-100 bg-slate-50"
+                        className="w-12 h-12 object-contain rounded border border-emerald-800/40 bg-white"
                       />
                       <div className="flex-1 min-w-0">
-                        <div className="text-[11px] font-semibold text-emerald-800">সিল আপলোড করা হয়েছে ✓</div>
+                        <div className="text-[11px] font-semibold text-[#3BE5B9]">সিল আপলোড করা হয়েছে ✓</div>
                         <button
                           type="button"
                           onClick={() => setInvoiceSettings({ ...invoiceSettings, sealImageDataUrl: undefined })}
-                          className="mt-1 text-[10px] text-red-600 hover:text-red-800 font-semibold cursor-pointer"
+                          className="mt-1 text-[10px] text-rose-400 hover:text-rose-300 font-semibold cursor-pointer"
                         >
                           সিল ছবি মুছে ফেলুন
                         </button>
                       </div>
                     </div>
                   ) : (
-                    <label className="flex flex-col items-center justify-center p-3 border-2 border-dashed border-indigo-300 hover:border-indigo-500 rounded-md bg-white cursor-pointer transition-colors text-center">
-                      <Stamp className="w-5 h-5 text-indigo-600 mb-1" />
-                      <span className="text-[11px] font-semibold text-indigo-900">সিল বা স্ট্যাম্প ইমেজ নির্বাচন করুন</span>
-                      <span className="text-[9.5px] text-slate-500">স্বচ্ছ PNG বা রাবার সিল স্ক্যান</span>
+                    <label className="flex flex-col items-center justify-center p-3 border-2 border-dashed border-emerald-700/60 hover:border-[#24CFA4] rounded-lg bg-[#0A1915] cursor-pointer transition-colors text-center">
+                      <Stamp className="w-5 h-5 text-[#3BE5B9] mb-1" />
+                      <span className="text-[11px] font-semibold text-emerald-100">সিল বা স্ট্যাম্প ইমেজ নির্বাচন করুন</span>
+                      <span className="text-[9.5px] text-emerald-200/55">স্বচ্ছ PNG বা রাবার সিল স্ক্যান</span>
                       <input
                         type="file"
                         accept="image/*"
@@ -1197,17 +1578,17 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
               </div>
 
               {/* Official Seal Settings */}
-              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-lg space-y-3">
-                <div className="font-bold text-xs text-slate-900 flex items-center justify-between">
+              <div className="p-3.5 bg-[#0E201B] border border-emerald-800/50 rounded-xl space-y-3">
+                <div className="font-bold text-xs text-white flex items-center justify-between">
                   <span className="flex items-center gap-1.5">
-                    <Stamp className="w-3.5 h-3.5 text-emerald-700" />
+                    <Stamp className="w-3.5 h-3.5 text-[#3BE5B9]" />
                     <span>অফিসিয়াল সিল ও স্ট্যাম্প সেটিংস</span>
                   </span>
                 </div>
 
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                    <label className="block text-[11px] font-semibold text-emerald-200/80 mb-1">
                       সিল টাইপ (Seal Type)
                     </label>
                     <select
@@ -1226,7 +1607,7 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
                               : invoiceSettings.customSealText || 'অনুমোদিত সিল',
                         })
                       }
-                      className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-md bg-white"
+                      className="w-full px-2.5 py-1.5 text-xs border border-emerald-800/70 rounded-lg bg-[#0A1915] text-white focus:border-[#24CFA4] focus:outline-none"
                     >
                       <option value="paid">PAID / পরিশোধিত</option>
                       <option value="cash_received">নগদ আদায়কৃত (Cash Received)</option>
@@ -1236,7 +1617,7 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                    <label className="block text-[11px] font-semibold text-emerald-200/80 mb-1">
                       সিলের লেখা (Seal Stamp Text)
                     </label>
                     <input
@@ -1244,14 +1625,14 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
                       value={invoiceSettings.customSealText || 'PAID · পরিশোধিত'}
                       onChange={(e) => setInvoiceSettings({ ...invoiceSettings, customSealText: e.target.value })}
                       placeholder="যেমন: PAID, পরিশোধিত"
-                      className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-md font-semibold text-emerald-800"
+                      className="w-full px-2.5 py-1.5 text-xs bg-[#0A1915] border border-emerald-800/70 rounded-lg font-semibold text-[#45EBBE] focus:border-[#24CFA4] focus:outline-none"
                     />
                   </div>
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label className="block text-xs font-semibold text-emerald-200/80 mb-1">
                   ফুটার শর্তাবলী ও পরিবর্তন নির্দেশিকা
                 </label>
                 <textarea
@@ -1259,19 +1640,19 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
                   value={invoiceSettings.termsAndConditions || ''}
                   onChange={(e) => setInvoiceSettings({ ...invoiceSettings, termsAndConditions: e.target.value })}
                   placeholder="যেমন: বিক্রিত ঔষধ ৭ দিনের মধ্যে ক্যাশ মেমোসহ পরিবর্তনযোগ্য (ফ্রিজের ঔষধ ব্যতীত)।"
-                  className="w-full px-3 py-2 text-xs border border-slate-200 rounded-md text-slate-700"
+                  className="w-full px-3 py-2 text-xs bg-[#0A1915] border border-emerald-800/70 rounded-xl text-white placeholder:text-emerald-200/40 focus:border-[#24CFA4] focus:outline-none"
                 />
               </div>
 
               <div className="flex items-center justify-between pt-2">
-                <span className="text-xs text-emerald-700 font-semibold">
+                <span className="text-xs text-[#3BE5B9] font-semibold">
                   {invoiceSettingsSaved ? 'সেটিংস সফলভাবে সংরক্ষিত হয়েছে! ✓' : ''}
                 </span>
 
                 <button
                   type="submit"
                   disabled={savingInvoiceSettings}
-                  className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold rounded-md flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-50"
+                  className="px-4 py-2 bg-[#24CFA4] hover:bg-[#1EC097] text-[#042A21] text-xs font-extrabold rounded-xl flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-50"
                 >
                   <Check className="w-4 h-4" />
                   <span>{savingInvoiceSettings ? 'সংরক্ষণ হচ্ছে...' : 'ইনভয়েস সেটিংস সেভ করুন'}</span>
@@ -1283,17 +1664,17 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
           {/* Right 6 Cols: Live Interactive Invoice Preview */}
           <div className="lg:col-span-6 space-y-3">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-800 flex items-center gap-1">
-                <Printer className="w-3.5 h-3.5 text-slate-600" />
+              <span className="text-xs font-bold text-white flex items-center gap-1.5">
+                <Printer className="w-3.5 h-3.5 text-[#3BE5B9]" />
                 <span>লাইভ ইনভয়েস প্রিভিউ</span>
               </span>
 
-              <div className="flex bg-slate-100 p-0.5 rounded-md border border-slate-200">
+              <div className="flex bg-[#0B1F1A] p-1 rounded-xl border border-emerald-800/50 gap-1">
                 <button
                   type="button"
                   onClick={() => setPreviewInvoiceType('sale')}
-                  className={`px-3 py-1 text-xs font-semibold rounded cursor-pointer transition-colors ${
-                    previewInvoiceType === 'sale' ? 'bg-teal-700 text-white' : 'text-slate-600'
+                  className={`px-3 py-1 text-xs font-semibold rounded-lg cursor-pointer transition-colors ${
+                    previewInvoiceType === 'sale' ? 'bg-[#24CFA4] text-[#042A21] font-bold' : 'text-emerald-200/75 hover:text-white'
                   }`}
                 >
                   বিক্রয় মেমো
@@ -1301,8 +1682,8 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setPreviewInvoiceType('purchase')}
-                  className={`px-3 py-1 text-xs font-semibold rounded cursor-pointer transition-colors ${
-                    previewInvoiceType === 'purchase' ? 'bg-indigo-700 text-white' : 'text-slate-600'
+                  className={`px-3 py-1 text-xs font-semibold rounded-lg cursor-pointer transition-colors ${
+                    previewInvoiceType === 'purchase' ? 'bg-[#24CFA4] text-[#042A21] font-bold' : 'text-emerald-200/75 hover:text-white'
                   }`}
                 >
                   ক্রয় চালান
@@ -1418,31 +1799,31 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
         </div>
       )}
 
-      {/* TAB 4: APP OWNER SHOP APPROVALS DASHBOARD (Visible STRICTLY to 01629845006 / mhakbor2001@gmail.com) */}
+      {/* TAB 4: APP OWNER SHOP APPROVALS DASHBOARD */}
       {activeTab === 'admin_approvals' && isAppOwner && (
-        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs space-y-4 p-5">
+        <div className="bg-[#112620] border border-emerald-800/50 rounded-2xl overflow-hidden shadow-sm space-y-4 p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 text-rose-700" />
+              <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-rose-400" />
                 <span>অ্যাপস মালিক কন্ট্রোল প্যানেল: শপ একাউন্ট অনুমোদন ও নতুন একাউন্ট তৈরি</span>
               </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
+              <p className="text-xs text-emerald-200/65 mt-0.5">
                 শুধুমাত্র 01629845006 / mhakbor2001@gmail.com থেকে নতুন শপ একাউন্ট তৈরি ও অনুমোদন/বাতিল করা যাবে
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 font-bold border border-amber-200">
+              <span className="px-2.5 py-1 rounded-full bg-amber-950/75 text-amber-300 font-bold border border-amber-700/50">
                 অপেক্ষমান: {shopRegistrations.filter((r) => r.status === 'pending_approval').length}টি
               </span>
-              <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 font-bold border border-emerald-200">
+              <span className="px-2.5 py-1 rounded-full bg-[#153D32] text-[#45EBBE] font-bold border border-emerald-700/50">
                 অনুমোদিত: {shopRegistrations.filter((r) => r.status === 'approved').length}টি
               </span>
               {onCreateShopAccountByAdmin && (
                 <button
                   type="button"
                   onClick={() => setShowCreateShopForm((prev) => !prev)}
-                  className="px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-bold flex items-center gap-1.5 cursor-pointer shadow-xs"
+                  className="px-3.5 py-1.5 rounded-xl bg-[#24CFA4] hover:bg-[#1EC097] text-[#042A21] font-extrabold flex items-center gap-1.5 cursor-pointer shadow-xs"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>{showCreateShopForm ? 'ফর্ম বন্ধ করুন' : 'নতুন শপ একাউন্ট যুক্ত করুন'}</span>
@@ -1452,12 +1833,12 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
           </div>
 
           {createShopFeedback && (
-            <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-semibold flex items-center justify-between">
+            <div className="p-3 rounded-xl bg-[#153D32] border border-emerald-700/50 text-[#45EBBE] text-xs font-semibold flex items-center justify-between">
               <span>{createShopFeedback}</span>
               <button
                 type="button"
                 onClick={() => setCreateShopFeedback(null)}
-                className="text-emerald-700 hover:text-emerald-950 cursor-pointer"
+                className="text-emerald-200 hover:text-white cursor-pointer"
               >
                 ✕
               </button>
@@ -1467,79 +1848,79 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
           {showCreateShopForm && onCreateShopAccountByAdmin && (
             <form
               onSubmit={handleCreateNewShopSubmit}
-              className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3"
+              className="p-4 bg-[#0E201B] border border-emerald-800/50 rounded-xl space-y-3"
             >
-              <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-                <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-                  <Store className="w-4 h-4 text-teal-700" />
+              <div className="flex items-center justify-between border-b border-emerald-800/50 pb-2">
+                <div className="text-xs font-bold text-white flex items-center gap-1.5">
+                  <Store className="w-4 h-4 text-[#3BE5B9]" />
                   <span>নতুন শপ / Owner একাউন্ট তৈরি করুন (অ্যাডমিন কন্ট্রোল)</span>
                 </div>
-                <span className="text-[10px] font-semibold text-rose-700 bg-rose-50 px-2 py-0.5 rounded border border-rose-200">
+                <span className="text-[10px] font-semibold text-rose-300 bg-rose-950/70 px-2 py-0.5 rounded border border-rose-800/60">
                   Admin: 01629845006 / mhakbor2001@gmail.com
                 </span>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">দোকানের নাম (Shop Name) *</label>
+                  <label className="block font-semibold text-emerald-200/80 mb-1">দোকানের নাম (Shop Name) *</label>
                   <input
                     type="text"
                     required
                     value={newShopName}
                     onChange={(e) => setNewShopName(e.target.value)}
                     placeholder="যেমন: মদিনা ফার্মেসী"
-                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+                    className="w-full px-3 py-2 bg-[#0A1915] border border-emerald-800/70 text-white placeholder:text-emerald-200/40 rounded-lg focus:outline-none focus:border-[#24CFA4]"
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">মালিকের নাম (Owner Name) *</label>
+                  <label className="block font-semibold text-emerald-200/80 mb-1">মালিকের নাম (Owner Name) *</label>
                   <input
                     type="text"
                     required
                     value={newShopOwnerName}
                     onChange={(e) => setNewShopOwnerName(e.target.value)}
                     placeholder="যেমন: মো. করিম"
-                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+                    className="w-full px-3 py-2 bg-[#0A1915] border border-emerald-800/70 text-white placeholder:text-emerald-200/40 rounded-lg focus:outline-none focus:border-[#24CFA4]"
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">মোবাইল নম্বর *</label>
+                  <label className="block font-semibold text-emerald-200/80 mb-1">মোবাইল নম্বর *</label>
                   <input
                     type="text"
                     required
                     value={newShopPhone}
                     onChange={(e) => setNewShopPhone(e.target.value)}
                     placeholder="017XXXXXXXX"
-                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg font-mono focus:outline-none focus:ring-2 focus:ring-teal-600"
+                    className="w-full px-3 py-2 bg-[#0A1915] border border-emerald-800/70 text-white placeholder:text-emerald-200/40 rounded-lg font-mono focus:outline-none focus:border-[#24CFA4]"
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">ইমেইল / জিমেইল (ঐচ্ছিক)</label>
+                  <label className="block font-semibold text-emerald-200/80 mb-1">ইমেইল / জিমেইল (ঐচ্ছিক)</label>
                   <input
                     type="email"
                     value={newShopEmail}
                     onChange={(e) => setNewShopEmail(e.target.value)}
                     placeholder="shop@gmail.com"
-                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg font-mono focus:outline-none focus:ring-2 focus:ring-teal-600"
+                    className="w-full px-3 py-2 bg-[#0A1915] border border-emerald-800/70 text-white placeholder:text-emerald-200/40 rounded-lg font-mono focus:outline-none focus:border-[#24CFA4]"
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">ঠিকানা (ঐচ্ছিক)</label>
+                  <label className="block font-semibold text-emerald-200/80 mb-1">ঠিকানা (ঐচ্ছিক)</label>
                   <input
                     type="text"
                     value={newShopAddress}
                     onChange={(e) => setNewShopAddress(e.target.value)}
                     placeholder="বাজার রোড, জেলা"
-                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+                    className="w-full px-3 py-2 bg-[#0A1915] border border-emerald-800/70 text-white placeholder:text-emerald-200/40 rounded-lg focus:outline-none focus:border-[#24CFA4]"
                   />
                 </div>
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="font-semibold text-slate-700">লগইন পাসওয়ার্ড *</label>
+                    <label className="font-semibold text-emerald-200/80">লগইন পাসওয়ার্ড *</label>
                     <button
                       type="button"
                       onClick={() => setShowNewShopPassword((p) => !p)}
-                      className="text-[11px] text-teal-700 hover:text-teal-900 cursor-pointer inline-flex items-center gap-1"
+                      className="text-[11px] text-[#3BE5B9] hover:text-white cursor-pointer inline-flex items-center gap-1"
                     >
                       {showNewShopPassword ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
                       {showNewShopPassword ? 'লুকান' : 'দেখুন'}
@@ -1551,18 +1932,18 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
                     value={newShopPassword}
                     onChange={(e) => setNewShopPassword(e.target.value)}
                     placeholder="কমপক্ষে ৬ অক্ষর"
-                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg font-mono focus:outline-none focus:ring-2 focus:ring-teal-600"
+                    className="w-full px-3 py-2 bg-[#0A1915] border border-emerald-800/70 text-white placeholder:text-emerald-200/40 rounded-lg font-mono focus:outline-none focus:border-[#24CFA4]"
                   />
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200 text-xs">
-                <label className="inline-flex items-center gap-2 cursor-pointer font-medium text-slate-700">
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-emerald-800/50 text-xs">
+                <label className="inline-flex items-center gap-2 cursor-pointer font-medium text-emerald-100">
                   <input
                     type="checkbox"
                     checked={newShopAutoApprove}
                     onChange={(e) => setNewShopAutoApprove(e.target.checked)}
-                    className="w-4 h-4 rounded text-emerald-700 border-slate-300 cursor-pointer"
+                    className="w-4 h-4 rounded text-[#24CFA4] border-emerald-700 cursor-pointer accent-[#24CFA4]"
                   />
                   <span>তৈরির সাথে সাথেই সরাসরি অনুমোদিত (Approved) করুন</span>
                 </label>
@@ -1571,14 +1952,14 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setShowCreateShopForm(false)}
-                    className="px-3.5 py-2 text-slate-600 hover:text-slate-900 bg-white border border-slate-300 rounded-lg font-semibold cursor-pointer"
+                    className="px-3.5 py-2 text-emerald-100 hover:text-white bg-[#15322A] hover:bg-[#1B4237] border border-emerald-800/60 rounded-lg font-semibold cursor-pointer"
                   >
                     বাতিল
                   </button>
                   <button
                     type="submit"
                     disabled={creatingNewShop}
-                    className="px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white font-bold rounded-lg cursor-pointer disabled:opacity-50 flex items-center gap-1.5 shadow-xs"
+                    className="px-4 py-2 bg-[#24CFA4] hover:bg-[#1EC097] text-[#042A21] font-extrabold rounded-lg cursor-pointer disabled:opacity-50 flex items-center gap-1.5 shadow-xs"
                   >
                     <ShieldCheck className="w-4 h-4" />
                     <span>{creatingNewShop ? 'তৈরি হচ্ছে...' : 'নতুন শপ একাউন্ট তৈরি করুন'}</span>
@@ -1590,7 +1971,7 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
 
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
-              <thead className="bg-slate-50 border-b border-slate-200 font-semibold text-slate-600">
+              <thead className="bg-[#0E201B] border-b border-emerald-800/50 font-semibold text-emerald-200/75">
                 <tr>
                   <th className="py-2.5 px-3">দোকানের নাম</th>
                   <th className="py-2.5 px-3">মালিকের নাম</th>
@@ -1600,38 +1981,38 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
                   <th className="py-2.5 px-3 text-right">অনুমোদন অ্যাকশন</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-emerald-800/40">
                 {shopRegistrations.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-8 text-center text-slate-500">
+                    <td colSpan={6} className="py-8 text-center text-emerald-200/55">
                       কোনো অপেক্ষমান শপ রেজিস্ট্রেশন পাওয়া যায়নি।
                     </td>
                   </tr>
                 ) : (
                   shopRegistrations.map((reg) => (
-                    <tr key={reg.id} className="hover:bg-slate-50/80">
-                      <td className="py-3 px-3 font-bold text-slate-900">{reg.shopName}</td>
-                      <td className="py-3 px-3 text-slate-800">{reg.ownerName}</td>
-                      <td className="py-3 px-3 font-mono">
+                    <tr key={reg.id} className="hover:bg-[#17362D]">
+                      <td className="py-3 px-3 font-bold text-white">{reg.shopName}</td>
+                      <td className="py-3 px-3 text-emerald-100">{reg.ownerName}</td>
+                      <td className="py-3 px-3 font-mono text-emerald-100">
                         <div>{reg.phone}</div>
-                        <div className="text-[11px] text-slate-400">{reg.email}</div>
+                        <div className="text-[11px] text-emerald-200/55">{reg.email}</div>
                       </td>
                       <td className="py-3 px-3">
                         {reg.status === 'approved' ? (
-                          <span className="px-2 py-0.5 text-[10px] font-bold bg-emerald-100 text-emerald-800 rounded-full border border-emerald-300">
+                          <span className="px-2 py-0.5 text-[10px] font-bold bg-[#153D32] text-[#45EBBE] rounded-full border border-emerald-700/50">
                             অনুমোদিত (Approved)
                           </span>
                         ) : reg.status === 'rejected' ? (
-                          <span className="px-2 py-0.5 text-[10px] font-bold bg-rose-100 text-rose-800 rounded-full border border-rose-300">
+                          <span className="px-2 py-0.5 text-[10px] font-bold bg-rose-950/75 text-rose-300 rounded-full border border-rose-800/60">
                             ক্যানসেল / বাতিল (Cancelled)
                           </span>
                         ) : (
-                          <span className="px-2 py-0.5 text-[10px] font-bold bg-amber-100 text-amber-800 rounded-full border border-amber-300">
+                          <span className="px-2 py-0.5 text-[10px] font-bold bg-amber-950/75 text-amber-300 rounded-full border border-amber-700/50">
                             অপেক্ষমান (Pending)
                           </span>
                         )}
                       </td>
-                      <td className="py-3 px-3 text-slate-500 font-mono text-[11px]">
+                      <td className="py-3 px-3 text-emerald-200/65 font-mono text-[11px]">
                         {new Date(reg.registeredAtMs).toLocaleDateString('bn-BD')}
                       </td>
                       <td className="py-3 px-3 text-right">
@@ -1640,7 +2021,7 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
                             <button
                               type="button"
                               onClick={() => onApproveShopRegistration(reg.id)}
-                              className="px-3 py-1 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded text-xs cursor-pointer shadow-2xs"
+                              className="px-3 py-1 bg-[#24CFA4] hover:bg-[#1EC097] text-[#042A21] font-extrabold rounded text-xs cursor-pointer shadow-2xs"
                             >
                               এপ্রুভ করুন (Approve)
                             </button>
@@ -1649,7 +2030,7 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
                             <button
                               type="button"
                               onClick={() => onRejectShopRegistration(reg.id)}
-                              className="px-2.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold border border-rose-200 rounded text-xs cursor-pointer"
+                              className="px-2.5 py-1 bg-rose-950/70 hover:bg-rose-900/80 text-rose-300 font-semibold border border-rose-800/60 rounded text-xs cursor-pointer"
                             >
                               {reg.status === 'pending_approval' ? 'ক্যানসেল করুন (Cancel)' : 'স্থগিত / ক্যানসেল'}
                             </button>
@@ -1667,17 +2048,134 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
       </>
       )}
 
+      {/* MODAL: Add / Edit Supplier Pharmacy */}
+      {showSupplierModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs">
+          <div className="bg-[#112620] rounded-2xl max-w-md w-full p-6 shadow-2xl border border-emerald-800/60 animate-in fade-in zoom-in-95">
+            <div className="flex items-center justify-between mb-3 pb-2.5 border-b border-emerald-800/50">
+              <h3 className="text-base font-bold text-white flex items-center gap-2">
+                <Truck className="w-4 h-4 text-[#3BE5B9]" />
+                <span>{editingSupplier ? 'সাপ্লায়ার ফার্মেসী সম্পাদনা' : 'নতুন সাপ্লায়ার ফার্মেসী যোগ করুন'}</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowSupplierModal(false)}
+                className="text-emerald-200/70 hover:text-white p-1 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveSupplierSubmit} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold text-emerald-200/80 mb-1">
+                  সাপ্লায়ার ফার্মেসীর নাম *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={supName}
+                  onChange={(e) => setSupName(e.target.value)}
+                  placeholder="যেমন: মা ফার্মেসী / বেলাল ফার্মেসী ওদারহাট"
+                  className="w-full px-3 py-2 bg-[#0A1915] border border-emerald-800/70 text-white placeholder:text-emerald-200/40 rounded-xl font-semibold focus:border-[#24CFA4] focus:outline-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-emerald-200/80 mb-1">
+                    মোবাইল নম্বর *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={supPhone}
+                    onChange={(e) => setSupPhone(e.target.value)}
+                    placeholder="018XXXXXXXX"
+                    className="w-full px-3 py-2 bg-[#0A1915] border border-emerald-800/70 text-white placeholder:text-emerald-200/40 rounded-xl font-mono focus:border-[#24CFA4] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="font-semibold text-emerald-200/80">হোয়াটসঅ্যাপ নম্বর</label>
+                    {supPhone && (
+                      <button
+                        type="button"
+                        onClick={() => setSupWhatsapp(supPhone)}
+                        className="text-[10px] font-bold text-[#3BE5B9] hover:underline cursor-pointer"
+                      >
+                        মোবাইলের মতোই
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    type="text"
+                    value={supWhatsapp}
+                    onChange={(e) => setSupWhatsapp(e.target.value)}
+                    placeholder="018XXXXXXXX"
+                    className="w-full px-3 py-2 bg-[#0A1915] border border-emerald-800/70 text-white placeholder:text-emerald-200/40 rounded-xl font-mono focus:border-[#24CFA4] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-emerald-200/80 mb-1">ঠিকানা / বাজার</label>
+                <input
+                  type="text"
+                  value={supAddress}
+                  onChange={(e) => setSupAddress(e.target.value)}
+                  placeholder="যেমন: ওদারহাট / মাইজদী / চৌমুহনী"
+                  className="w-full px-3 py-2 bg-[#0A1915] border border-emerald-800/70 text-white placeholder:text-emerald-200/40 rounded-xl focus:border-[#24CFA4] focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-emerald-200/80 mb-1">বিশেষ নোট (ঐচ্ছিক)</label>
+                <input
+                  type="text"
+                  value={supNotes}
+                  onChange={(e) => setSupNotes(e.target.value)}
+                  placeholder="যেমন: সকল কোম্পানির ঔষধ ও সার্জিক্যাল সামগ্রী পাওয়া যায়"
+                  className="w-full px-3 py-2 bg-[#0A1915] border border-emerald-800/70 text-white placeholder:text-emerald-200/40 rounded-xl focus:border-[#24CFA4] focus:outline-none"
+                />
+              </div>
+
+              <div className="p-2.5 rounded-xl bg-[#0E201B] border border-emerald-800/50 text-[11px] text-[#3BE5B9]">
+                ✓ এই সাপ্লায়ার ফার্মেসী ক্রয় চালানে সকল ফার্মা কোম্পানির ঔষধ সরবরাহকারী হিসেবে সিলেক্ট করা যাবে।
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowSupplierModal(false)}
+                  className="px-4 py-2 text-xs font-semibold text-emerald-100 bg-[#15322A] hover:bg-[#1B4237] border border-emerald-800/60 rounded-xl cursor-pointer"
+                >
+                  বাতিল
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingSupplier}
+                  className="px-4 py-2 text-xs font-extrabold text-[#042A21] bg-[#24CFA4] hover:bg-[#1EC097] rounded-xl cursor-pointer disabled:opacity-50"
+                >
+                  {savingSupplier ? 'সংরক্ষণ হচ্ছে...' : 'সংরক্ষণ করুন'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* MODAL: Add / Edit Institution Branch */}
       {showBranchModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50">
-          <div className="bg-white rounded-xl max-w-md w-full p-6 shadow-xl border border-slate-200 animate-in fade-in zoom-in-95">
-            <h3 className="text-base font-bold text-slate-900 mb-3">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs">
+          <div className="bg-[#112620] rounded-2xl max-w-md w-full p-6 shadow-2xl border border-emerald-800/60 animate-in fade-in zoom-in-95">
+            <h3 className="text-base font-bold text-white mb-3">
               {editingBranch ? 'শাখা / প্রতিষ্ঠান সম্পাদনা' : 'নতুন শাখা / প্রতিষ্ঠান যোগ করুন'}
             </h3>
 
             <form onSubmit={handleSaveBranchSubmit} className="space-y-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label className="block text-xs font-semibold text-emerald-200/80 mb-1">
                   শাখা / প্রতিষ্ঠানের নাম *
                 </label>
                 <input
@@ -1686,63 +2184,63 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
                   value={branchName}
                   onChange={(e) => setBranchName(e.target.value)}
                   placeholder="যেমন: ইকবাল ফার্মেসী - মেডিকেল রোড শাখা"
-                  className="w-full px-3 py-2 text-xs border border-slate-200 rounded-md font-semibold"
+                  className="w-full px-3 py-2 text-xs bg-[#0A1915] border border-emerald-800/70 text-white placeholder:text-emerald-200/40 rounded-xl font-semibold focus:border-[#24CFA4] focus:outline-none"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">শাখা কোড</label>
+                  <label className="block text-xs font-semibold text-emerald-200/80 mb-1">শাখা কোড</label>
                   <input
                     type="text"
                     value={branchCode}
                     onChange={(e) => setBranchCode(e.target.value)}
                     placeholder="BR-02"
-                    className="w-full px-3 py-2 text-xs border border-slate-200 rounded-md font-mono"
+                    className="w-full px-3 py-2 text-xs bg-[#0A1915] border border-emerald-800/70 text-white placeholder:text-emerald-200/40 rounded-xl font-mono focus:border-[#24CFA4] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">মোবাইল নম্বর</label>
+                  <label className="block text-xs font-semibold text-emerald-200/80 mb-1">মোবাইল নম্বর</label>
                   <input
                     type="text"
                     value={branchPhone}
                     onChange={(e) => setBranchPhone(e.target.value)}
                     placeholder="01812-358839"
-                    className="w-full px-3 py-2 text-xs border border-slate-200 rounded-md font-mono"
+                    className="w-full px-3 py-2 text-xs bg-[#0A1915] border border-emerald-800/70 text-white placeholder:text-emerald-200/40 rounded-xl font-mono focus:border-[#24CFA4] focus:outline-none"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">ঠিকানা</label>
+                <label className="block text-xs font-semibold text-emerald-200/80 mb-1">ঠিকানা</label>
                 <input
                   type="text"
                   value={branchAddress}
                   onChange={(e) => setBranchAddress(e.target.value)}
                   placeholder="চন্দ্রগঞ্জ বাজার, লক্ষ্মীপুর"
-                  className="w-full px-3 py-2 text-xs border border-slate-200 rounded-md"
+                  className="w-full px-3 py-2 text-xs bg-[#0A1915] border border-emerald-800/70 text-white placeholder:text-emerald-200/40 rounded-xl focus:border-[#24CFA4] focus:outline-none"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">ড্রাগ লাইসেন্স নং</label>
+                  <label className="block text-xs font-semibold text-emerald-200/80 mb-1">ড্রাগ লাইসেন্স নং</label>
                   <input
                     type="text"
                     value={branchLicense}
                     onChange={(e) => setBranchLicense(e.target.value)}
                     placeholder="DGDA-XXXX"
-                    className="w-full px-3 py-2 text-xs border border-slate-200 rounded-md font-mono"
+                    className="w-full px-3 py-2 text-xs bg-[#0A1915] border border-emerald-800/70 text-white placeholder:text-emerald-200/40 rounded-xl font-mono focus:border-[#24CFA4] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">মূসক / ভ্যাট নং</label>
+                  <label className="block text-xs font-semibold text-emerald-200/80 mb-1">মূসক / ভ্যাট নং</label>
                   <input
                     type="text"
                     value={branchVat}
                     onChange={(e) => setBranchVat(e.target.value)}
                     placeholder="BIN: XXXXXXXX"
-                    className="w-full px-3 py-2 text-xs border border-slate-200 rounded-md font-mono"
+                    className="w-full px-3 py-2 text-xs bg-[#0A1915] border border-emerald-800/70 text-white placeholder:text-emerald-200/40 rounded-xl font-mono focus:border-[#24CFA4] focus:outline-none"
                   />
                 </div>
               </div>
@@ -1751,14 +2249,14 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowBranchModal(false)}
-                  className="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md cursor-pointer"
+                  className="px-4 py-2 text-xs font-semibold text-emerald-100 bg-[#15322A] hover:bg-[#1B4237] border border-emerald-800/60 rounded-xl cursor-pointer"
                 >
                   বাতিল
                 </button>
                 <button
                   type="submit"
                   disabled={savingBranch}
-                  className="px-4 py-2 text-xs font-bold text-white bg-indigo-700 hover:bg-indigo-800 rounded-md cursor-pointer disabled:opacity-50"
+                  className="px-4 py-2 text-xs font-extrabold text-[#042A21] bg-[#24CFA4] hover:bg-[#1EC097] rounded-xl cursor-pointer disabled:opacity-50"
                 >
                   {savingBranch ? 'সংরক্ষণ হচ্ছে...' : 'সংরক্ষণ করুন'}
                 </button>
@@ -1770,32 +2268,32 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
 
       {/* MODAL: Add / Edit Staff Member */}
       {showStaffModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50">
-          <div className="bg-white rounded-xl max-w-md w-full p-6 shadow-xl border border-slate-200 animate-in fade-in zoom-in-95">
-            <h3 className="text-base font-bold text-slate-900 mb-3">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs">
+          <div className="bg-[#112620] rounded-2xl max-w-md w-full p-6 shadow-2xl border border-emerald-800/60 animate-in fade-in zoom-in-95">
+            <h3 className="text-base font-bold text-white mb-3">
               {editingStaff ? 'স্টাফ / সাব-মালিকের তথ্য পরিবর্তন' : 'নতুন স্টাফ / সাব-মালিক যোগ করুন'}
             </h3>
 
             <form onSubmit={handleSaveStaffSubmit} className="space-y-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">পূর্ণ নাম *</label>
+                <label className="block text-xs font-semibold text-emerald-200/80 mb-1">পূর্ণ নাম *</label>
                 <input
                   type="text"
                   required
                   value={staffName}
                   onChange={(e) => setStaffName(e.target.value)}
                   placeholder="যেমন: মোঃ ইকবাল"
-                  className="w-full px-3 py-2 text-xs border border-slate-200 rounded-md font-semibold"
+                  className="w-full px-3 py-2 text-xs bg-[#0A1915] border border-emerald-800/70 text-white placeholder:text-emerald-200/40 rounded-xl font-semibold focus:border-[#24CFA4] focus:outline-none"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">ভূমিকা / পদবী *</label>
+                  <label className="block text-xs font-semibold text-emerald-200/80 mb-1">ভূমিকা / পদবী *</label>
                   <select
                     value={roleTitle}
                     onChange={(e) => setRoleTitle(e.target.value as any)}
-                    className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-md bg-white font-medium"
+                    className="w-full px-2.5 py-2 text-xs border border-emerald-800/70 rounded-xl bg-[#0A1915] text-white font-medium focus:border-[#24CFA4] focus:outline-none"
                   >
                     <option value="sub_owner">সাব-মালিক (Sub Owner)</option>
                     <option value="pharmacist">ফার্মাসিস্ট (Pharmacist)</option>
@@ -1806,31 +2304,31 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">মোবাইল নম্বর *</label>
+                  <label className="block text-xs font-semibold text-emerald-200/80 mb-1">মোবাইল নম্বর *</label>
                   <input
                     type="text"
                     required
                     value={staffPhone}
                     onChange={(e) => setStaffPhone(e.target.value)}
                     placeholder="01700-000000"
-                    className="w-full px-3 py-2 text-xs border border-slate-200 rounded-md font-mono"
+                    className="w-full px-3 py-2 text-xs bg-[#0A1915] border border-emerald-800/70 text-white placeholder:text-emerald-200/40 rounded-xl font-mono focus:border-[#24CFA4] focus:outline-none"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">ইমেইল / জিমেইল (ঐচ্ছিক)</label>
+                <label className="block text-xs font-semibold text-emerald-200/80 mb-1">ইমেইল / জিমেইল (ঐচ্ছিক)</label>
                 <input
                   type="email"
                   value={staffEmail}
                   onChange={(e) => setStaffEmail(e.target.value)}
                   placeholder="staff@gmail.com"
-                  className="w-full px-3 py-2 text-xs border border-slate-200 rounded-md font-mono"
+                  className="w-full px-3 py-2 text-xs bg-[#0A1915] border border-emerald-800/70 text-white placeholder:text-emerald-200/40 rounded-xl font-mono focus:border-[#24CFA4] focus:outline-none"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">লগইন পাসওয়ার্ড *</label>
+                <label className="block text-xs font-semibold text-emerald-200/80 mb-1">লগইন পাসওয়ার্ড *</label>
                 <div className="relative">
                   <input
                     type={showModalPassword ? 'text' : 'password'}
@@ -1838,12 +2336,12 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
                     value={staffPassword}
                     onChange={(e) => setStaffPassword(e.target.value)}
                     placeholder="123456"
-                    className="w-full px-3 py-2 pr-9 text-xs border border-slate-200 rounded-md font-mono font-bold"
+                    className="w-full px-3 py-2 pr-9 text-xs bg-[#0A1915] border border-emerald-800/70 text-white placeholder:text-emerald-200/40 rounded-xl font-mono font-bold focus:border-[#24CFA4] focus:outline-none"
                   />
                   <button
                     type="button"
                     onClick={() => setShowModalPassword(!showModalPassword)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-emerald-300/60 hover:text-white cursor-pointer"
                   >
                     {showModalPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                   </button>
@@ -1852,23 +2350,23 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">শিফট</label>
+                  <label className="block text-xs font-semibold text-emerald-200/80 mb-1">শিফট</label>
                   <input
                     type="text"
                     value={shift}
                     onChange={(e) => setShift(e.target.value)}
                     placeholder="সকাল ৯টা - বিকাল ৫টা"
-                    className="w-full px-3 py-2 text-xs border border-slate-200 rounded-md"
+                    className="w-full px-3 py-2 text-xs bg-[#0A1915] border border-emerald-800/70 text-white placeholder:text-emerald-200/40 rounded-xl focus:border-[#24CFA4] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">কাউন্টার</label>
+                  <label className="block text-xs font-semibold text-emerald-200/80 mb-1">কাউন্টার</label>
                   <input
                     type="text"
                     value={counterName}
                     onChange={(e) => setCounterName(e.target.value)}
                     placeholder="কাউন্টার ২"
-                    className="w-full px-3 py-2 text-xs border border-slate-200 rounded-md"
+                    className="w-full px-3 py-2 text-xs bg-[#0A1915] border border-emerald-800/70 text-white placeholder:text-emerald-200/40 rounded-xl focus:border-[#24CFA4] focus:outline-none"
                   />
                 </div>
               </div>
@@ -1877,14 +2375,14 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowStaffModal(false)}
-                  className="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md cursor-pointer"
+                  className="px-4 py-2 text-xs font-semibold text-emerald-100 bg-[#15322A] hover:bg-[#1B4237] border border-emerald-800/60 rounded-xl cursor-pointer"
                 >
                   বাতিল
                 </button>
                 <button
                   type="submit"
                   disabled={savingStaff}
-                  className="px-4 py-2 text-xs font-bold text-white bg-teal-700 hover:bg-teal-800 rounded-md cursor-pointer disabled:opacity-50"
+                  className="px-4 py-2 text-xs font-extrabold text-[#042A21] bg-[#24CFA4] hover:bg-[#1EC097] rounded-xl cursor-pointer disabled:opacity-50"
                 >
                   {savingStaff ? 'সংরক্ষণ হচ্ছে...' : 'স্টাফ সেভ করুন'}
                 </button>

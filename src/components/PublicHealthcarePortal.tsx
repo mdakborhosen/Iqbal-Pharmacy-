@@ -509,73 +509,75 @@ export const PublicHealthcarePortal: React.FC<PublicHealthcarePortalProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 font-sans selection:bg-teal-200">
+    <div className="min-h-screen bg-[#0B1F1A] text-emerald-50 font-sans selection:bg-[#24CFA4]/30 selection:text-white">
       {/* Top Notification Bar */}
-      <div className="bg-teal-900 text-teal-100 text-xs py-2 px-4 border-b border-teal-800">
+      <div className="bg-[#071511] text-emerald-100 text-xs py-2 px-4 border-b border-emerald-800/60">
         <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-center sm:text-left">
           <div className="flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
-            <span className="font-medium text-xs sm:text-sm">
+            <span className="w-2.5 h-2.5 rounded-full bg-[#24CFA4] animate-pulse"></span>
+            <span className="font-medium text-xs sm:text-sm text-emerald-100">
               ইকবাল হেলথকেয়ার নেটওয়ার্ক · সার্বক্ষণিক আসল ঔষধ ও আধুনিক দন্ত চিকিৎসা সেবা
             </span>
           </div>
           <div className="flex items-center gap-4 text-xs font-semibold">
-            <a href="tel:01812358839" className="hover:text-white flex items-center gap-1.5 transition-colors">
-              <PhoneCall className="w-3.5 h-3.5 text-teal-300" />
-              <span>জরুরি হটলাইন: ০১৮১২-৩৫৮৮৩৯</span>
+            <a href="tel:01812358839" className="hover:text-[#45EBBE] flex items-center gap-1.5 transition-colors">
+              <PhoneCall className="w-3.5 h-3.5 text-[#45EBBE]" />
+              <span>জরুরি হটলাইন: <span className="font-mono tabular-nums">০১৮১২-৩৫৮৮৩৯</span></span>
             </a>
-            <span className="hidden md:inline text-teal-400">|</span>
-            <span className="hidden md:inline text-teal-200">সততা ও সেবায় বিশ্বস্ত</span>
+            <span className="hidden md:inline text-emerald-700">|</span>
+            <span className="hidden md:inline text-emerald-200/75">সততা ও সেবায় বিশ্বস্ত</span>
           </div>
         </div>
       </div>
 
       {/* Main Header (Zero admin buttons, purely public) */}
-      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-xs">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-xl bg-teal-600 text-white flex items-center justify-center shadow-md shrink-0">
+      <header className="sticky top-0 z-40 bg-[#0A1915]/95 backdrop-blur-md border-b border-emerald-800/60 shadow-sm">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-[#24CFA4] text-[#042A21] flex items-center justify-center shadow-md shrink-0">
               <div className="relative flex items-center justify-center">
-                <div className="w-6 h-2 bg-white rounded-xs"></div>
-                <div className="w-2 h-6 bg-white rounded-xs absolute"></div>
+                <div className="w-5 sm:w-6 h-2 bg-[#042A21] rounded-xs"></div>
+                <div className="w-2 h-5 sm:h-6 bg-[#042A21] rounded-xs absolute"></div>
               </div>
             </div>
-            <div>
-              <h1 className="text-lg sm:text-xl font-black text-slate-900 tracking-tight leading-tight">
+            <div className="min-w-0">
+              <h1 className="text-base sm:text-xl font-black text-white tracking-tight leading-tight truncate">
                 ইকবাল হেলথকেয়ার
               </h1>
-              <p className="text-[11px] font-semibold text-teal-700">
+              <p className="text-[11px] font-semibold text-[#45EBBE] truncate">
                 ইকবাল ফার্মেসী ও ইকবাল ডেন্টাল কেয়ার (শাখা ১ ও ২)
               </p>
             </div>
           </div>
 
-          <nav className="hidden lg:flex items-center gap-6 text-xs sm:text-sm font-semibold text-slate-700">
-            <a href="#pharmacy" className="hover:text-teal-700 transition-colors">ইকবাল ফার্মেসী</a>
-            <a href="#dental1" className="hover:text-indigo-700 transition-colors">ডেন্টাল কেয়ার-১</a>
-            <a href="#dental2" className="hover:text-blue-700 transition-colors">ডেন্টাল কেয়ার-২</a>
-            <a href="#dental-services" className="hover:text-emerald-700 transition-colors">১০টি বিশেষায়িত সেবা</a>
-            <a href="#contact" className="hover:text-teal-700 transition-colors">সিরিয়াল ও যোগাযোগ</a>
+          <nav className="hidden lg:flex items-center gap-6 text-xs sm:text-sm font-semibold text-emerald-100/80">
+            <a href="#pharmacy" className="hover:text-[#45EBBE] transition-colors">ইকবাল ফার্মেসী</a>
+            <a href="#dental1" className="hover:text-[#45EBBE] transition-colors">ডেন্টাল কেয়ার-১</a>
+            <a href="#dental2" className="hover:text-[#45EBBE] transition-colors">ডেন্টাল কেয়ার-২</a>
+            <a href="#dental-services" className="hover:text-[#45EBBE] transition-colors">১০টি বিশেষায়িত সেবা</a>
+            <a href="#contact" className="hover:text-[#45EBBE] transition-colors">সিরিয়াল ও যোগাযোগ</a>
           </nav>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => {
                 setVerifyInitialQuery('');
                 setIsVerifyModalOpen(true);
               }}
-              className="px-3 py-2 text-xs font-bold text-teal-900 bg-teal-50 hover:bg-teal-100 border border-teal-300 rounded-lg shadow-2xs flex items-center gap-1.5 transition-all cursor-pointer"
+              className="px-3 py-2 text-xs font-bold text-[#45EBBE] bg-[#153D32] hover:bg-[#1B4E40] border border-emerald-700/60 rounded-xl shadow-2xs flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
             >
-              <QrCode className="w-3.5 h-3.5 text-teal-700" />
-              <span>ইনভয়েস যাচাই করুন</span>
+              <QrCode className="w-3.5 h-3.5 text-[#24CFA4]" />
+              <span className="hidden sm:inline">ইনভয়েস যাচাই করুন</span>
+              <span className="sm:hidden">যাচাই</span>
             </button>
             <a
               href="tel:01812358839"
-              className="px-4 py-2.5 text-xs font-bold text-white bg-teal-700 hover:bg-teal-800 rounded-lg shadow-sm flex items-center gap-1.5 transition-all"
+              className="px-3.5 sm:px-4 py-2 text-xs font-extrabold text-[#042A21] bg-[#24CFA4] hover:bg-[#1EC097] rounded-xl shadow-sm flex items-center gap-1.5 transition-all whitespace-nowrap"
             >
               <Phone className="w-3.5 h-3.5" />
-              <span>সরাসরি কল করুন</span>
+              <span className="hidden sm:inline">সরাসরি কল করুন</span>
+              <span className="sm:hidden">কল</span>
             </a>
           </div>
         </div>
@@ -586,17 +588,17 @@ export const PublicHealthcarePortal: React.FC<PublicHealthcarePortalProps> = ({
         <div
           role="marquee"
           aria-live="polite"
-          className="bg-amber-400 text-slate-950 border-b border-amber-500 py-2 sm:py-2.5 px-3 sm:px-4 shadow-xs overflow-hidden select-none"
+          className="bg-amber-400 text-[#042A21] border-b border-amber-500 py-2 sm:py-2.5 px-3 sm:px-4 shadow-xs overflow-hidden select-none"
         >
           <div className="max-w-6xl mx-auto flex items-center gap-3">
-            <div className="shrink-0 flex items-center gap-1.5 bg-slate-950 text-amber-300 px-2.5 py-0.5 rounded-full text-[11px] sm:text-xs font-black shadow-xs tracking-wide">
-              <span className="w-2 h-2 rounded-full bg-red-500 animate-ping"></span>
+            <div className="shrink-0 flex items-center gap-1.5 bg-[#042A21] text-amber-300 px-2.5 py-0.5 rounded-full text-[11px] sm:text-xs font-black shadow-xs tracking-wide">
+              <span className="w-2 h-2 rounded-full bg-rose-500 animate-ping"></span>
               <Bell className="w-3.5 h-3.5 text-amber-300" />
               <span>জরুরী নোটিশ</span>
             </div>
             <div className="overflow-hidden flex-1 relative whitespace-nowrap">
               <div
-                className="animate-marquee-rtl font-bold text-xs sm:text-sm tracking-wide text-slate-950 inline-block"
+                className="animate-marquee-rtl font-bold text-xs sm:text-sm tracking-wide text-[#042A21] inline-block"
                 title="কার্সার রাখলে স্ক্রল সাময়িক থামবে"
               >
                 {liveNotice.text}
@@ -607,38 +609,38 @@ export const PublicHealthcarePortal: React.FC<PublicHealthcarePortalProps> = ({
       )}
 
       {/* Hero Section */}
-      <section className="bg-gradient-to-b from-teal-50/70 via-white to-slate-50 py-10 sm:py-14 border-b border-slate-200">
+      <section className="bg-gradient-to-b from-[#0E241E] via-[#0B1F1A] to-[#0B1F1A] py-10 sm:py-14 border-b border-emerald-800/50">
         <div className="max-w-6xl mx-auto px-4 sm:px-6">
           <div className="text-center max-w-3xl mx-auto space-y-4">
-            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-teal-100/90 text-teal-900 text-xs font-bold border border-teal-200 shadow-xs">
-              <ShieldCheck className="w-4 h-4 text-teal-700" />
+            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#153D32] text-[#45EBBE] text-xs font-bold border border-emerald-700/60 shadow-xs">
+              <ShieldCheck className="w-4 h-4 text-[#24CFA4]" />
               <span>ডিজিডিএ অনুমোদিত মডেল ফার্মেসী ও অভিজ্ঞ ডেন্টিস্টের বিশেষায়িত ক্লিনিক</span>
             </div>
 
-            <h2 className="text-2xl sm:text-4xl font-black text-slate-900 tracking-tight leading-tight">
+            <h2 className="text-2xl sm:text-4xl font-black text-white tracking-tight leading-tight">
               আপনার ও আপনার পরিবারের জন্য বিশ্বস্ত ফার্মেসী ও বিশেষায়িত ডেন্টাল কেয়ার
             </h2>
 
-            <p className="text-xs sm:text-base text-slate-600 leading-relaxed max-w-2xl mx-auto">
+            <p className="text-xs sm:text-base text-emerald-100/75 leading-relaxed max-w-2xl mx-auto">
               ইকবাল হেলথকেয়ারে আমরা দিচ্ছি শতভাগ আসল ও সংরক্ষিত জীবনরক্ষাকারী ঔষধ, অভিজ্ঞ গ্র্যাজুয়েট দন্ত চিকিৎসকের চিকিৎসা এবং স্বাস্থ্যসেবার অনন্য নিশ্চয়তা।
             </p>
 
-            <div className="pt-3 flex flex-wrap justify-center gap-3">
+            <div className="pt-3 flex flex-wrap justify-center gap-2.5 sm:gap-3">
               <a
                 href="#pharmacy"
-                className="px-5 py-2.5 text-xs font-bold rounded-lg bg-teal-700 text-white hover:bg-teal-800 shadow-sm transition-all"
+                className="px-4 sm:px-5 py-2.5 text-xs font-extrabold rounded-xl bg-[#24CFA4] text-[#042A21] hover:bg-[#1EC097] shadow-sm transition-all"
               >
                 ইকবাল ফার্মেসী পরিচিতি
               </a>
               <a
                 href="#dental1"
-                className="px-5 py-2.5 text-xs font-bold rounded-lg bg-indigo-700 text-white hover:bg-indigo-800 shadow-sm transition-all"
+                className="px-4 sm:px-5 py-2.5 text-xs font-bold rounded-xl bg-[#153D32] text-[#45EBBE] hover:bg-[#1B4E40] border border-emerald-700/60 shadow-sm transition-all"
               >
                 ইকবাল ডেন্টাল কেয়ার-১
               </a>
               <a
                 href="#dental2"
-                className="px-5 py-2.5 text-xs font-bold rounded-lg bg-blue-700 text-white hover:bg-blue-800 shadow-sm transition-all"
+                className="px-4 sm:px-5 py-2.5 text-xs font-bold rounded-xl bg-sky-950/70 text-sky-200 hover:bg-sky-900/70 border border-sky-700/60 shadow-sm transition-all"
               >
                 ইকবাল ডেন্টাল কেয়ার-২
               </a>
@@ -648,16 +650,16 @@ export const PublicHealthcarePortal: React.FC<PublicHealthcarePortalProps> = ({
                   setVerifyInitialQuery('');
                   setIsVerifyModalOpen(true);
                 }}
-                className="px-5 py-2.5 text-xs font-bold rounded-lg bg-teal-950 hover:bg-slate-900 text-white shadow-sm transition-all flex items-center gap-1.5 cursor-pointer border border-teal-800"
+                className="px-4 sm:px-5 py-2.5 text-xs font-bold rounded-xl bg-[#0E241E] hover:bg-[#153D32] text-white shadow-sm transition-all flex items-center gap-1.5 cursor-pointer border border-emerald-700/60"
               >
-                <QrCode className="w-3.5 h-3.5 text-emerald-400" />
+                <QrCode className="w-3.5 h-3.5 text-[#45EBBE]" />
                 <span>ইনভয়েস যাচাই করুন</span>
               </button>
               <a
                 href="#dental-services"
-                className="px-5 py-2.5 text-xs font-bold rounded-lg bg-emerald-700 text-white hover:bg-emerald-800 shadow-sm transition-all flex items-center gap-1.5"
+                className="px-4 sm:px-5 py-2.5 text-xs font-bold rounded-xl bg-[#153D32] text-white hover:bg-[#1B4E40] border border-emerald-700/60 shadow-sm transition-all flex items-center gap-1.5"
               >
-                <Sparkles className="w-3.5 h-3.5" />
+                <Sparkles className="w-3.5 h-3.5 text-[#45EBBE]" />
                 <span>১০টি ডেন্টাল সেবা দেখুন</span>
               </a>
             </div>
@@ -665,59 +667,58 @@ export const PublicHealthcarePortal: React.FC<PublicHealthcarePortalProps> = ({
 
           {/* Quick Metrics */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4 mt-10">
-            <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs text-center">
-              <div className="w-9 h-9 mx-auto mb-2 rounded-lg bg-teal-100 text-teal-700 flex items-center justify-center font-bold">
+            <div className="bg-[#112620] p-4 rounded-2xl border border-emerald-800/50 text-center">
+              <div className="w-9 h-9 mx-auto mb-2 rounded-xl bg-[#153D32] border border-emerald-700/60 text-[#45EBBE] flex items-center justify-center font-bold">
                 <ShieldCheck className="w-5 h-5" />
               </div>
-              <p className="text-sm sm:text-base font-black text-slate-900">১০০% আসল ঔষধ</p>
-              <p className="text-[11px] text-slate-500">DGDA লাইসেন্সকৃত কোম্পানি</p>
+              <p className="text-sm sm:text-base font-black text-white">১০০% আসল ঔষধ</p>
+              <p className="text-[11px] text-emerald-200/70">DGDA লাইসেন্সকৃত কোম্পানি</p>
             </div>
-            <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs text-center">
-              <div className="w-9 h-9 mx-auto mb-2 rounded-lg bg-indigo-100 text-indigo-700 flex items-center justify-center font-bold">
+            <div className="bg-[#112620] p-4 rounded-2xl border border-emerald-800/50 text-center">
+              <div className="w-9 h-9 mx-auto mb-2 rounded-xl bg-sky-950/60 border border-sky-700/60 text-sky-300 flex items-center justify-center font-bold">
                 <Stethoscope className="w-5 h-5" />
               </div>
-              <p className="text-sm sm:text-base font-black text-slate-900">অভিজ্ঞ ডেন্টিস্ট</p>
-              <p className="text-[11px] text-slate-500">আধুনিক ব্যথাহীন চিকিৎসা</p>
+              <p className="text-sm sm:text-base font-black text-white">অভিজ্ঞ ডেন্টিস্ট</p>
+              <p className="text-[11px] text-emerald-200/70">আধুনিক ব্যথাহীন চিকিৎসা</p>
             </div>
-            <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs text-center">
-              <div className="w-9 h-9 mx-auto mb-2 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center font-bold">
+            <div className="bg-[#112620] p-4 rounded-2xl border border-emerald-800/50 text-center">
+              <div className="w-9 h-9 mx-auto mb-2 rounded-xl bg-amber-950/50 border border-amber-700/60 text-amber-300 flex items-center justify-center font-bold">
                 <Clock className="w-5 h-5" />
               </div>
-              <p className="text-sm sm:text-base font-black text-slate-900">সঠিক সময়সূচী</p>
-              <p className="text-[11px] text-slate-500">প্রতিদিন নির্ধারিত শিফটে সেবা</p>
+              <p className="text-sm sm:text-base font-black text-white">সঠিক সময়সূচী</p>
+              <p className="text-[11px] text-emerald-200/70">প্রতিদিন নির্ধারিত শিফটে সেবা</p>
             </div>
-            <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs text-center">
-              <div className="w-9 h-9 mx-auto mb-2 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold">
+            <div className="bg-[#112620] p-4 rounded-2xl border border-emerald-800/50 text-center">
+              <div className="w-9 h-9 mx-auto mb-2 rounded-xl bg-[#153D32] border border-emerald-700/60 text-[#24CFA4] flex items-center justify-center font-bold">
                 <HeartPulse className="w-5 h-5" />
               </div>
-              <p className="text-sm sm:text-base font-black text-slate-900">২টি ডেন্টাল শাখা</p>
-              <p className="text-[11px] text-slate-500">চন্দ্রগঞ্জ ও ওদারহাট নোয়াখালী</p>
+              <p className="text-sm sm:text-base font-black text-white">২টি ডেন্টাল শাখা</p>
+              <p className="text-[11px] text-emerald-200/70">চন্দ্রগঞ্জ ও ওদারহাট নোয়াখালী</p>
             </div>
           </div>
         </div>
       </section>
 
       {/* Main Institutions Showcase */}
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-10 space-y-14">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-10 space-y-12">
 
         {/* 1. Iqbal Pharmacy */}
         <section id="pharmacy" className="scroll-mt-20">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-            <div className="bg-teal-700 text-white p-6 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="bg-[#112620] rounded-2xl border border-emerald-800/60 shadow-lg overflow-hidden">
+            <div className="bg-[#0E241E] border-b border-emerald-800/60 text-white p-6 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div className="space-y-1.5">
-                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-teal-800/80 text-teal-100 text-xs font-semibold">
-                  <ShieldCheck className="w-3.5 h-3.5 text-teal-300" />
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#153D32] border border-emerald-700/60 text-[#45EBBE] text-xs font-semibold">
+                  <ShieldCheck className="w-3.5 h-3.5 text-[#24CFA4]" />
                   <span>লাইসেন্সধারী মডেল ফার্মেসী</span>
                 </div>
-                <h3 className="text-2xl sm:text-3xl font-black tracking-tight">ইকবাল ফার্মেসী</h3>
-                <p className="text-xs sm:text-sm text-teal-100">
+                <h3 className="text-2xl sm:text-3xl font-black tracking-tight text-white">ইকবাল ফার্মেসী</h3>
+                <p className="text-xs sm:text-sm text-emerald-200/80">
                   সর্বাধিক ঔষধের সমৃদ্ধ স্টক, সঠিক তাপমাত্রা নিয়ন্ত্রণ ও বিশ্বস্ত ফার্মাসিউটিক্যাল সেবা
                 </p>
               </div>
-              {/* Highlighted Time Badge matching user screenshot */}
-              <div className="shrink-0 bg-white text-slate-900 px-4 py-2 rounded-xl shadow-md border border-teal-100 text-center">
-                <span className="block text-[11px] text-teal-800 font-bold uppercase tracking-wider">প্রতিদিনের সেবার সময়</span>
-                <span className="text-sm sm:text-base font-black text-slate-900">
+              <div className="shrink-0 bg-[#0A1915] text-white px-4 py-2.5 rounded-xl border border-emerald-700/60 text-center">
+                <span className="block text-[11px] text-[#45EBBE] font-bold uppercase tracking-wider">প্রতিদিনের সেবার সময়</span>
+                <span className="text-sm sm:text-base font-black text-white">
                   সকাল ৮টা থেকে দুপুর ১টা এবং বিকাল ৩টা থেকে রাত ১০টা
                 </span>
               </div>
@@ -725,56 +726,56 @@ export const PublicHealthcarePortal: React.FC<PublicHealthcarePortalProps> = ({
 
             <div className="p-6 sm:p-8 grid grid-cols-1 md:grid-cols-2 gap-8">
               <div className="space-y-4">
-                <h4 className="text-base font-bold text-slate-900 border-b pb-2">আমাদের ফার্মেসীর বৈশিষ্ট্য ও সুবিধাসমূহ</h4>
-                <ul className="space-y-3 text-xs sm:text-sm text-slate-700">
+                <h4 className="text-base font-bold text-white border-b border-emerald-800/50 pb-2">আমাদের ফার্মেসীর বৈশিষ্ট্য ও সুবিধাসমূহ</h4>
+                <ul className="space-y-3 text-xs sm:text-sm text-emerald-100/85">
                   <li className="flex items-start gap-2.5">
-                    <CheckCircle2 className="w-4 h-4 text-teal-600 shrink-0 mt-0.5" />
-                    <span><strong>২১,০০০+ অনুমোদিত ঔষধের ক্যাটালগ:</strong> স্কয়ার, বেক্সিমকো, ইনসেপ্টা, রেনাটা, অপসোনিনসহ সকল শীর্ষ কোম্পানির ঔষধ।</span>
+                    <CheckCircle2 className="w-4 h-4 text-[#24CFA4] shrink-0 mt-0.5" />
+                    <span><strong className="text-white">২১,০০০+ অনুমোদিত ঔষধের ক্যাটালগ:</strong> স্কয়ার, বেক্সিমকো, ইনসেপ্টা, রেনাটা, অপসোনিনসহ সকল শীর্ষ কোম্পানির ঔষধ।</span>
                   </li>
                   <li className="flex items-start gap-2.5">
-                    <CheckCircle2 className="w-4 h-4 text-teal-600 shrink-0 mt-0.5" />
-                    <span><strong>শীতাতপ নিয়ন্ত্রিত স্টোরেজ:</strong> ইনসুলিন, ভ্যাকসিন ও জীবনরক্ষাকারী ইনজেকশন সঠিক কুল চেইনে সংরক্ষিত।</span>
+                    <CheckCircle2 className="w-4 h-4 text-[#24CFA4] shrink-0 mt-0.5" />
+                    <span><strong className="text-white">শীতাতপ নিয়ন্ত্রিত স্টোরেজ:</strong> ইনসুলিন, ভ্যাকসিন ও জীবনরক্ষাকারী ইনজেকশন সঠিক কুল চেইনে সংরক্ষিত।</span>
                   </li>
                   <li className="flex items-start gap-2.5">
-                    <CheckCircle2 className="w-4 h-4 text-teal-600 shrink-0 mt-0.5" />
-                    <span><strong>ডিজিটাল ক্যাশ মেমো:</strong> প্রতিটি ক্রয়ে স্বচ্ছ দাম ও বিস্তারিত ভাউচার প্রিন্ট সুবিধা।</span>
+                    <CheckCircle2 className="w-4 h-4 text-[#24CFA4] shrink-0 mt-0.5" />
+                    <span><strong className="text-white">ডিজিটাল ক্যাশ মেমো:</strong> প্রতিটি ক্রয়ে স্বচ্ছ দাম ও বিস্তারিত ভাউচার প্রিন্ট সুবিধা।</span>
                   </li>
                   <li className="flex items-start gap-2.5">
-                    <CheckCircle2 className="w-4 h-4 text-teal-600 shrink-0 mt-0.5" />
-                    <span><strong>প্রেসক্রিপশন পরামর্শ:</strong> ঔষধ সেবনের সঠিক নিয়ম ও ডোজ বিষয়ক অভিজ্ঞ পরামর্শ।</span>
+                    <CheckCircle2 className="w-4 h-4 text-[#24CFA4] shrink-0 mt-0.5" />
+                    <span><strong className="text-white">প্রেসক্রিপশন পরামর্শ:</strong> ঔষধ সেবনের সঠিক নিয়ম ও ডোজ বিষয়ক অভিজ্ঞ পরামর্শ।</span>
                   </li>
                 </ul>
               </div>
 
-              <div className="space-y-4 bg-slate-50 p-5 rounded-xl border border-slate-200">
-                <h4 className="text-base font-bold text-slate-900 border-b border-slate-200 pb-2">ফার্মেসী যোগাযোগের ঠিকানা ও তথ্য</h4>
-                <div className="space-y-3 text-xs sm:text-sm text-slate-700">
+              <div className="space-y-4 bg-[#0E241E] p-5 rounded-2xl border border-emerald-800/50">
+                <h4 className="text-base font-bold text-white border-b border-emerald-800/50 pb-2">ফার্মেসী যোগাযোগের ঠিকানা ও তথ্য</h4>
+                <div className="space-y-3 text-xs sm:text-sm text-emerald-100/85">
                   <div className="flex items-start gap-2.5">
-                    <MapPin className="w-4 h-4 text-teal-600 shrink-0 mt-0.5" />
+                    <MapPin className="w-4 h-4 text-[#45EBBE] shrink-0 mt-0.5" />
                     <div>
-                      <strong className="block text-slate-900">ঠিকানা:</strong>
-                      <span className="text-rose-700 font-bold">নতুনহাট, দক্ষিণ বাজার, চন্দ্রগঞ্জ, লক্ষ্মীপুর।</span>
+                      <strong className="block text-white">ঠিকানা:</strong>
+                      <span className="text-amber-300 font-bold">নতুনহাট, দক্ষিণ বাজার, চন্দ্রগঞ্জ, লক্ষ্মীপুর।</span>
                     </div>
                   </div>
                   <div className="flex items-start gap-2.5">
-                    <Phone className="w-4 h-4 text-teal-600 shrink-0 mt-0.5" />
+                    <Phone className="w-4 h-4 text-[#45EBBE] shrink-0 mt-0.5" />
                     <div>
-                      <strong className="block text-slate-900">ফোন / মোবাইল:</strong>
-                      <a href="tel:01812358839" className="text-teal-800 font-black hover:underline text-sm">০১৮১২-৩৫৮৮৩৯</a>
+                      <strong className="block text-white">ফোন / মোবাইল:</strong>
+                      <a href="tel:01812358839" className="text-[#45EBBE] font-black font-mono hover:underline text-sm">০১৮১২-৩৫৮৮৩৯</a>
                     </div>
                   </div>
                   <div className="flex items-start gap-2.5">
-                    <Clock className="w-4 h-4 text-teal-600 shrink-0 mt-0.5" />
+                    <Clock className="w-4 h-4 text-[#45EBBE] shrink-0 mt-0.5" />
                     <div>
-                      <strong className="block text-slate-900">সেবার সময়:</strong>
-                      <span className="text-rose-700 font-bold">সকাল ৮টা থেকে দুপুর ১টা এবং বিকাল ৩টা থেকে রাত ১০টা</span>
+                      <strong className="block text-white">সেবার সময়:</strong>
+                      <span className="text-amber-300 font-bold">সকাল ৮টা থেকে দুপুর ১টা এবং বিকাল ৩টা থেকে রাত ১০টা</span>
                     </div>
                   </div>
                   <div className="flex items-start gap-2.5">
-                    <ShieldCheck className="w-4 h-4 text-teal-600 shrink-0 mt-0.5" />
+                    <ShieldCheck className="w-4 h-4 text-[#45EBBE] shrink-0 mt-0.5" />
                     <div>
-                      <strong className="block text-slate-900">ড্রাগ লাইসেন্স নম্বর:</strong>
-                      <span className="text-rose-700 font-black text-base tracking-wide font-mono">LP-3577</span>
+                      <strong className="block text-white">ড্রাগ লাইসেন্স নম্বর:</strong>
+                      <span className="text-rose-300 font-black text-base tracking-wide font-mono">LP-3577</span>
                     </div>
                   </div>
                 </div>
@@ -782,7 +783,7 @@ export const PublicHealthcarePortal: React.FC<PublicHealthcarePortalProps> = ({
                 <div className="pt-2">
                   <a
                     href="tel:01812358839"
-                    className="w-full py-2.5 px-4 bg-teal-700 hover:bg-teal-800 text-white rounded-lg font-bold text-xs flex items-center justify-center gap-2 shadow-xs transition-colors"
+                    className="w-full py-2.5 px-4 bg-[#24CFA4] hover:bg-[#1EC097] text-[#042A21] rounded-xl font-extrabold text-xs flex items-center justify-center gap-2 shadow-xs transition-colors"
                   >
                     <PhoneCall className="w-3.5 h-3.5" />
                     <span>ফার্মেসীতে সরাসরি কল দিন</span>
@@ -795,123 +796,122 @@ export const PublicHealthcarePortal: React.FC<PublicHealthcarePortalProps> = ({
 
         {/* 2. Iqbal Dental Care - Branch 1 */}
         <section id="dental1" className="scroll-mt-20">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-            <div className="bg-indigo-800 text-white p-6 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="bg-[#112620] rounded-2xl border border-emerald-800/60 shadow-lg overflow-hidden">
+            <div className="bg-[#0E241E] border-b border-emerald-800/60 text-white p-6 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div className="space-y-1.5">
-                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-900/80 text-indigo-100 text-xs font-semibold">
-                  <Sparkles className="w-3.5 h-3.5 text-indigo-300" />
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#153D32] border border-emerald-700/60 text-[#45EBBE] text-xs font-semibold">
+                  <Sparkles className="w-3.5 h-3.5 text-[#24CFA4]" />
                   <span>শাখা ১ · বিশেষজ্ঞ ডেন্টাল ক্লিনিক</span>
                 </div>
-                <h3 className="text-2xl sm:text-3xl font-black tracking-tight">ইকবাল ডেন্টাল কেয়ার-১</h3>
-                <p className="text-xs sm:text-sm text-indigo-100">
+                <h3 className="text-2xl sm:text-3xl font-black tracking-tight text-white">ইকবাল ডেন্টাল কেয়ার-১</h3>
+                <p className="text-xs sm:text-sm text-emerald-200/80">
                   আধুনিক ডিজিটাল প্রযুক্তিতে নিখুঁত ও আরামদায়ক দাঁতের সব ধরনের চিকিৎসা
                 </p>
               </div>
-              {/* Highlighted Time Badge matching user screenshot */}
-              <div className="shrink-0 bg-white text-slate-900 px-4 py-2 rounded-xl shadow-md border border-indigo-100 text-center">
-                <span className="block text-[11px] text-indigo-800 font-bold uppercase tracking-wider">শাখা-১ চেম্বার সময়</span>
-                <span className="text-xs sm:text-sm font-black text-rose-700 block">
+              <div className="shrink-0 bg-[#0A1915] text-white px-4 py-2.5 rounded-xl border border-emerald-700/60 text-center">
+                <span className="block text-[11px] text-[#45EBBE] font-bold uppercase tracking-wider">শাখা-১ চেম্বার সময়</span>
+                <span className="text-xs sm:text-sm font-black text-amber-300 block">
                   সকাল ৮টা থেকে ১০টা এবং মাগরিবের নামাজের পর থেকে রাত ১০টা
                 </span>
-                <span className="text-xs font-black text-emerald-700 block">শুক্রবার সারাদিন</span>
+                <span className="text-xs font-black text-[#45EBBE] block">শুক্রবার সারাদিন</span>
               </div>
             </div>
 
             <div className="p-6 sm:p-8 grid grid-cols-1 md:grid-cols-2 gap-8">
               <div className="space-y-4">
-                <div className="flex items-center justify-between border-b pb-2">
-                  <h4 className="text-base font-bold text-slate-900">ডেন্টাল কেয়ার-১ এর বিশেষায়িত সেবাসমূহ</h4>
-                  <a href="#dental-services" className="text-xs text-indigo-700 font-bold hover:underline">
+                <div className="flex items-center justify-between border-b border-emerald-800/50 pb-2">
+                  <h4 className="text-base font-bold text-white">ডেন্টাল কেয়ার-১ এর বিশেষায়িত সেবাসমূহ</h4>
+                  <a href="#dental-services" className="text-xs text-[#45EBBE] font-bold hover:underline">
                     ১০টি সেবাই দেখুন →
                   </a>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs sm:text-sm text-slate-700">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs sm:text-sm">
                   <div
                     onClick={() => setSelectedService(DENTAL_SERVICES_DATA.find(s => s.id === 'scaling') || null)}
-                    className="p-3 bg-indigo-50/70 border border-indigo-100 rounded-lg hover:border-indigo-300 transition-all cursor-pointer group shadow-2xs"
+                    className="p-3 bg-[#0E241E] border border-emerald-800/60 rounded-xl hover:border-[#24CFA4] hover:bg-[#153D32]/60 transition-all cursor-pointer group"
                   >
                     <div className="flex items-center justify-between mb-1">
-                      <strong className="text-indigo-950 font-bold group-hover:text-indigo-700 transition-colors">১. স্কেলিং ও পলিশিং</strong>
-                      <span className="text-[10px] bg-indigo-100 text-indigo-700 px-1.5 py-0.5 rounded-sm">ক্লিক করুন</span>
+                      <strong className="text-white font-bold group-hover:text-[#45EBBE] transition-colors">১. স্কেলিং ও পলিশিং</strong>
+                      <span className="text-[10px] bg-[#153D32] text-[#45EBBE] px-1.5 py-0.5 rounded">ক্লিক করুন</span>
                     </div>
-                    <span className="text-slate-600 text-xs">দাঁতের পাথর ও দুর্গন্ধ দূর করে মাড়ির সুস্থতা রক্ষা।</span>
+                    <span className="text-emerald-200/75 text-xs">দাঁতের পাথর ও দুর্গন্ধ দূর করে মাড়ির সুস্থতা রক্ষা।</span>
                   </div>
                   <div
                     onClick={() => setSelectedService(DENTAL_SERVICES_DATA.find(s => s.id === 'rct') || null)}
-                    className="p-3 bg-indigo-50/70 border border-indigo-100 rounded-lg hover:border-indigo-300 transition-all cursor-pointer group shadow-2xs"
+                    className="p-3 bg-[#0E241E] border border-emerald-800/60 rounded-xl hover:border-[#24CFA4] hover:bg-[#153D32]/60 transition-all cursor-pointer group"
                   >
                     <div className="flex items-center justify-between mb-1">
-                      <strong className="text-indigo-950 font-bold group-hover:text-indigo-700 transition-colors">২. রুট ক্যানাল চিকিৎসা</strong>
-                      <span className="text-[10px] bg-indigo-100 text-indigo-700 px-1.5 py-0.5 rounded-sm">ক্লিক করুন</span>
+                      <strong className="text-white font-bold group-hover:text-[#45EBBE] transition-colors">২. রুট ক্যানাল চিকিৎসা</strong>
+                      <span className="text-[10px] bg-[#153D32] text-[#45EBBE] px-1.5 py-0.5 rounded">ক্লিক করুন</span>
                     </div>
-                    <span className="text-slate-600 text-xs">অত্যাধুনিক রোটারি সিস্টেমে দাঁত না ফেলে ব্যথাহীন সংরক্ষণ।</span>
+                    <span className="text-emerald-200/75 text-xs">অত্যাধুনিক রোটারি সিস্টেমে দাঁত না ফেলে ব্যথাহীন সংরক্ষণ।</span>
                   </div>
                   <div
                     onClick={() => setSelectedService(DENTAL_SERVICES_DATA.find(s => s.id === 'crown') || null)}
-                    className="p-3 bg-indigo-50/70 border border-indigo-100 rounded-lg hover:border-indigo-300 transition-all cursor-pointer group shadow-2xs"
+                    className="p-3 bg-[#0E241E] border border-emerald-800/60 rounded-xl hover:border-[#24CFA4] hover:bg-[#153D32]/60 transition-all cursor-pointer group"
                   >
                     <div className="flex items-center justify-between mb-1">
-                      <strong className="text-indigo-950 font-bold group-hover:text-indigo-700 transition-colors">৩. ক্যাপ ও ক্রাউন</strong>
-                      <span className="text-[10px] bg-indigo-100 text-indigo-700 px-1.5 py-0.5 rounded-sm">ক্লিক করুন</span>
+                      <strong className="text-white font-bold group-hover:text-[#45EBBE] transition-colors">৩. ক্যাপ ও ক্রাউন</strong>
+                      <span className="text-[10px] bg-[#153D32] text-[#45EBBE] px-1.5 py-0.5 rounded">ক্লিক করুন</span>
                     </div>
-                    <span className="text-slate-600 text-xs">জিরকোনিয়া ও সিরামিক ক্যাপে স্থায়ী দাঁত পুনরুদ্ধার।</span>
+                    <span className="text-emerald-200/75 text-xs">জিরকোনিয়া ও সিরামিক ক্যাপে স্থায়ী দাঁত পুনরুদ্ধার।</span>
                   </div>
                   <div
                     onClick={() => setSelectedService(DENTAL_SERVICES_DATA.find(s => s.id === 'braces') || null)}
-                    className="p-3 bg-indigo-50/70 border border-indigo-100 rounded-lg hover:border-indigo-300 transition-all cursor-pointer group shadow-2xs"
+                    className="p-3 bg-[#0E241E] border border-emerald-800/60 rounded-xl hover:border-[#24CFA4] hover:bg-[#153D32]/60 transition-all cursor-pointer group"
                   >
                     <div className="flex items-center justify-between mb-1">
-                      <strong className="text-indigo-950 font-bold group-hover:text-indigo-700 transition-colors">৪. ব্রেস (দাঁত সোজা করা)</strong>
-                      <span className="text-[10px] bg-indigo-100 text-indigo-700 px-1.5 py-0.5 rounded-sm">ক্লিক করুন</span>
+                      <strong className="text-white font-bold group-hover:text-[#45EBBE] transition-colors">৪. ব্রেস (দাঁত সোজা করা)</strong>
+                      <span className="text-[10px] bg-[#153D32] text-[#45EBBE] px-1.5 py-0.5 rounded">ক্লিক করুন</span>
                     </div>
-                    <span className="text-slate-600 text-xs">উঁচু-নিচু ও ফাঁকা দাঁত সোজা ও সুন্দর করার চিকিৎসা।</span>
+                    <span className="text-emerald-200/75 text-xs">উঁচু-নিচু ও ফাঁকা দাঁত সোজা ও সুন্দর করার চিকিৎসা।</span>
                   </div>
                 </div>
-                <div className="p-3 bg-amber-50/90 border border-amber-200 rounded-lg flex items-center justify-between">
-                  <span className="text-xs text-amber-900 font-semibold">
+                <div className="p-3 bg-amber-950/35 border border-amber-700/60 rounded-xl flex items-center justify-between">
+                  <span className="text-xs text-amber-200 font-semibold">
                     * উভয় ডেন্টাল শাখায় ১০টি বিশেষায়িত সেবাই সমান দক্ষতায় দেওয়া হয়।
                   </span>
-                  <a href="#dental-services" className="text-xs font-bold text-amber-900 underline shrink-0 ml-2">
+                  <a href="#dental-services" className="text-xs font-bold text-amber-300 underline shrink-0 ml-2">
                     সকল সেবা বিস্তারিত
                   </a>
                 </div>
               </div>
 
-              <div className="space-y-4 bg-slate-50 p-5 rounded-xl border border-slate-200">
-                <h4 className="text-base font-bold text-slate-900 border-b border-slate-200 pb-2">চেম্বার ও সিরিয়াল গ্রহণের তথ্য</h4>
-                <div className="space-y-3 text-xs sm:text-sm text-slate-700">
+              <div className="space-y-4 bg-[#0E241E] p-5 rounded-2xl border border-emerald-800/50">
+                <h4 className="text-base font-bold text-white border-b border-emerald-800/50 pb-2">চেম্বার ও সিরিয়াল গ্রহণের তথ্য</h4>
+                <div className="space-y-3 text-xs sm:text-sm text-emerald-100/85">
                   <div className="flex items-start gap-2.5">
-                    <MapPin className="w-4 h-4 text-indigo-700 shrink-0 mt-0.5" />
+                    <MapPin className="w-4 h-4 text-[#45EBBE] shrink-0 mt-0.5" />
                     <div>
-                      <strong className="block text-slate-900">শাখা ১ ঠিকানা:</strong>
-                      <span className="text-rose-700 font-bold">নতুনহাট, দক্ষিণ বাজার, চন্দ্রগঞ্জ, লক্ষ্মীপুর</span>
+                      <strong className="block text-white">শাখা ১ ঠিকানা:</strong>
+                      <span className="text-amber-300 font-bold">নতুনহাট, দক্ষিণ বাজার, চন্দ্রগঞ্জ, লক্ষ্মীপুর</span>
                     </div>
                   </div>
                   <div className="flex items-start gap-2.5">
-                    <Stethoscope className="w-4 h-4 text-indigo-700 shrink-0 mt-0.5" />
+                    <Stethoscope className="w-4 h-4 text-[#45EBBE] shrink-0 mt-0.5" />
                     <div>
-                      <strong className="block text-slate-900">চিকিৎসক:</strong>
-                      <p className="text-rose-700 font-bold">ডেন্টিস্ট:- ইকবাল মাহমুদ</p>
-                      <p className="text-slate-600 text-xs leading-relaxed">
+                      <strong className="block text-white">চিকিৎসক:</strong>
+                      <p className="text-rose-300 font-bold">ডেন্টিস্ট:- ইকবাল মাহমুদ</p>
+                      <p className="text-emerald-200/70 text-xs leading-relaxed">
                         ডি.এম.টি.ডি (ডেন্টাল), এল.এম.এ.এফ (ঢাকা), আর.এম.পি (ঢাকা), ফার্মাসিস্ট, ওরাল এন্ড ডেন্টাল টেকনোলজিস্ট
                       </p>
                     </div>
                   </div>
                   <div className="flex items-start gap-2.5">
-                    <Clock className="w-4 h-4 text-indigo-700 shrink-0 mt-0.5" />
+                    <Clock className="w-4 h-4 text-[#45EBBE] shrink-0 mt-0.5" />
                     <div>
-                      <strong className="block text-slate-900">রোগী দেখার সময়:</strong>
-                      <span className="text-rose-700 font-bold block">
+                      <strong className="block text-white">রোগী দেখার সময়:</strong>
+                      <span className="text-amber-300 font-bold block">
                         সকাল ৮টা-১০টা এবং মাগরিবের নামাজের পর থেকে রাত ১০টা।
                       </span>
-                      <span className="text-emerald-700 font-bold block">শুক্রবার সারাদিন</span>
+                      <span className="text-[#45EBBE] font-bold block">শুক্রবার সারাদিন</span>
                     </div>
                   </div>
                   <div className="flex items-start gap-2.5">
-                    <Phone className="w-4 h-4 text-indigo-700 shrink-0 mt-0.5" />
+                    <Phone className="w-4 h-4 text-[#45EBBE] shrink-0 mt-0.5" />
                     <div>
-                      <strong className="block text-slate-900">সিরিয়াল বুকিং:</strong>
-                      <a href="tel:01812358839" className="text-indigo-800 font-black hover:underline text-sm">০১৮১২-৩৫৮৮৩৯</a>
+                      <strong className="block text-white">সিরিয়াল বুকিং:</strong>
+                      <a href="tel:01812358839" className="text-[#45EBBE] font-black font-mono hover:underline text-sm">০১৮১২-৩৫৮৮৩৯</a>
                     </div>
                   </div>
                 </div>
@@ -919,7 +919,7 @@ export const PublicHealthcarePortal: React.FC<PublicHealthcarePortalProps> = ({
                 <div className="pt-2">
                   <a
                     href="tel:01812358839"
-                    className="w-full py-2.5 px-4 bg-indigo-700 hover:bg-indigo-800 text-white rounded-lg font-bold text-xs flex items-center justify-center gap-2 shadow-xs transition-colors"
+                    className="w-full py-2.5 px-4 bg-[#24CFA4] hover:bg-[#1EC097] text-[#042A21] rounded-xl font-extrabold text-xs flex items-center justify-center gap-2 shadow-xs transition-colors"
                   >
                     <Calendar className="w-3.5 h-3.5" />
                     <span>শাখা-১ সিরিয়াল দিতে কল করুন</span>
@@ -932,128 +932,127 @@ export const PublicHealthcarePortal: React.FC<PublicHealthcarePortalProps> = ({
 
         {/* 3. Iqbal Dental Care - Branch 2 (Odarhat) */}
         <section id="dental2" className="scroll-mt-20">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-            <div className="bg-blue-800 text-white p-6 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="bg-[#112620] rounded-2xl border border-emerald-800/60 shadow-lg overflow-hidden">
+            <div className="bg-[#0E241E] border-b border-emerald-800/60 text-white p-6 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div className="space-y-1.5">
-                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-900/80 text-blue-100 text-xs font-semibold">
-                  <Award className="w-3.5 h-3.5 text-blue-300" />
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-950/70 border border-sky-700/60 text-sky-200 text-xs font-semibold">
+                  <Award className="w-3.5 h-3.5 text-sky-300" />
                   <span>শাখা ২ · বিশেষজ্ঞ ডেন্টাল ক্লিনিক</span>
                 </div>
                 <div className="flex flex-wrap items-baseline gap-2">
-                  <h3 className="text-2xl sm:text-3xl font-black tracking-tight">ইকবাল ডেন্টাল কেয়ার-২</h3>
-                  <span className="text-sm font-semibold text-blue-200">(ওদারহাট ডেন্টাল কেয়ার)</span>
+                  <h3 className="text-2xl sm:text-3xl font-black tracking-tight text-white">ইকবাল ডেন্টাল কেয়ার-২</h3>
+                  <span className="text-sm font-semibold text-sky-300">(ওদারহাট ডেন্টাল কেয়ার)</span>
                 </div>
-                <p className="text-xs sm:text-sm text-blue-100">
+                <p className="text-xs sm:text-sm text-emerald-200/80">
                   দাঁতের সৌন্দর্য বর্ধন, আঁকাবাঁকা দাঁত সোজা করা ও বিশেষায়িত শিশু দন্ত চিকিৎসা
                 </p>
               </div>
-              {/* Highlighted Time Badge matching user screenshot */}
-              <div className="shrink-0 bg-white text-slate-900 px-4 py-2 rounded-xl shadow-md border border-blue-100 text-center">
-                <span className="block text-[11px] text-blue-800 font-bold uppercase tracking-wider">শাখা-২ চেম্বার সময়</span>
-                <span className="text-xs sm:text-sm font-black text-rose-700 block">
+              <div className="shrink-0 bg-[#0A1915] text-white px-4 py-2.5 rounded-xl border border-sky-700/60 text-center">
+                <span className="block text-[11px] text-sky-300 font-bold uppercase tracking-wider">শাখা-২ চেম্বার সময়</span>
+                <span className="text-xs sm:text-sm font-black text-amber-300 block">
                   সকাল ১০টা থেকে মাগরিবের নামাজের পূর্বে পর্যন্ত
                 </span>
-                <span className="text-xs font-black text-slate-700 block">শুক্রবার বন্ধ</span>
+                <span className="text-xs font-black text-rose-300 block">শুক্রবার বন্ধ</span>
               </div>
             </div>
 
             <div className="p-6 sm:p-8 grid grid-cols-1 md:grid-cols-2 gap-8">
               <div className="space-y-4">
-                <div className="flex items-center justify-between border-b pb-2">
-                  <h4 className="text-base font-bold text-slate-900">ডেন্টাল কেয়ার-২ এর বিশেষ সুবিধাসমূহ</h4>
-                  <a href="#dental-services" className="text-xs text-blue-700 font-bold hover:underline">
+                <div className="flex items-center justify-between border-b border-emerald-800/50 pb-2">
+                  <h4 className="text-base font-bold text-white">ডেন্টাল কেয়ার-২ এর বিশেষ সুবিধাসমূহ</h4>
+                  <a href="#dental-services" className="text-xs text-sky-300 font-bold hover:underline">
                     ১০টি সেবাই দেখুন →
                   </a>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs sm:text-sm text-slate-700">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs sm:text-sm">
                   <div
                     onClick={() => setSelectedService(DENTAL_SERVICES_DATA.find(s => s.id === 'braces') || null)}
-                    className="p-3 bg-blue-50/70 border border-blue-100 rounded-lg hover:border-blue-300 transition-all cursor-pointer group shadow-2xs"
+                    className="p-3 bg-[#0E241E] border border-emerald-800/60 rounded-xl hover:border-sky-400 hover:bg-sky-950/30 transition-all cursor-pointer group"
                   >
                     <div className="flex items-center justify-between mb-1">
-                      <strong className="text-blue-950 font-bold group-hover:text-blue-700 transition-colors">১. অর্থোডন্টিক ব্রেসেস</strong>
-                      <span className="text-[10px] bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded-sm">ক্লিক করুন</span>
+                      <strong className="text-white font-bold group-hover:text-sky-300 transition-colors">১. অর্থোডন্টিক ব্রেসেস</strong>
+                      <span className="text-[10px] bg-sky-950/70 text-sky-200 px-1.5 py-0.5 rounded">ক্লিক করুন</span>
                     </div>
-                    <span className="text-slate-600 text-xs">উঁচু-নিচু ও ফাঁকা দাঁত সোজা ও সুন্দর করার আধুনিক চিকিৎসা।</span>
+                    <span className="text-emerald-200/75 text-xs">উঁচু-নিচু ও ফাঁকা দাঁত সোজা ও সুন্দর করার আধুনিক চিকিৎসা।</span>
                   </div>
                   <div
                     onClick={() => setSelectedService(DENTAL_SERVICES_DATA.find(s => s.id === 'filling') || null)}
-                    className="p-3 bg-blue-50/70 border border-blue-100 rounded-lg hover:border-blue-300 transition-all cursor-pointer group shadow-2xs"
+                    className="p-3 bg-[#0E241E] border border-emerald-800/60 rounded-xl hover:border-sky-400 hover:bg-sky-950/30 transition-all cursor-pointer group"
                   >
                     <div className="flex items-center justify-between mb-1">
-                      <strong className="text-blue-950 font-bold group-hover:text-blue-700 transition-colors">২. স্মাইল ডিজাইন ও ফিলিং</strong>
-                      <span className="text-[10px] bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded-sm">ক্লিক করুন</span>
+                      <strong className="text-white font-bold group-hover:text-sky-300 transition-colors">২. স্মাইল ডিজাইন ও ফিলিং</strong>
+                      <span className="text-[10px] bg-sky-950/70 text-sky-200 px-1.5 py-0.5 rounded">ক্লিক করুন</span>
                     </div>
-                    <span className="text-slate-600 text-xs">দাঁতের রঙের সাথে মিলিয়ে নিখুঁত ও স্থায়ী লেজার ফিলিং।</span>
+                    <span className="text-emerald-200/75 text-xs">দাঁতের রঙের সাথে মিলিয়ে নিখুঁত ও স্থায়ী লেজার ফিলিং।</span>
                   </div>
                   <div
                     onClick={() => setSelectedService(DENTAL_SERVICES_DATA.find(s => s.id === 'bridge') || null)}
-                    className="p-3 bg-blue-50/70 border border-blue-100 rounded-lg hover:border-blue-300 transition-all cursor-pointer group shadow-2xs"
+                    className="p-3 bg-[#0E241E] border border-emerald-800/60 rounded-xl hover:border-sky-400 hover:bg-sky-950/30 transition-all cursor-pointer group"
                   >
                     <div className="flex items-center justify-between mb-1">
-                      <strong className="text-blue-950 font-bold group-hover:text-blue-700 transition-colors">৩. ব্রিজ (দাঁত সংযোগ)</strong>
-                      <span className="text-[10px] bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded-sm">ক্লিক করুন</span>
+                      <strong className="text-white font-bold group-hover:text-sky-300 transition-colors">৩. ব্রিজ (দাঁত সংযোগ)</strong>
+                      <span className="text-[10px] bg-sky-950/70 text-sky-200 px-1.5 py-0.5 rounded">ক্লিক করুন</span>
                     </div>
-                    <span className="text-slate-600 text-xs">স্থায়ী সেতু সংযোগের মাধ্যমে কৃত্রিম নিখুঁত দাঁত স্থাপন।</span>
+                    <span className="text-emerald-200/75 text-xs">স্থায়ী সেতু সংযোগের মাধ্যমে কৃত্রিম নিখুঁত দাঁত স্থাপন।</span>
                   </div>
                   <div
                     onClick={() => setSelectedService(DENTAL_SERVICES_DATA.find(s => s.id === 'denture') || null)}
-                    className="p-3 bg-blue-50/70 border border-blue-100 rounded-lg hover:border-blue-300 transition-all cursor-pointer group shadow-2xs"
+                    className="p-3 bg-[#0E241E] border border-emerald-800/60 rounded-xl hover:border-sky-400 hover:bg-sky-950/30 transition-all cursor-pointer group"
                   >
                     <div className="flex items-center justify-between mb-1">
-                      <strong className="text-blue-950 font-bold group-hover:text-blue-700 transition-colors">৪. ডেনচার (কৃত্রিম দাঁত)</strong>
-                      <span className="text-[10px] bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded-sm">ক্লিক করুন</span>
+                      <strong className="text-white font-bold group-hover:text-sky-300 transition-colors">৪. ডেনচার (কৃত্রিম দাঁত)</strong>
+                      <span className="text-[10px] bg-sky-950/70 text-sky-200 px-1.5 py-0.5 rounded">ক্লিক করুন</span>
                     </div>
-                    <span className="text-slate-600 text-xs">বয়স্ক ও একাধিক দাঁত হারানোদের জন্য আরামদায়ক ডেনচার।</span>
+                    <span className="text-emerald-200/75 text-xs">বয়স্ক ও একাধিক দাঁত হারানোদের জন্য আরামদায়ক ডেনচার।</span>
                   </div>
                 </div>
-                <div className="p-3 bg-emerald-50/90 border border-emerald-200 rounded-lg flex items-center justify-between">
-                  <span className="text-xs text-emerald-900 font-semibold">
+                <div className="p-3 bg-[#153D32]/60 border border-emerald-700/60 rounded-xl flex items-center justify-between">
+                  <span className="text-xs text-[#45EBBE] font-semibold">
                     * উভয় ডেন্টাল ক্লিনিকের সকল সেবা ও মান হুবহু এক এবং সমান যত্নশীল।
                   </span>
-                  <a href="#dental-services" className="text-xs font-bold text-emerald-900 underline shrink-0 ml-2">
+                  <a href="#dental-services" className="text-xs font-bold text-white underline shrink-0 ml-2">
                     সকল সেবা বিস্তারিত
                   </a>
                 </div>
               </div>
 
-              <div className="space-y-4 bg-slate-50 p-5 rounded-xl border border-slate-200">
-                <h4 className="text-base font-bold text-slate-900 border-b border-slate-200 pb-2">শাখা ২ চেম্বার ও যোগাযোগের তথ্য</h4>
-                <div className="space-y-3 text-xs sm:text-sm text-slate-700">
+              <div className="space-y-4 bg-[#0E241E] p-5 rounded-2xl border border-emerald-800/50">
+                <h4 className="text-base font-bold text-white border-b border-emerald-800/50 pb-2">শাখা ২ চেম্বার ও যোগাযোগের তথ্য</h4>
+                <div className="space-y-3 text-xs sm:text-sm text-emerald-100/85">
                   <div className="flex items-start gap-2.5">
-                    <MapPin className="w-4 h-4 text-blue-700 shrink-0 mt-0.5" />
+                    <MapPin className="w-4 h-4 text-sky-300 shrink-0 mt-0.5" />
                     <div>
-                      <strong className="block text-slate-900">শাখা ২ ঠিকানা:</strong>
-                      <span className="text-rose-700 font-bold">
+                      <strong className="block text-white">শাখা ২ ঠিকানা:</strong>
+                      <span className="text-amber-300 font-bold">
                         ওদারহাট, দক্ষিণ বাজার, ইউনিয়ন পরিষদ রোড (পানা মিয়া স্কুল গেইট), সদর, নোয়াখালী।
                       </span>
                     </div>
                   </div>
                   <div className="flex items-start gap-2.5">
-                    <Stethoscope className="w-4 h-4 text-blue-700 shrink-0 mt-0.5" />
+                    <Stethoscope className="w-4 h-4 text-sky-300 shrink-0 mt-0.5" />
                     <div>
-                      <strong className="block text-slate-900">কনসালট্যান্ট ডেন্টিস্ট:</strong>
-                      <p className="text-rose-700 font-bold">ডেন্টিস্ট:- ইকবাল মাহমুদ</p>
-                      <p className="text-slate-600 text-xs leading-relaxed">
+                      <strong className="block text-white">কনসালট্যান্ট ডেন্টিস্ট:</strong>
+                      <p className="text-rose-300 font-bold">ডেন্টিস্ট:- ইকবাল মাহমুদ</p>
+                      <p className="text-emerald-200/70 text-xs leading-relaxed">
                         ডি.এম.টি.ডি (ডেন্টাল), এল.এম.এ.এফ (ঢাকা), আর.এম.পি (ঢাকা), ফার্মাসিস্ট, ওরাল এন্ড ডেন্টাল টেকনোলজিস্ট
                       </p>
                     </div>
                   </div>
                   <div className="flex items-start gap-2.5">
-                    <Clock className="w-4 h-4 text-blue-700 shrink-0 mt-0.5" />
+                    <Clock className="w-4 h-4 text-sky-300 shrink-0 mt-0.5" />
                     <div>
-                      <strong className="block text-slate-900">রোগী দেখার সময়:</strong>
-                      <span className="text-rose-700 font-bold block">
+                      <strong className="block text-white">রোগী দেখার সময়:</strong>
+                      <span className="text-amber-300 font-bold block">
                         সকাল ১০টা থেকে মাগরিবের নামাজের পূর্বে পর্যন্ত।
                       </span>
-                      <span className="text-slate-700 font-bold block">শুক্রবার বন্ধ।</span>
+                      <span className="text-rose-300 font-bold block">শুক্রবার বন্ধ।</span>
                     </div>
                   </div>
                   <div className="flex items-start gap-2.5">
-                    <Phone className="w-4 h-4 text-blue-700 shrink-0 mt-0.5" />
+                    <Phone className="w-4 h-4 text-sky-300 shrink-0 mt-0.5" />
                     <div>
-                      <strong className="block text-slate-900">সরাসরি বুকিং নম্বর:</strong>
-                      <a href="tel:01812358839" className="text-blue-800 font-black hover:underline text-sm">০১৮১২-৩৫৮৮৩৯</a>
+                      <strong className="block text-white">সরাসরি বুকিং নম্বর:</strong>
+                      <a href="tel:01812358839" className="text-sky-300 font-black font-mono hover:underline text-sm">০১৮১২-৩৫৮৮৩৯</a>
                     </div>
                   </div>
                 </div>
@@ -1061,7 +1060,7 @@ export const PublicHealthcarePortal: React.FC<PublicHealthcarePortalProps> = ({
                 <div className="pt-2">
                   <a
                     href="tel:01812358839"
-                    className="w-full py-2.5 px-4 bg-blue-700 hover:bg-blue-800 text-white rounded-lg font-bold text-xs flex items-center justify-center gap-2 shadow-xs transition-colors"
+                    className="w-full py-2.5 px-4 bg-sky-600 hover:bg-sky-500 text-white rounded-xl font-bold text-xs flex items-center justify-center gap-2 shadow-xs transition-colors"
                   >
                     <Calendar className="w-3.5 h-3.5" />
                     <span>শাখা-২ সিরিয়াল দিতে কল করুন</span>
@@ -1072,32 +1071,31 @@ export const PublicHealthcarePortal: React.FC<PublicHealthcarePortalProps> = ({
           </div>
         </section>
 
-        {/* 4. Complete 10 Dental Services Showcase (Matching Image 10 exactly) */}
+        {/* 4. Complete 10 Dental Services Showcase */}
         <section id="dental-services" className="scroll-mt-20">
-          <div className="bg-gradient-to-b from-teal-900 via-teal-950 to-slate-900 text-white rounded-3xl p-6 sm:p-10 shadow-xl border border-teal-800">
-            {/* Header banner matching Image 10 */}
+          <div className="bg-[#112620] text-white rounded-3xl p-6 sm:p-10 shadow-xl border border-emerald-800/60">
             <div className="text-center max-w-3xl mx-auto space-y-3 mb-10">
-              <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-teal-800/80 text-teal-200 text-xs font-bold border border-teal-700">
-                <Sparkles className="w-4 h-4 text-emerald-400" />
+              <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#153D32] text-[#45EBBE] text-xs font-bold border border-emerald-700/60">
+                <Sparkles className="w-4 h-4 text-[#24CFA4]" />
                 <span>সুস্থ দাঁত সুন্দর হাসি · আপনার সুন্দর হাসি আমার সেবা আপনার পাশে</span>
               </div>
               <h3 className="text-2xl sm:text-4xl font-black tracking-tight text-white">
                 ইকবাল ডেন্টাল কেয়ার — আমাদের সেবাসমূহ
               </h3>
-              <p className="text-xs sm:text-sm text-teal-200 leading-relaxed">
+              <p className="text-xs sm:text-sm text-emerald-100/75 leading-relaxed">
                 আপনার ও আপনার পরিবারের দাঁতের সার্বিক সেবায় আমরা আছি সবসময়। ডেন্টাল ক্লিনিক ১ ও ২ উভয় শাখাতেই এই ১০টি বিশেষায়িত চিকিৎসা প্রদান করা হয়।
               </p>
               <div className="pt-1 flex items-center justify-center gap-2">
-                <span className="text-xs bg-emerald-500/20 text-emerald-300 px-3 py-1 rounded-full border border-emerald-500/30">
+                <span className="text-xs bg-[#153D32] text-[#45EBBE] px-3 py-1 rounded-full border border-emerald-700/60">
                   নির্দিষ্ট সেবার ওপর ক্লিক করে সম্পূর্ণ বিস্তারিত বিবরণ জানুন
                 </span>
               </div>
             </div>
 
             {/* Flyer Banner Card & Official Poster Access */}
-            <div className="mb-10 bg-white/10 backdrop-blur-md rounded-2xl p-5 border border-white/15 flex flex-col md:flex-row items-center justify-between gap-5">
+            <div className="mb-10 bg-[#0E241E] rounded-2xl p-5 border border-emerald-800/60 flex flex-col md:flex-row items-center justify-between gap-5">
               <div className="flex items-center gap-4">
-                <div className="w-16 h-20 rounded-lg overflow-hidden border-2 border-teal-300 shadow-md shrink-0 bg-slate-800">
+                <div className="w-16 h-20 rounded-xl overflow-hidden border-2 border-[#24CFA4] shadow-md shrink-0 bg-[#0A1915]">
                   <img
                     src="/assets/aistudio/IMG_20261026_205134_fce5fa9c.jpg"
                     alt="ইকবাল ডেন্টাল কেয়ার অফিসিয়াল ফ্লায়ার"
@@ -1106,11 +1104,11 @@ export const PublicHealthcarePortal: React.FC<PublicHealthcarePortalProps> = ({
                   />
                 </div>
                 <div className="space-y-1">
-                  <span className="text-[11px] font-bold tracking-wider text-teal-300 uppercase">অফিসিয়াল ব্যানার ও লিফলেট</span>
+                  <span className="text-[11px] font-bold tracking-wider text-[#45EBBE] uppercase">অফিসিয়াল ব্যানার ও লিফলেট</span>
                   <h4 className="text-base sm:text-lg font-black text-white">
                     ইকবাল ডেন্টাল কেয়ার পোস্টার ও গাইড
                   </h4>
-                  <p className="text-xs text-slate-300">
+                  <p className="text-xs text-emerald-200/75">
                     আধুনিক প্রযুক্তিতে নির্ভুল ও নিরাপদ চিকিৎসা, ব্যথামুক্ত সেবা এবং সাশ্রয়ী মূল্য।
                   </p>
                 </div>
@@ -1120,14 +1118,14 @@ export const PublicHealthcarePortal: React.FC<PublicHealthcarePortalProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowFlyerModal(true)}
-                  className="px-4 py-2 text-xs font-bold bg-white text-teal-950 hover:bg-teal-50 rounded-lg shadow-sm transition-all flex items-center gap-1.5 cursor-pointer"
+                  className="px-4 py-2 text-xs font-extrabold bg-[#24CFA4] text-[#042A21] hover:bg-[#1EC097] rounded-xl shadow-sm transition-all flex items-center gap-1.5 cursor-pointer"
                 >
-                  <Search className="w-3.5 h-3.5 text-teal-800" />
+                  <Search className="w-3.5 h-3.5" />
                   <span>সম্পূর্ণ ব্যানার বড় করে দেখুন</span>
                 </button>
                 <a
                   href="tel:01812358839"
-                  className="px-4 py-2 text-xs font-bold bg-teal-600 hover:bg-teal-500 text-white rounded-lg shadow-sm transition-all flex items-center gap-1.5"
+                  className="px-4 py-2 text-xs font-bold bg-[#153D32] hover:bg-[#1B4E40] text-[#45EBBE] border border-emerald-700/60 rounded-xl shadow-sm transition-all flex items-center gap-1.5"
                 >
                   <Phone className="w-3.5 h-3.5" />
                   <span>কল: ০১৮১২-৩৫৮৮৩৯</span>
@@ -1141,37 +1139,33 @@ export const PublicHealthcarePortal: React.FC<PublicHealthcarePortalProps> = ({
                 <div
                   key={service.id}
                   onClick={() => setSelectedService(service)}
-                  className="bg-white rounded-xl p-4 text-slate-900 shadow-sm hover:shadow-lg hover:-translate-y-1 transition-all duration-200 cursor-pointer flex flex-col justify-between group border border-slate-100"
+                  className="bg-[#0E241E] hover:bg-[#153D32] rounded-2xl p-4 text-emerald-50 border border-emerald-800/60 hover:border-[#24CFA4] hover:-translate-y-0.5 transition-all duration-150 cursor-pointer flex flex-col justify-between group"
                 >
                   <div className="space-y-2.5">
-                    {/* Top Row: Number badge + Icon */}
                     <div className="flex items-center justify-between">
-                      <span className="w-7 h-7 rounded-full bg-teal-100 text-teal-900 font-black text-xs flex items-center justify-center border border-teal-200 group-hover:bg-teal-700 group-hover:text-white transition-colors">
+                      <span className="w-7 h-7 rounded-full bg-[#153D32] text-[#45EBBE] font-black font-mono text-xs flex items-center justify-center border border-emerald-700/60 group-hover:bg-[#24CFA4] group-hover:text-[#042A21] transition-colors">
                         {service.number}
                       </span>
-                      <div className="w-8 h-8 rounded-lg bg-teal-50 text-teal-700 flex items-center justify-center group-hover:scale-110 transition-transform">
+                      <div className="w-8 h-8 rounded-xl bg-[#0A1915] border border-emerald-800/60 text-[#45EBBE] flex items-center justify-center group-hover:scale-110 transition-transform">
                         {renderServiceIcon(service.iconType, 'w-4 h-4')}
                       </div>
                     </div>
 
-                    {/* Title */}
                     <div>
-                      <h4 className="text-sm font-black text-slate-900 group-hover:text-teal-700 transition-colors leading-snug">
+                      <h4 className="text-sm font-black text-white group-hover:text-[#45EBBE] transition-colors leading-snug">
                         {service.title}
                       </h4>
-                      <p className="text-[10px] text-slate-500 line-clamp-1 mt-0.5">
+                      <p className="text-[10px] text-emerald-200/60 line-clamp-1 mt-0.5">
                         {service.subtitle}
                       </p>
                     </div>
 
-                    {/* Short Description */}
-                    <p className="text-[11px] text-slate-600 leading-relaxed line-clamp-3">
+                    <p className="text-[11px] text-emerald-100/75 leading-relaxed line-clamp-3">
                       {service.shortDesc}
                     </p>
                   </div>
 
-                  {/* Bottom Action Hint */}
-                  <div className="pt-3 mt-3 border-t border-slate-100 flex items-center justify-between text-[11px] font-bold text-teal-700 group-hover:text-teal-900">
+                  <div className="pt-3 mt-3 border-t border-emerald-800/50 flex items-center justify-between text-[11px] font-bold text-[#45EBBE]">
                     <span>বিস্তারিত দেখুন</span>
                     <ChevronRight className="w-3.5 h-3.5 transform group-hover:translate-x-1 transition-transform" />
                   </div>
@@ -1179,34 +1173,34 @@ export const PublicHealthcarePortal: React.FC<PublicHealthcarePortalProps> = ({
               ))}
             </div>
 
-            {/* Special Highlight Box: ক্যাপ ও ব্রিজ, ব্যথামুক্ত চিকিৎসা, পরিষ্কার-পরিচ্ছন্ন ক্লিনিক */}
-            <div className="mt-8 pt-8 border-t border-teal-800/80 grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="bg-teal-900/60 p-4 rounded-xl border border-teal-700/60 space-y-1.5">
-                <div className="flex items-center gap-2 text-teal-300 font-bold text-xs">
-                  <Check className="w-4 h-4 text-emerald-400" />
+            {/* Special Highlight Box */}
+            <div className="mt-8 pt-8 border-t border-emerald-800/60 grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="bg-[#0E241E] p-4 rounded-2xl border border-emerald-800/50 space-y-1.5">
+                <div className="flex items-center gap-2 text-[#45EBBE] font-bold text-xs">
+                  <Check className="w-4 h-4 text-[#24CFA4]" />
                   <span>ক্যাপ ও ব্রিজ বিশেষজ্ঞ সেবা</span>
                 </div>
-                <p className="text-xs text-slate-200 leading-relaxed">
+                <p className="text-xs text-emerald-100/80 leading-relaxed">
                   ডেন্টাল ক্যাপ (ক্রাউন) ও ডেন্টাল ব্রিজ (দাঁত সংযোগ) অত্যন্ত নিখুঁত ও ন্যাচারাল ফিনিশিংয়ে তৈরি করা হয়।
                 </p>
               </div>
 
-              <div className="bg-teal-900/60 p-4 rounded-xl border border-teal-700/60 space-y-1.5">
-                <div className="flex items-center gap-2 text-teal-300 font-bold text-xs">
-                  <Check className="w-4 h-4 text-emerald-400" />
+              <div className="bg-[#0E241E] p-4 rounded-2xl border border-emerald-800/50 space-y-1.5">
+                <div className="flex items-center gap-2 text-[#45EBBE] font-bold text-xs">
+                  <Check className="w-4 h-4 text-[#24CFA4]" />
                   <span>আধুনিক ও সম্পূর্ণ পরিষ্কার-পরিচ্ছন্ন ক্লিনিক</span>
                 </div>
-                <p className="text-xs text-slate-200 leading-relaxed">
+                <p className="text-xs text-emerald-100/80 leading-relaxed">
                   ১০০% অটোক্লেভ জীবাণুমুক্ত যন্ত্রপাতি ও আন্তর্জাতিক মানের স্বাস্থ্যবিধি মেনে প্রতিটি চিকিৎসা পরিচালনা।
                 </p>
               </div>
 
-              <div className="bg-teal-900/60 p-4 rounded-xl border border-teal-700/60 space-y-1.5">
-                <div className="flex items-center gap-2 text-teal-300 font-bold text-xs">
-                  <Check className="w-4 h-4 text-emerald-400" />
+              <div className="bg-[#0E241E] p-4 rounded-2xl border border-emerald-800/50 space-y-1.5">
+                <div className="flex items-center gap-2 text-[#45EBBE] font-bold text-xs">
+                  <Check className="w-4 h-4 text-[#24CFA4]" />
                   <span>ব্যথামুক্ত চিকিৎসা ও সাশ্রয়ী মূল্য</span>
                 </div>
-                <p className="text-xs text-slate-200 leading-relaxed">
+                <p className="text-xs text-emerald-100/80 leading-relaxed">
                   মৃদু অসাড়করণ পদ্ধতিতে ব্যথাহীন ডেন্টাল ট্রিটমেন্ট এবং সাধারণ মানুষের সাধ্যের মধ্যে ন্যায্য মূল্য।
                 </p>
               </div>
@@ -1217,23 +1211,23 @@ export const PublicHealthcarePortal: React.FC<PublicHealthcarePortalProps> = ({
 
         {/* 5. Online Appointment & Consultation Inquiry Form */}
         <section id="contact" className="scroll-mt-20">
-          <div className="bg-gradient-to-br from-slate-900 via-teal-950 to-slate-900 text-white rounded-2xl p-6 sm:p-10 shadow-lg border border-teal-900/50">
+          <div className="bg-[#112620] text-white rounded-2xl p-6 sm:p-10 shadow-lg border border-emerald-800/60">
             <div className="max-w-2xl mx-auto space-y-6">
               <div className="text-center space-y-2">
-                <span className="px-3 py-1 rounded-full bg-teal-500/20 text-teal-300 text-xs font-semibold border border-teal-500/30">
+                <span className="px-3 py-1 rounded-full bg-[#153D32] text-[#45EBBE] text-xs font-semibold border border-emerald-700/60">
                   অনলাইন অনুসন্ধান ও সরাসরি সিরিয়াল বুকিং
                 </span>
-                <h3 className="text-xl sm:text-3xl font-black">
+                <h3 className="text-xl sm:text-3xl font-black text-white">
                   ডাক্তার দেখাতে বা পরামর্শ নিতে তথ্য দিন
                 </h3>
-                <p className="text-xs sm:text-sm text-slate-300">
+                <p className="text-xs sm:text-sm text-emerald-200/75">
                   নিচের ফর্মটি পূরণ করে পাঠান। আমাদের টিম অতি দ্রুত আপনার সাথে ফোনে বা হোয়াটসঅ্যাপে যোগাযোগ করে সিরিয়াল নিশ্চিত করবে।
                 </p>
               </div>
 
               {inquirySent && (
-                <div className="p-4 bg-emerald-500/20 border border-emerald-500/50 text-emerald-200 text-xs rounded-xl flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                <div className="p-4 bg-[#153D32] border border-[#24CFA4]/60 text-[#45EBBE] text-xs rounded-xl flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-[#24CFA4] shrink-0" />
                   <span>ধন্যবাদ! আপনার বার্তা সরাসরি পাঠানো হয়েছে। শীঘ্রই কল দেওয়া হবে।</span>
                 </div>
               )}
@@ -1241,7 +1235,7 @@ export const PublicHealthcarePortal: React.FC<PublicHealthcarePortalProps> = ({
               <form onSubmit={handleInquirySubmit} className="space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-xs font-medium text-slate-200 mb-1">
+                    <label className="block text-xs font-medium text-emerald-100 mb-1">
                       রোগীর নাম *
                     </label>
                     <input
@@ -1250,11 +1244,11 @@ export const PublicHealthcarePortal: React.FC<PublicHealthcarePortalProps> = ({
                       value={patientName}
                       onChange={(e) => setPatientName(e.target.value)}
                       placeholder="যেমন: মোহাম্মদ রাশেদ"
-                      className="w-full px-3.5 py-2.5 text-xs bg-slate-800/80 border border-slate-700 rounded-lg text-white placeholder-slate-400 focus:outline-none focus:border-teal-400"
+                      className="w-full px-3.5 py-2.5 text-xs bg-[#0A1915] border border-emerald-800/60 rounded-xl text-white placeholder-emerald-300/40 focus:outline-none focus:border-[#24CFA4]"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-slate-200 mb-1">
+                    <label className="block text-xs font-medium text-emerald-100 mb-1">
                       মোবাইল নম্বর *
                     </label>
                     <input
@@ -1263,20 +1257,20 @@ export const PublicHealthcarePortal: React.FC<PublicHealthcarePortalProps> = ({
                       value={patientPhone}
                       onChange={(e) => setPatientPhone(e.target.value)}
                       placeholder="018XXXXXXXX"
-                      className="w-full px-3.5 py-2.5 text-xs bg-slate-800/80 border border-slate-700 rounded-lg text-white placeholder-slate-400 focus:outline-none focus:border-teal-400 font-mono"
+                      className="w-full px-3.5 py-2.5 text-xs bg-[#0A1915] border border-emerald-800/60 rounded-xl text-white placeholder-emerald-300/40 focus:outline-none focus:border-[#24CFA4] font-mono tabular-nums"
                     />
                   </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-xs font-medium text-slate-200 mb-1">
+                    <label className="block text-xs font-medium text-emerald-100 mb-1">
                       কোন প্রতিষ্ঠানে সেবা নিতে চান?
                     </label>
                     <select
                       value={targetFacility}
                       onChange={(e) => setTargetFacility(e.target.value)}
-                      className="w-full px-3.5 py-2.5 text-xs bg-slate-800/80 border border-slate-700 rounded-lg text-white focus:outline-none focus:border-teal-400"
+                      className="w-full px-3.5 py-2.5 text-xs bg-[#0A1915] border border-emerald-800/60 rounded-xl text-white focus:outline-none focus:border-[#24CFA4]"
                     >
                       <option value="ইকবাল ফার্মেসী">ইকবাল ফার্মেসী (চন্দ্রগঞ্জ, লক্ষ্মীপুর)</option>
                       <option value="ইকবাল ডেন্টাল কেয়ার-১">ইকবাল ডেন্টাল কেয়ার-১ (চন্দ্রগঞ্জ, লক্ষ্মীপুর)</option>
@@ -1284,7 +1278,7 @@ export const PublicHealthcarePortal: React.FC<PublicHealthcarePortalProps> = ({
                     </select>
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-slate-200 mb-1">
+                    <label className="block text-xs font-medium text-emerald-100 mb-1">
                       সমস্যার বিবরণ বা সেবার নাম
                     </label>
                     <input
@@ -1292,7 +1286,7 @@ export const PublicHealthcarePortal: React.FC<PublicHealthcarePortalProps> = ({
                       value={patientMessage}
                       onChange={(e) => setPatientMessage(e.target.value)}
                       placeholder="যেমন: স্কেলিং / রুট ক্যানাল / দাঁতে ব্যথা"
-                      className="w-full px-3.5 py-2.5 text-xs bg-slate-800/80 border border-slate-700 rounded-lg text-white placeholder-slate-400 focus:outline-none focus:border-teal-400"
+                      className="w-full px-3.5 py-2.5 text-xs bg-[#0A1915] border border-emerald-800/60 rounded-xl text-white placeholder-emerald-300/40 focus:outline-none focus:border-[#24CFA4]"
                     />
                   </div>
                 </div>
@@ -1300,16 +1294,16 @@ export const PublicHealthcarePortal: React.FC<PublicHealthcarePortalProps> = ({
                 <div className="pt-2 flex flex-col sm:flex-row items-center gap-3">
                   <button
                     type="submit"
-                    className="w-full sm:flex-1 py-3 px-6 text-xs font-bold bg-teal-500 hover:bg-teal-400 text-slate-950 rounded-lg shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer"
+                    className="w-full sm:flex-1 py-3 px-6 text-xs font-extrabold bg-[#24CFA4] hover:bg-[#1EC097] text-[#042A21] rounded-xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer"
                   >
                     <Send className="w-4 h-4" />
                     <span>হোয়াটসঅ্যাপে সরাসরি সিরিয়াল বুকিং পাঠান</span>
                   </button>
                   <a
                     href="tel:01812358839"
-                    className="w-full sm:w-auto py-3 px-5 text-xs font-bold bg-slate-800 hover:bg-slate-700 text-white border border-slate-700 rounded-lg transition-all flex items-center justify-center gap-2"
+                    className="w-full sm:w-auto py-3 px-5 text-xs font-bold bg-[#0E241E] hover:bg-[#153D32] text-white border border-emerald-700/60 rounded-xl transition-all flex items-center justify-center gap-2"
                   >
-                    <Phone className="w-4 h-4 text-teal-400" />
+                    <Phone className="w-4 h-4 text-[#45EBBE]" />
                     <span>সরাসরি কল: ০১৮১২-৩৫৮৮৩৯</span>
                   </a>
                 </div>
@@ -1320,24 +1314,23 @@ export const PublicHealthcarePortal: React.FC<PublicHealthcarePortalProps> = ({
 
       </div>
 
-      {/* Detailed Service Modal Dialog (Opens when any of the 10 service cards is clicked) */}
+      {/* Detailed Service Modal Dialog */}
       {selectedService && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl max-w-xl w-full shadow-2xl border border-slate-200 overflow-hidden my-8 animate-in fade-in zoom-in-95 duration-200">
-            {/* Modal Header */}
-            <div className="bg-gradient-to-r from-teal-800 to-teal-900 text-white p-5 sm:p-6 flex items-start justify-between gap-4">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-[#112620] rounded-2xl max-w-xl w-full shadow-2xl border border-emerald-800/60 overflow-hidden my-8 animate-in fade-in zoom-in-95 duration-200 text-emerald-50">
+            <div className="bg-[#0A1915] border-b border-emerald-800/60 text-white p-5 sm:p-6 flex items-start justify-between gap-4">
               <div className="flex items-center gap-3">
-                <div className="w-11 h-11 rounded-xl bg-white/10 text-emerald-300 flex items-center justify-center border border-white/20 shrink-0">
+                <div className="w-11 h-11 rounded-xl bg-[#153D32] text-[#45EBBE] flex items-center justify-center border border-emerald-700/60 shrink-0">
                   {renderServiceIcon(selectedService.iconType, 'w-6 h-6')}
                 </div>
                 <div>
-                  <div className="inline-block px-2.5 py-0.5 rounded-full bg-teal-700 text-[10px] font-bold text-teal-100 uppercase tracking-wider mb-1">
+                  <div className="inline-block px-2.5 py-0.5 rounded-full bg-[#153D32] border border-emerald-700/60 text-[10px] font-bold text-[#45EBBE] uppercase tracking-wider mb-1">
                     সেবা নং {selectedService.number} · {selectedService.category}
                   </div>
                   <h3 className="text-lg sm:text-xl font-black leading-tight text-white">
                     {selectedService.title}
                   </h3>
-                  <p className="text-xs text-teal-200">
+                  <p className="text-xs text-emerald-200/75">
                     {selectedService.subtitle}
                   </p>
                 </div>
@@ -1345,50 +1338,46 @@ export const PublicHealthcarePortal: React.FC<PublicHealthcarePortalProps> = ({
               <button
                 type="button"
                 onClick={() => setSelectedService(null)}
-                className="p-1.5 rounded-lg bg-teal-950/40 text-teal-200 hover:text-white hover:bg-teal-950/60 transition-colors cursor-pointer"
+                className="p-1.5 rounded-xl bg-[#0E241E] text-emerald-200 hover:text-white hover:bg-[#153D32] transition-colors cursor-pointer"
                 aria-label="বন্ধ করুন"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            {/* Modal Content */}
-            <div className="p-5 sm:p-6 space-y-5 max-h-[75vh] overflow-y-auto text-xs sm:text-sm text-slate-700">
-              {/* Detailed Description */}
+            <div className="p-5 sm:p-6 space-y-5 max-h-[75vh] overflow-y-auto text-xs sm:text-sm text-emerald-100/85">
               <div className="space-y-1.5">
-                <h4 className="text-xs font-bold text-teal-900 uppercase tracking-wider flex items-center gap-1.5">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-teal-700" />
+                <h4 className="text-xs font-bold text-[#45EBBE] uppercase tracking-wider flex items-center gap-1.5">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-[#24CFA4]" />
                   <span>চিকিৎসার বিস্তারিত বিবরণ</span>
                 </h4>
-                <p className="text-slate-700 leading-relaxed bg-slate-50 p-3.5 rounded-xl border border-slate-100">
+                <p className="text-emerald-50 leading-relaxed bg-[#0E241E] p-3.5 rounded-xl border border-emerald-800/50">
                   {selectedService.detailedDesc}
                 </p>
               </div>
 
-              {/* Symptoms / When Needed */}
               <div className="space-y-2">
-                <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
+                <h4 className="text-xs font-bold text-white uppercase tracking-wider">
                   কখন এই চিকিৎসা গ্রহণ করবেন?
                 </h4>
                 <ul className="space-y-1.5">
                   {selectedService.symptoms.map((item, idx) => (
-                    <li key={idx} className="flex items-start gap-2 bg-emerald-50/50 p-2 rounded-lg border border-emerald-100/60">
-                      <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
-                      <span className="text-slate-800 text-xs">{item}</span>
+                    <li key={idx} className="flex items-start gap-2 bg-[#153D32]/50 p-2.5 rounded-xl border border-emerald-800/60">
+                      <Check className="w-3.5 h-3.5 text-[#24CFA4] shrink-0 mt-0.5" />
+                      <span className="text-emerald-50 text-xs">{item}</span>
                     </li>
                   ))}
                 </ul>
               </div>
 
-              {/* Procedure Steps */}
               <div className="space-y-2">
-                <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
+                <h4 className="text-xs font-bold text-white uppercase tracking-wider">
                   চিকিৎসার ধাপ বা প্রক্রিয়া
                 </h4>
                 <div className="space-y-1.5">
                   {selectedService.procedureSteps.map((step, idx) => (
-                    <div key={idx} className="flex items-start gap-2.5 text-xs text-slate-700">
-                      <span className="w-5 h-5 rounded-full bg-teal-100 text-teal-800 font-bold flex items-center justify-center shrink-0 text-[10px]">
+                    <div key={idx} className="flex items-start gap-2.5 text-xs text-emerald-100">
+                      <span className="w-5 h-5 rounded-full bg-[#153D32] border border-emerald-700/60 text-[#45EBBE] font-bold flex items-center justify-center shrink-0 text-[10px]">
                         {idx + 1}
                       </span>
                       <span>{step}</span>
@@ -1397,52 +1386,49 @@ export const PublicHealthcarePortal: React.FC<PublicHealthcarePortalProps> = ({
                 </div>
               </div>
 
-              {/* Benefits */}
               <div className="space-y-2">
-                <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
+                <h4 className="text-xs font-bold text-white uppercase tracking-wider">
                   প্রধান সুবিধা ও উপকারিতা
                 </h4>
                 <div className="grid grid-cols-1 gap-1.5">
                   {selectedService.benefits.map((b, idx) => (
-                    <div key={idx} className="flex items-start gap-2 text-xs text-slate-700">
-                      <span className="text-teal-600 font-bold">•</span>
+                    <div key={idx} className="flex items-start gap-2 text-xs text-emerald-100">
+                      <span className="text-[#45EBBE] font-bold">•</span>
                       <span>{b}</span>
                     </div>
                   ))}
                 </div>
               </div>
 
-              {/* Timing & Care Advice */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
-                <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1">
-                  <span className="block text-[11px] font-bold text-slate-500 uppercase">চিকিৎসার সময়কাল</span>
-                  <span className="text-xs font-black text-slate-900">{selectedService.duration}</span>
+                <div className="p-3 bg-[#0E241E] border border-emerald-800/50 rounded-xl space-y-1">
+                  <span className="block text-[11px] font-bold text-emerald-200/60 uppercase">চিকিৎসার সময়কাল</span>
+                  <span className="text-xs font-black text-white">{selectedService.duration}</span>
                 </div>
-                <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1">
-                  <span className="block text-[11px] font-bold text-slate-500 uppercase">উপলব্ধ শাখা</span>
-                  <span className="text-xs font-black text-teal-800">শাখা ১ ও শাখা ২ উভয়টিতে</span>
+                <div className="p-3 bg-[#0E241E] border border-emerald-800/50 rounded-xl space-y-1">
+                  <span className="block text-[11px] font-bold text-emerald-200/60 uppercase">উপলব্ধ শাখা</span>
+                  <span className="text-xs font-black text-[#45EBBE]">শাখা ১ ও শাখা ২ উভয়টিতে</span>
                 </div>
               </div>
 
-              <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 space-y-1">
-                <strong className="block font-bold">পরামর্শ ও সতর্কতা:</strong>
+              <div className="p-3 bg-amber-950/40 border border-amber-700/60 rounded-xl text-xs text-amber-200 space-y-1">
+                <strong className="block font-bold text-amber-100">পরামর্শ ও সতর্কতা:</strong>
                 <p>{selectedService.careAdvice}</p>
               </div>
             </div>
 
-            {/* Modal Actions */}
-            <div className="p-4 sm:p-5 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row items-center gap-3">
+            <div className="p-4 sm:p-5 bg-[#0A1915] border-t border-emerald-800/60 flex flex-col sm:flex-row items-center gap-3">
               <button
                 type="button"
                 onClick={() => handleBookSpecificService(selectedService)}
-                className="w-full sm:flex-1 py-2.5 px-4 bg-teal-700 hover:bg-teal-800 text-white rounded-lg font-bold text-xs flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer"
+                className="w-full sm:flex-1 py-2.5 px-4 bg-[#24CFA4] hover:bg-[#1EC097] text-[#042A21] rounded-xl font-extrabold text-xs flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer"
               >
                 <Calendar className="w-3.5 h-3.5" />
                 <span>এই সেবার জন্য সিরিয়াল নিন</span>
               </button>
               <a
                 href="tel:01812358839"
-                className="w-full sm:w-auto py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold text-xs flex items-center justify-center gap-2 shadow-sm transition-colors"
+                className="w-full sm:w-auto py-2.5 px-4 bg-[#153D32] hover:bg-[#1B4E40] border border-emerald-700/60 text-[#45EBBE] rounded-xl font-bold text-xs flex items-center justify-center gap-2 shadow-sm transition-colors"
               >
                 <Phone className="w-3.5 h-3.5" />
                 <span>সরাসরি কল: ০১৮১২-৩৫৮৮৩৯</span>
@@ -1450,7 +1436,7 @@ export const PublicHealthcarePortal: React.FC<PublicHealthcarePortalProps> = ({
               <button
                 type="button"
                 onClick={() => setSelectedService(null)}
-                className="w-full sm:w-auto py-2.5 px-4 bg-slate-200 hover:bg-slate-300 text-slate-800 rounded-lg font-bold text-xs transition-colors cursor-pointer"
+                className="w-full sm:w-auto py-2.5 px-4 bg-[#0E241E] hover:bg-[#153D32] border border-emerald-800/60 text-emerald-100 rounded-xl font-bold text-xs transition-colors cursor-pointer"
               >
                 বন্ধ করুন
               </button>
@@ -1461,34 +1447,34 @@ export const PublicHealthcarePortal: React.FC<PublicHealthcarePortalProps> = ({
 
       {/* Full Flyer Lightbox Modal */}
       {showFlyerModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
-          <div className="relative bg-white rounded-2xl max-w-2xl w-full shadow-2xl border border-slate-700 overflow-hidden my-6">
-            <div className="bg-teal-900 text-white px-4 py-3 flex items-center justify-between border-b border-teal-800">
+        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
+          <div className="relative bg-[#112620] rounded-2xl max-w-2xl w-full shadow-2xl border border-emerald-800/60 overflow-hidden my-6">
+            <div className="bg-[#0A1915] text-white px-4 py-3 flex items-center justify-between border-b border-emerald-800/60">
               <div className="flex items-center gap-2">
-                <Award className="w-4 h-4 text-emerald-400" />
+                <Award className="w-4 h-4 text-[#45EBBE]" />
                 <h4 className="text-xs sm:text-sm font-bold">ইকবাল ডেন্টাল কেয়ার — অফিশিয়াল পোস্টার ও সেবাসমূহ</h4>
               </div>
               <button
                 type="button"
                 onClick={() => setShowFlyerModal(false)}
-                className="p-1 rounded-md text-teal-200 hover:text-white hover:bg-teal-800 cursor-pointer"
+                className="p-1.5 rounded-xl text-emerald-200 hover:text-white hover:bg-[#153D32] cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="p-2 sm:p-4 bg-slate-900 max-h-[80vh] overflow-y-auto flex items-center justify-center">
+            <div className="p-2 sm:p-4 bg-[#0B1F1A] max-h-[80vh] overflow-y-auto flex items-center justify-center">
               <img
                 src="/assets/aistudio/IMG_20261026_205134_fce5fa9c.jpg"
                 alt="ইকবাল ডেন্টাল কেয়ার ফুল ফ্লায়ার"
                 className="max-h-[75vh] w-auto object-contain rounded-lg shadow-lg"
               />
             </div>
-            <div className="p-3 bg-slate-100 flex items-center justify-between gap-3 text-xs">
-              <span className="text-slate-600 font-medium">হটলাইন: ০১৮১২-৩৫৮৮৩৯</span>
+            <div className="p-3 bg-[#0A1915] border-t border-emerald-800/60 flex items-center justify-between gap-3 text-xs">
+              <span className="text-emerald-200/75 font-medium">হটলাইন: <span className="font-mono text-[#45EBBE]">০১৮১২-৩৫৮৮৩৯</span></span>
               <button
                 type="button"
                 onClick={() => setShowFlyerModal(false)}
-                className="px-4 py-1.5 bg-slate-800 text-white rounded-md font-bold text-xs hover:bg-slate-900 cursor-pointer"
+                className="px-4 py-1.5 bg-[#0E241E] hover:bg-[#153D32] border border-emerald-800/60 text-white rounded-xl font-bold text-xs cursor-pointer"
               >
                 বন্ধ করুন
               </button>
@@ -1498,21 +1484,21 @@ export const PublicHealthcarePortal: React.FC<PublicHealthcarePortalProps> = ({
       )}
 
       {/* Public Footer (Strictly Informational - Zero Admin / Dashboard Links) */}
-      <footer className="bg-slate-900 text-slate-400 text-xs py-8 border-t border-slate-800 mt-16">
+      <footer className="bg-[#071511] text-emerald-200/70 text-xs py-8 border-t border-emerald-800/60 mt-12">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-center sm:text-left">
           <div className="space-y-1">
-            <p className="font-bold text-slate-200 text-sm">
+            <p className="font-bold text-white text-sm">
               ইকবাল হেলথকেয়ার নেটওয়ার্ক
             </p>
-            <p className="text-slate-400 text-xs">
+            <p className="text-emerald-200/65 text-xs">
               ইকবাল ফার্মেসী · ইকবাল ডেন্টাল কেয়ার-১ · ইকবাল ডেন্টাল কেয়ার-২
             </p>
           </div>
           <div className="space-y-1 text-center sm:text-right">
-            <p className="text-slate-300 font-semibold">
-              জরুরি হটলাইন: <a href="tel:01812358839" className="text-teal-400 font-bold hover:underline">০১৮১২-৩৫৮৮৩৯</a>
+            <p className="text-emerald-100 font-semibold">
+              জরুরি হটলাইন: <a href="tel:01812358839" className="text-[#45EBBE] font-mono font-bold hover:underline">০১৮১২-৩৫৮৮৩৯</a>
             </p>
-            <p className="text-slate-500 text-[11px]">
+            <p className="text-emerald-300/50 text-[11px]">
               © ২০২৬ ইকবাল হেলথকেয়ার। সকল অধিকার সংরক্ষিত।
             </p>
           </div>

@@ -6,7 +6,6 @@ import {
   ChevronDown,
   Download,
   Edit3,
-  FileSpreadsheet,
   FlaskConical,
   Package,
   PackagePlus,
@@ -630,57 +629,57 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {/* Top KPI Summary Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white border border-slate-200 rounded-lg p-4">
-          <div className="text-xs font-medium text-slate-500">মোট ওষুধ আইটেম ও স্টক পিস</div>
-          <div className="text-2xl font-bold font-mono tabular-nums text-slate-900 mt-1">
-            {metrics.totalItems}টি ব্র্যান্ড ({metrics.totalStockUnits.toLocaleString()} পিস)
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div className="bg-[#112620] border border-emerald-800/50 rounded-2xl p-4">
+          <div className="text-xs font-medium text-emerald-300/75">মোট ওষুধ আইটেম ও স্টক পিস</div>
+          <div className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-white mt-1">
+            {metrics.totalItems}টি ব্র্যান্ড <span className="text-sm text-[#45EBBE]">({metrics.totalStockUnits.toLocaleString()} পিস)</span>
           </div>
-          <div className="text-xs text-slate-500 mt-1">ফার্মেসি র‍্যাক ও কাউন্টার স্টক</div>
+          <div className="text-xs text-emerald-300/60 mt-1">ফার্মেসি র‍্যাক ও কাউন্টার স্টক</div>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-lg p-4">
-          <div className="text-xs font-medium text-slate-500">স্টকের মোট ক্রয়মূল্য (Purchase Value)</div>
-          <div className="text-2xl font-bold font-mono tabular-nums text-slate-900 mt-1">
+        <div className="bg-[#112620] border border-emerald-800/50 rounded-2xl p-4">
+          <div className="text-xs font-medium text-emerald-300/75">স্টকের মোট ক্রয়মূল্য (Purchase Value)</div>
+          <div className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-[#45EBBE] mt-1">
             ৳{metrics.totalPurchaseValuation.toLocaleString('en-BD', { maximumFractionDigits: 0 })}
           </div>
-          <div className="text-xs text-slate-500 mt-1">
+          <div className="text-xs text-emerald-300/70 mt-1 font-mono tabular-nums">
             বিক্রয়মূল্য (MRP): ৳{metrics.totalMrpValuation.toLocaleString('en-BD', { maximumFractionDigits: 0 })}
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-lg p-4">
-          <div className="text-xs font-medium text-slate-500">স্টক স্বল্পতা (Low Stock Alert)</div>
-          <div className="text-2xl font-bold font-mono tabular-nums text-amber-600 mt-1">
+        <div className="bg-[#112620] border border-emerald-800/50 rounded-2xl p-4">
+          <div className="text-xs font-medium text-emerald-300/75">স্টক স্বল্পতা (Low Stock Alert)</div>
+          <div className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-amber-400 mt-1">
             {metrics.lowStockCount}টি ওষুধ
           </div>
-          <div className="text-xs text-slate-500 mt-1">দ্রুত কোম্পানি অর্ডার দেওয়া প্রয়োজন</div>
+          <div className="text-xs text-emerald-300/60 mt-1">দ্রুত কোম্পানি অর্ডার দেওয়া প্রয়োজন</div>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-lg p-4">
-          <div className="text-xs font-medium text-slate-500">মেয়াদ সতর্কতা (৯০ দিনের মধ্যে)</div>
-          <div className="text-2xl font-bold font-mono tabular-nums text-red-600 mt-1">
+        <div className="bg-[#112620] border border-emerald-800/50 rounded-2xl p-4">
+          <div className="text-xs font-medium text-emerald-300/75">মেয়াদ সতর্কতা (৯০ দিনের মধ্যে)</div>
+          <div className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-rose-400 mt-1">
             {metrics.expiringCount}টি ব্যাচ
           </div>
-          <div className="text-xs text-slate-500 mt-1">মেয়াদোত্তীর্ণ হওয়ার আগে ডিপো রিটার্ন করুন</div>
+          <div className="text-xs text-emerald-300/60 mt-1">মেয়াদোত্তীর্ণ হওয়ার আগে ডিপো রিটার্ন করুন</div>
         </div>
       </div>
 
       {/* Low Stock Alerts Dashboard Widget */}
       {lowStockAlertItems.length > 0 && (
-        <div className="bg-amber-50/90 border border-amber-300 rounded-xl p-4 shadow-xs">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-amber-200 pb-2.5 mb-3">
+        <div className="bg-amber-950/35 border border-amber-700/60 rounded-2xl p-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-amber-700/40 pb-2.5 mb-3">
             <div className="flex items-center gap-2">
-              <span className="p-1.5 rounded-lg bg-amber-500 text-white">
+              <span className="p-1.5 rounded-lg bg-amber-500/20 border border-amber-500/40 text-amber-300">
                 <AlertTriangle className="w-4 h-4" />
               </span>
               <div>
-                <h3 className="text-sm font-bold text-amber-950">
+                <h3 className="text-sm font-bold text-amber-200">
                   জরুরি স্টক স্বল্পতা নোটিশ (Low Stock Alerts Widget)
                 </h3>
-                <p className="text-xs text-amber-800">
+                <p className="text-xs text-amber-200/80">
                   মোট {lowStockAlertItems.length}টি ওষুধের স্টক তাদের নির্ধারিত সর্বনিম্ন লেভেলের (Min Stock Level) নিচে নেমে গেছে।
                 </p>
               </div>
@@ -688,7 +687,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
             <button
               type="button"
               onClick={() => setFilterMode('low_stock')}
-              className="text-xs font-bold text-amber-900 bg-amber-200/80 hover:bg-amber-200 px-3 py-1.5 rounded-md self-start sm:self-auto cursor-pointer"
+              className="text-xs font-bold text-amber-200 bg-amber-900/50 hover:bg-amber-900/80 border border-amber-700/60 px-3 py-1.5 rounded-lg self-start sm:self-auto cursor-pointer transition-colors"
             >
               তালিকায় সবগুলো দেখুন ({lowStockAlertItems.length}) →
             </button>
@@ -698,21 +697,21 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
             {lowStockAlertItems.slice(0, 6).map((item) => (
               <div
                 key={item.id}
-                className="bg-white border border-amber-200/80 rounded-lg p-2.5 flex items-center justify-between gap-2 shadow-2xs"
+                className="bg-[#112620] border border-amber-700/50 rounded-xl p-2.5 flex items-center justify-between gap-2"
               >
                 <div className="min-w-0">
-                  <div className="font-bold text-xs text-slate-900 truncate">
-                    {item.brandName} <span className="text-[10px] text-slate-500 font-normal">({item.dosageForm} {item.strength})</span>
+                  <div className="font-bold text-xs text-white truncate">
+                    {item.brandName} <span className="text-[10px] text-emerald-300/75 font-normal">({item.dosageForm} {item.strength})</span>
                   </div>
-                  <div className="text-[10.5px] text-slate-500 truncate">
+                  <div className="text-[10.5px] text-emerald-300/70 truncate">
                     {item.companyName}
                   </div>
                   <div className="mt-1 flex items-center gap-2 text-[10.5px]">
-                    <span className="text-red-700 font-bold font-mono">
+                    <span className="text-rose-400 font-bold font-mono tabular-nums">
                       মজুদ: {item.stockQty} পিস
                     </span>
-                    <span className="text-slate-400">/</span>
-                    <span className="text-slate-600 font-mono">
+                    <span className="text-emerald-700">/</span>
+                    <span className="text-emerald-300/75 font-mono tabular-nums">
                       টার্গেট: {item.minStockLevel} পিস
                     </span>
                   </div>
@@ -739,7 +738,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                       };
                       onAddToPurchaseCart(matchedCatalogMed, Math.max(10, item.minStockLevel * 2));
                     }}
-                    className="shrink-0 px-2.5 py-1.5 text-[11px] font-bold text-white bg-indigo-700 hover:bg-indigo-800 rounded-md cursor-pointer flex items-center gap-1 shadow-2xs"
+                    className="shrink-0 px-2.5 py-1.5 text-[11px] font-bold text-sky-200 bg-sky-950/70 hover:bg-sky-900/80 border border-sky-700/60 rounded-lg cursor-pointer flex items-center gap-1 whitespace-nowrap"
                     title="ক্রয় চালানে যুক্ত করে স্টক বৃদ্ধি করুন"
                   >
                     <PackagePlus className="w-3.5 h-3.5" />
@@ -753,27 +752,27 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
       )}
 
       {/* Inventory Controls & Table */}
-      <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-        <div className="p-5 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <div className="bg-[#112620] border border-emerald-800/50 rounded-2xl overflow-hidden">
+        <div className="p-4 sm:p-5 border-b border-emerald-800/50 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
-            <h2 className="text-lg font-bold text-slate-900">
+            <h2 className="text-lg font-bold text-white">
               ফার্মেসি ইনভেন্টরি ও স্টক ম্যানেজমেন্ট
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className="text-xs text-emerald-300/75 mt-0.5">
               ব্যাচ নম্বর, মেয়াদ উত্তীর্ণের তারিখ, তাক/র‍্যাক লোকেশন এবং ক্রয়-বিক্রয় মূল্য অনুযায়ী স্টক নিয়ন্ত্রণ করুন
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             {/* Segmented Filter */}
-            <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-md">
+            <div className="flex items-center gap-1 bg-[#0A1915] border border-emerald-800/60 p-1 rounded-xl overflow-x-auto no-scrollbar">
               <button
                 type="button"
                 onClick={() => setFilterMode('all')}
-                className={`px-3 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   filterMode === 'all'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-[#24CFA4] text-[#042A21] font-extrabold'
+                    : 'text-emerald-200/80 hover:text-white'
                 }`}
               >
                 সকল স্টক ({inventory.length})
@@ -781,10 +780,10 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               <button
                 type="button"
                 onClick={() => setFilterMode('low_stock')}
-                className={`px-3 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   filterMode === 'low_stock'
-                    ? 'bg-white text-amber-700 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-amber-500 text-[#042A21] font-extrabold'
+                    : 'text-amber-300/80 hover:text-amber-200'
                 }`}
               >
                 স্টক স্বল্পতা ({metrics.lowStockCount})
@@ -792,10 +791,10 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               <button
                 type="button"
                 onClick={() => setFilterMode('expiring')}
-                className={`px-3 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   filterMode === 'expiring'
-                    ? 'bg-white text-red-700 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-rose-500 text-white font-extrabold'
+                    : 'text-rose-300/80 hover:text-rose-200'
                 }`}
               >
                 মেয়াদ সতর্কতা ({metrics.expiringCount})
@@ -805,17 +804,17 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
             <button
               type="button"
               onClick={handleExportStockCsv}
-              className="px-3.5 py-2 text-xs font-semibold text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-300 rounded-md transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer shadow-2xs"
+              className="px-3.5 py-2 text-xs font-semibold text-[#45EBBE] bg-[#153D32] hover:bg-[#1B4E40] border border-emerald-700/60 rounded-xl transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
               title="বর্তমান সম্পূর্ণ স্টক তালিকা এক্সেল/CSV ফাইলে ডাউনলোড করুন"
             >
-              <Download className="w-3.5 h-3.5 text-teal-700" />
-              <span>📥 CSV এক্সপোর্ট</span>
+              <Download className="w-3.5 h-3.5 text-[#45EBBE]" />
+              <span>CSV এক্সপোর্ট</span>
             </button>
 
             <button
               type="button"
               onClick={openNewModal}
-              className="px-4 py-2 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-md transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+              className="px-4 py-2 text-xs font-extrabold text-[#042A21] bg-[#24CFA4] hover:bg-[#1EC097] rounded-xl transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               নতুন স্টক এন্ট্রি করুন
@@ -824,22 +823,22 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         </div>
 
         {/* Search Bar & Dosage Form Quick-Filter (Syp, Cap, Tab, Supp, Inhaler, Sachet) */}
-        <div className="px-5 py-3 bg-slate-50 border-b border-slate-200 space-y-2.5">
+        <div className="px-4 sm:px-5 py-3 bg-[#0E241E] border-b border-emerald-800/50 space-y-2.5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="relative max-w-md w-full">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-4 h-4 text-emerald-400/60 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="ওষুধের নাম, ফর্ম (Syp, Cap, Tab, Supp, Inhaler, Sachet), mg/ml বা ব্যাচ দিয়ে খুঁজুন..."
-                className="w-full pl-9 pr-8 py-1.5 text-sm bg-white border border-slate-200 rounded-md focus:border-teal-600 focus:outline-none"
+                className="w-full pl-9 pr-8 py-2 text-sm text-white bg-[#0A1915] border border-emerald-800/60 rounded-xl focus:border-[#24CFA4] focus:outline-none placeholder-emerald-300/40"
               />
               {searchQuery && (
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-full cursor-pointer transition-colors"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-emerald-300/60 hover:text-white hover:bg-[#153D32] rounded-full cursor-pointer transition-colors"
                   title="সার্চ মুছে ফেলুন"
                   aria-label="সার্চ মুছে ফেলুন"
                 >
@@ -847,38 +846,38 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                 </button>
               )}
             </div>
-            <div className="text-xs text-slate-500 hidden sm:block">
+            <div className="text-xs text-emerald-300/70 hidden sm:block">
               ফর্ম (Syp, Cap, Tab, Supp, Inhaler, Sachet) ও mg/ml অনুপাতে একক এবং মোট স্টকের দাম প্রদর্শিত হচ্ছে
             </div>
           </div>
 
           {medexLiveSearching && !showModal && searchQuery.trim().length >= 2 && (
-            <div className="text-[11px] font-medium text-teal-800 bg-teal-50 border border-teal-200 rounded px-2.5 py-1 inline-flex items-center gap-1.5">
-              <span className="w-3 h-3 rounded-full border-2 border-teal-600 border-t-transparent animate-spin shrink-0" />
+            <div className="text-[11px] font-medium text-[#45EBBE] bg-[#153D32] border border-emerald-700/60 rounded-lg px-2.5 py-1 inline-flex items-center gap-1.5">
+              <span className="w-3 h-3 rounded-full border-2 border-[#45EBBE] border-t-transparent animate-spin shrink-0" />
               <span>medex.com.bd থেকে সরাসরি অনুসন্ধান ও লাইভ মূল্য যাচাই হচ্ছে...</span>
             </div>
           )}
 
-          {/* Dosage Form Filter Pills */}
+          {/* Dosage Form Filter Pills (Single-row horizontal scroll) */}
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar scroll-smooth-touch pb-0.5">
-            <span className="text-[11px] font-semibold text-slate-500 whitespace-nowrap shrink-0 mr-1">
+            <span className="text-[11px] font-semibold text-emerald-300/75 whitespace-nowrap shrink-0 mr-1">
               ফর্ম অনুযায়ী স্টক ফিল্টার:
             </span>
             {[
               { code: 'ALL', label: 'সবগুলো ফর্ম' },
-              { code: 'Tab', label: 'Tab (ট্যাবলেট - mg)' },
-              { code: 'Cap', label: 'Cap (ক্যাপসুল - mg)' },
-              { code: 'Syp', label: 'Syp (সিরাপ - ml)' },
-              { code: 'Susp', label: 'Susp (সাসপেনশন - ml)' },
-              { code: 'Supp', label: 'Supp (সাপোজিটরি - mg)' },
-              { code: 'Inhaler', label: 'Inhaler (ইনহেলার - mcg)' },
-              { code: 'Sachet', label: 'Sachet (স্যাচেট - mg/g)' },
-              { code: 'Eye Drop', label: 'Eye Drop (চোখের ড্রপ)' },
-              { code: 'Ear Drop', label: 'Ear Drop (কানের ড্রপ)' },
-              { code: 'Nasal Drop', label: 'Nasal Drop (নাকের ড্রপ)' },
-              { code: 'Drops', label: 'P-Drops (শিশুদের ড্রপ)' },
-              { code: 'Inj', label: 'Inj (ইনজেকশন)' },
-              { code: 'Gel/Cream', label: 'Cream/Gel' },
+              { code: 'Tab', label: 'Tab' },
+              { code: 'Cap', label: 'Cap' },
+              { code: 'Syp', label: 'Syp' },
+              { code: 'Susp', label: 'Susp' },
+              { code: 'Supp', label: 'Supp' },
+              { code: 'Inhaler', label: 'Inhaler' },
+              { code: 'Sachet', label: 'Sachet' },
+              { code: 'Eye Drop', label: 'Eye Drop' },
+              { code: 'Ear Drop', label: 'Ear Drop' },
+              { code: 'Nasal Drop', label: 'Nasal Drop' },
+              { code: 'Drops', label: 'P-Drops' },
+              { code: 'Inj', label: 'Inj' },
+              { code: 'Gel/Cream', label: 'Gel/Cream' },
             ].map((f) => {
               const active = dosageFormFilter === f.code;
               return (
@@ -886,10 +885,10 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                   key={f.code}
                   type="button"
                   onClick={() => setDosageFormFilter(f.code)}
-                  className={`px-2.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`px-2.5 py-1 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     active
-                      ? 'bg-teal-700 text-white font-semibold'
-                      : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
+                      ? 'bg-[#24CFA4] text-[#042A21] font-extrabold'
+                      : 'bg-[#0A1915] border border-emerald-800/60 text-emerald-200/85 hover:bg-[#153D32] hover:text-white'
                   }`}
                 >
                   {f.label}
@@ -902,8 +901,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         {/* High-Density Inventory Data Table */}
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
-            <thead className="bg-slate-50 border-b border-slate-200">
-              <tr className="text-xs font-semibold text-slate-600">
+            <thead className="bg-[#0A1915] border-b border-emerald-800/50">
+              <tr className="text-xs font-semibold text-emerald-300/80">
                 <th className="py-2.5 px-4">ওষুধের নাম, ফর্ম (Syp/Cap/Tab/Supp) ও mg/ml</th>
                 <th className="py-2.5 px-3">কোম্পানি</th>
                 <th className="py-2.5 px-3">র‍্যাক ও ব্যাচ</th>
@@ -915,10 +914,10 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                 <th className="py-2.5 px-4 text-right">অ্যাকশন</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200 text-sm">
+            <tbody className="divide-y divide-emerald-800/40 text-sm">
               {filteredItems.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-12 px-4 text-center text-slate-500">
+                  <td colSpan={9} className="py-12 px-4 text-center text-emerald-300/70">
                     কোনো ইনভেন্টরি স্টক আইটেম পাওয়া যায়নি। উপরে &ldquo;নতুন স্টক এন্ট্রি করুন&rdquo; বাটনে ক্লিক করে স্টক যোগ করুন।
                   </td>
                 </tr>
@@ -933,10 +932,10 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                   const isCore = isCoreInventoryItem(item);
 
                   return (
-                    <tr key={item.id} className="hover:bg-slate-50 transition-colors">
+                    <tr key={item.id} className="hover:bg-[#0E241E] transition-colors">
                       <td className="py-2.5 px-4">
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="font-bold text-slate-900">{item.brandName}</span>
+                          <span className="font-bold text-white">{item.brandName}</span>
                           {/* Cart Action Buttons right beside product name */}
                           <div className="inline-flex items-center gap-1 ml-1" onClick={(e) => e.stopPropagation()}>
                             {onAddToPosCart && (
@@ -963,9 +962,9 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                                   onAddToPosCart(matchedMed, 1);
                                 }}
                                 title="বিক্রয় কার্ট / Sell Cart-এ যোগ করুন"
-                                className="px-2 py-0.5 text-[11px] font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded inline-flex items-center gap-1 transition-all cursor-pointer shadow-2xs hover:shadow-xs active:scale-95"
+                                className="px-2 py-0.5 text-[11px] font-bold text-[#042A21] bg-[#24CFA4] hover:bg-[#1EC097] rounded inline-flex items-center gap-1 transition-all cursor-pointer active:scale-95 whitespace-nowrap"
                               >
-                                <ShoppingCart className="w-3 h-3 text-emerald-700" />
+                                <ShoppingCart className="w-3 h-3" />
                                 <span>বিক্রয়</span>
                               </button>
                             )}
@@ -993,50 +992,50 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                                   onAddToPurchaseCart(matchedMed, 10);
                                 }}
                                 title="ক্রয় কার্ট / Purchase Cart-এ যোগ করুন"
-                                className="px-2 py-0.5 text-[11px] font-bold text-indigo-800 bg-indigo-50 hover:bg-indigo-100 border border-indigo-300 rounded inline-flex items-center gap-1 transition-all cursor-pointer shadow-2xs hover:shadow-xs active:scale-95"
+                                className="px-2 py-0.5 text-[11px] font-bold text-sky-200 bg-sky-950/70 hover:bg-sky-900/80 border border-sky-700/60 rounded inline-flex items-center gap-1 transition-all cursor-pointer active:scale-95 whitespace-nowrap"
                               >
-                                <Package className="w-3 h-3 text-indigo-700" />
+                                <Package className="w-3 h-3 text-sky-300" />
                                 <span>ক্রয়</span>
                               </button>
                             )}
                           </div>
-                          <span className="px-1.5 py-0.5 text-[11px] font-mono font-bold bg-teal-50 text-teal-800 border border-teal-200 rounded">
+                          <span className="px-1.5 py-0.5 text-[11px] font-mono font-bold bg-[#153D32] text-[#45EBBE] border border-emerald-700/60 rounded">
                             {shortForm} · {item.strength}
                           </span>
                           {isCore && (
-                            <span className="px-1.5 py-0.5 text-[10px] font-semibold bg-slate-100 text-slate-600 rounded">
+                            <span className="px-1.5 py-0.5 text-[10px] font-semibold bg-[#0A1915] text-emerald-300/80 border border-emerald-800/60 rounded">
                               মূল প্রোডাক্ট
                             </span>
                           )}
                         </div>
-                        <div className="text-xs text-slate-500 mt-0.5">
-                          {item.genericName} · <span className="text-slate-400">{item.packSize}</span>
+                        <div className="text-xs text-emerald-300/75 mt-0.5">
+                          {item.genericName} · <span className="text-emerald-300/55">{item.packSize}</span>
                         </div>
                       </td>
-                      <td className="py-2.5 px-3 text-xs text-slate-600">
+                      <td className="py-2.5 px-3 text-xs text-emerald-200/80">
                         {item.companyName}
                       </td>
-                      <td className="py-2.5 px-3 text-xs text-slate-600 font-mono tabular-nums">
+                      <td className="py-2.5 px-3 text-xs text-emerald-200/85 font-mono tabular-nums">
                         <div>{item.shelfLocation}</div>
-                        <div className="text-slate-400">Batch: {item.batchNo}</div>
+                        <div className="text-emerald-300/55">Batch: {item.batchNo}</div>
                       </td>
                       <td className="py-2.5 px-3 text-xs font-mono tabular-nums">
-                        <span className={expiring ? 'text-red-600 font-semibold' : 'text-slate-700'}>
+                        <span className={expiring ? 'text-rose-400 font-semibold' : 'text-emerald-100'}>
                           {item.expiryDate}
                         </span>
                         {expiring && (
-                          <div className="text-red-600 flex items-center gap-1 mt-0.5">
+                          <div className="text-rose-400 flex items-center gap-1 mt-0.5">
                             <AlertTriangle className="w-3 h-3" /> মেয়াদ নিকটবর্তী
                           </div>
                         )}
                       </td>
                       <td className="py-2.5 px-3 text-right font-mono tabular-nums">
-                        <div className="font-bold text-indigo-900">৳{item.purchasePrice.toFixed(2)}</div>
-                        <div className="text-[10px] text-slate-500">ক্রয় / প্রতি {unitLbl}</div>
+                        <div className="font-bold text-sky-300">৳{item.purchasePrice.toFixed(2)}</div>
+                        <div className="text-[10px] text-emerald-300/65">ক্রয় / প্রতি {unitLbl}</div>
                       </td>
                       <td className="py-2.5 px-3 text-right font-mono tabular-nums">
-                        <div className="font-bold text-teal-800">৳{item.unitPrice.toFixed(2)}</div>
-                        <div className="text-[11px] text-slate-500">
+                        <div className="font-bold text-[#45EBBE]">৳{item.unitPrice.toFixed(2)}</div>
+                        <div className="text-[11px] text-emerald-300/65">
                           {unitLbl === 'পিস' || unitLbl === 'সাপোজিটরি' || unitLbl === 'স্যাচেট'
                             ? `পাতা/বক্স: ৳${item.stripPrice.toFixed(2)}`
                             : `বিক্রয় / প্রতি ${unitLbl}`}
@@ -1045,20 +1044,20 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                       <td className="py-2.5 px-3 text-right font-mono tabular-nums">
                         <div
                           className={`font-bold ${
-                            isLow ? 'text-amber-600' : 'text-emerald-700'
+                            isLow ? 'text-amber-400' : 'text-[#45EBBE]'
                           }`}
                         >
                           {item.stockQty} {unitLbl}
                         </div>
-                        <div className="text-xs text-slate-400">
+                        <div className="text-xs text-emerald-300/55">
                           সতর্কতা সীমা: {item.minStockLevel}
                         </div>
                       </td>
                       <td className="py-2.5 px-3 text-right font-mono tabular-nums">
-                        <div className="font-bold text-teal-800">
+                        <div className="font-bold text-white">
                           ৳{totalStockMrp.toLocaleString('en-BD', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </div>
-                        <div className="text-[11px] text-slate-500">
+                        <div className="text-[11px] text-emerald-300/65">
                           ক্রয়: ৳{totalStockCost.toLocaleString('en-BD', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </div>
                       </td>
@@ -1067,7 +1066,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                           <button
                             type="button"
                             onClick={() => onQuickRestock(item, 100)}
-                            className="px-2 py-1 text-xs font-medium text-teal-700 bg-teal-50 hover:bg-teal-100 rounded transition-colors flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                            className="px-2 py-1 text-xs font-semibold text-[#45EBBE] bg-[#153D32] hover:bg-[#1B4E40] border border-emerald-700/60 rounded-lg transition-colors flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
                             title="দ্রুত ১০০ পিস স্টক যোগ করুন"
                           >
                             <PackagePlus className="w-3.5 h-3.5" /> +১০০
@@ -1075,7 +1074,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                           <button
                             type="button"
                             onClick={() => openEditModal(item)}
-                            className="px-2 py-1 text-xs font-medium text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded transition-colors flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                            className="px-2 py-1 text-xs font-semibold text-sky-200 bg-sky-950/70 hover:bg-sky-900/80 border border-sky-700/60 rounded-lg transition-colors flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
                             title="ক্রয় মূল্য, বিক্রয় মূল্য ও স্টক পরিবর্তন করুন"
                           >
                             <Edit3 className="w-3.5 h-3.5" /> মূল্য/স্টক এডিট
@@ -1083,7 +1082,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                           <button
                             type="button"
                             onClick={() => onDeleteInventoryItem(item.id)}
-                            className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded transition-colors cursor-pointer"
+                            className="p-1.5 text-emerald-300/60 hover:text-rose-400 hover:bg-rose-950/60 rounded-lg transition-colors cursor-pointer"
                             title="স্টক আইটেম মুছে ফেলুন"
                           >
                             <Trash2 className="w-4 h-4" />
@@ -1099,14 +1098,14 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         </div>
 
         {filteredItems.length > visibleInvCount && (
-          <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs text-slate-600 font-mono tabular-nums">
+          <div className="px-4 py-3 bg-[#0E241E] border-t border-emerald-800/50 flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs text-emerald-200/80 font-mono tabular-nums">
               প্রদর্শিত হচ্ছে {Math.min(visibleInvCount, filteredItems.length)} / {filteredItems.length} টি আইটেম
             </span>
             <button
               type="button"
               onClick={() => setVisibleInvCount((prev) => prev + 60)}
-              className="px-4 py-1.5 text-xs font-bold text-teal-800 bg-white hover:bg-teal-50 border border-teal-300 rounded-lg shadow-2xs transition-colors cursor-pointer"
+              className="px-4 py-1.5 text-xs font-bold text-[#45EBBE] bg-[#153D32] hover:bg-[#1B4E40] border border-emerald-700/60 rounded-lg transition-colors cursor-pointer"
             >
               আরো ৬০টি দেখুন ({filteredItems.length - visibleInvCount} বাকি)
             </button>
@@ -1116,16 +1115,16 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
 
       {/* Add / Edit Inventory Modal with Searchable & Selectable Medicine Name, Company Name & Generic Name */}
       {showModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-3 sm:p-4">
-          <div className="bg-white border border-slate-200 rounded-lg max-w-2xl w-full p-4 sm:p-6 shadow-xl max-h-[92vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
-              <h3 className="text-base font-bold text-slate-900">
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-[#112620] border border-emerald-800/60 rounded-2xl max-w-2xl w-full p-4 sm:p-6 shadow-2xl max-h-[92vh] overflow-y-auto">
+            <div className="flex items-center justify-between pb-3 border-b border-emerald-800/50">
+              <h3 className="text-base font-bold text-white">
                 {editingItem ? 'ইনভেন্টরি স্টক সম্পাদনা করুন' : 'নতুন ওষুধ স্টকে যুক্ত করুন'}
               </h3>
               <button
                 type="button"
                 onClick={() => setShowModal(false)}
-                className="text-xs font-medium text-slate-500 hover:text-slate-900 cursor-pointer"
+                className="text-xs font-medium text-emerald-300/75 hover:text-white cursor-pointer"
               >
                 বন্ধ করুন ✕
               </button>
@@ -1133,13 +1132,13 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
 
             <form onSubmit={handleSubmit} className="space-y-4 pt-4">
               {/* Top Search & Select Box from 21,000+ Medicines and 250+ Companies */}
-              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-lg space-y-2.5">
+              <div className="p-3.5 bg-[#0E241E] border border-emerald-800/50 rounded-xl space-y-2.5">
                 <div className="flex items-center justify-between">
-                  <label className="text-xs font-bold text-teal-900 flex items-center gap-1.5">
-                    <Search className="w-3.5 h-3.5 text-teal-700" />
+                  <label className="text-xs font-bold text-[#45EBBE] flex items-center gap-1.5">
+                    <Search className="w-3.5 h-3.5 text-[#45EBBE]" />
                     ক্যাটালগ থেকে ঔষধ / কোম্পানি সার্চ বা লিস্ট থেকে সিলেক্ট করুন (অটো-ফিল)
                   </label>
-                  <span className="text-[11px] text-slate-500 font-mono">
+                  <span className="text-[11px] text-emerald-300/70 font-mono">
                     ২১,০০০+ ঔষধ · ২৫০+ কোম্পানি
                   </span>
                 </div>
@@ -1147,19 +1146,19 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
                   {/* Search input for Medicine or Company */}
                   <div className="sm:col-span-7 relative">
-                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <Search className="w-3.5 h-3.5 text-emerald-400/60 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
                       type="text"
                       value={modalCatalogSearch}
                       onChange={(e) => setModalCatalogSearch(e.target.value)}
                       placeholder="ঔষধের নাম (যেমন: Napa, Seclo, Maxpro) বা কোম্পানি লিখে সার্চ..."
-                      className="w-full pl-8 pr-7 py-1.5 text-xs bg-white border border-slate-300 rounded-md focus:border-teal-600 focus:outline-none"
+                      className="w-full pl-8 pr-7 py-1.5 text-xs text-white bg-[#0A1915] border border-emerald-800/60 rounded-lg focus:border-[#24CFA4] focus:outline-none placeholder-emerald-300/40"
                     />
                     {modalCatalogSearch && (
                       <button
                         type="button"
                         onClick={() => setModalCatalogSearch('')}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-slate-400 hover:text-slate-700 cursor-pointer"
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-emerald-300/60 hover:text-white cursor-pointer"
                       >
                         ✕
                       </button>
@@ -1178,7 +1177,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                         }
                       }}
                       aria-label="কোম্পানি ফিল্টার"
-                      className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md focus:border-teal-600 focus:outline-none"
+                      className="w-full px-2.5 py-1.5 text-xs text-white bg-[#0A1915] border border-emerald-800/60 rounded-lg focus:border-[#24CFA4] focus:outline-none"
                     >
                       <option value="ALL">সকল কোম্পানি ({BD_PHARMA_COMPANIES.length}টি)</option>
                       {BD_PHARMA_COMPANIES.map((c) => (
@@ -1192,9 +1191,9 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
 
                 {/* Live Search Results Clickable List when typing */}
                 {modalCatalogSearch.trim().length > 0 && (
-                  <div className="bg-white border border-teal-300 rounded-md max-h-44 overflow-y-auto divide-y divide-slate-100 shadow-xs">
+                  <div className="bg-[#0A1915] border border-emerald-700/60 rounded-lg max-h-44 overflow-y-auto divide-y divide-emerald-800/40">
                     {filteredModalCatalog.length === 0 ? (
-                      <div className="p-2.5 text-xs text-slate-500 text-center">
+                      <div className="p-2.5 text-xs text-emerald-300/70 text-center">
                         কোনো মিল পাওয়া যায়নি। নিচে সরাসরি নাম লিখে যুক্ত করতে পারবেন।
                       </div>
                     ) : (
@@ -1206,20 +1205,20 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                             applyMedicineSelection(m);
                             setModalCatalogSearch('');
                           }}
-                          className="w-full text-left px-3 py-2 text-xs hover:bg-teal-50 flex items-center justify-between gap-2 cursor-pointer"
+                          className="w-full text-left px-3 py-2 text-xs hover:bg-[#153D32] flex items-center justify-between gap-2 cursor-pointer"
                         >
                           <div>
-                            <span className="font-bold text-slate-900">{m.brandName}</span>{' '}
-                            <span className="text-slate-600">{m.strength} ({m.dosageForm})</span>
-                            <div className="text-[11px] text-slate-500">
-                              {m.genericName} · <strong className="text-slate-700">{m.companyName}</strong>
+                            <span className="font-bold text-white">{m.brandName}</span>{' '}
+                            <span className="text-emerald-200/80">{m.strength} ({m.dosageForm})</span>
+                            <div className="text-[11px] text-emerald-300/70">
+                              {m.genericName} · <strong className="text-emerald-200">{m.companyName}</strong>
                             </div>
                           </div>
-                          <div className="text-right font-mono shrink-0">
-                            <span className="font-bold text-indigo-700">ক্রয় ৳{getMedPurchasePrice(m).toFixed(2)}</span>
-                            <span className="mx-1 text-slate-300">|</span>
-                            <span className="font-bold text-teal-700">বিক্রয় ৳{m.unitPrice.toFixed(2)}</span>
-                            <div className="text-[10px] text-slate-400">সিলেক্ট করুন</div>
+                          <div className="text-right font-mono tabular-nums shrink-0">
+                            <span className="font-bold text-sky-300">ক্রয় ৳{getMedPurchasePrice(m).toFixed(2)}</span>
+                            <span className="mx-1 text-emerald-700">|</span>
+                            <span className="font-bold text-[#45EBBE]">বিক্রয় ৳{m.unitPrice.toFixed(2)}</span>
+                            <div className="text-[10px] text-emerald-300/60">সিলেক্ট করুন</div>
                           </div>
                         </button>
                       ))
@@ -1233,7 +1232,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                     value={selectedMedId}
                     onChange={(e) => handleCatalogPick(e.target.value)}
                     aria-label="ক্যাটালগ থেকে ঔষধ নির্বাচন করুন"
-                    className="w-full px-3 py-2 text-xs sm:text-sm bg-white border border-slate-300 rounded-md focus:border-teal-600 focus:outline-none"
+                    className="w-full px-3 py-2 text-xs sm:text-sm text-white bg-[#0A1915] border border-emerald-800/60 rounded-lg focus:border-[#24CFA4] focus:outline-none"
                   >
                     {filteredModalCatalog.map((c) => (
                       <option key={c.id} value={c.id}>
@@ -1249,8 +1248,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                 {/* Brand / Medicine Name Searchable + Selectable Combobox */}
                 <div className="relative">
                   <div className="flex items-center justify-between mb-1">
-                    <label className="text-xs font-semibold text-slate-700 flex items-center gap-1">
-                      <Pill className="w-3.5 h-3.5 text-teal-700" />
+                    <label className="text-xs font-semibold text-emerald-200 flex items-center gap-1">
+                      <Pill className="w-3.5 h-3.5 text-[#45EBBE]" />
                       ব্র্যান্ড নাম (Medicine Name) *
                     </label>
                     <button
@@ -1260,7 +1259,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                         setShowCompanyListDropdown(false);
                         setShowGenericListDropdown(false);
                       }}
-                      className="text-[11px] font-semibold text-teal-700 hover:underline flex items-center gap-0.5 cursor-pointer"
+                      className="text-[11px] font-semibold text-[#45EBBE] hover:underline flex items-center gap-0.5 cursor-pointer"
                     >
                       লিস্ট থেকে সিলেক্ট <ChevronDown className="w-3 h-3" />
                     </button>
@@ -1281,12 +1280,12 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                         setShowBrandListDropdown(true);
                       }}
                       placeholder="ঔষধের নাম লিখুন বা লিস্ট থেকে সিলেক্ট করুন..."
-                      className="w-full pl-3 pr-8 py-2 text-sm border border-slate-300 rounded-md focus:border-teal-600 focus:outline-none"
+                      className="w-full pl-3 pr-8 py-2 text-sm text-white bg-[#0A1915] border border-emerald-800/60 rounded-lg focus:border-[#24CFA4] focus:outline-none placeholder-emerald-300/40"
                     />
                     <button
                       type="button"
                       onClick={() => setShowBrandListDropdown((v) => !v)}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-emerald-300/60 hover:text-white cursor-pointer"
                       title="ঔষধের লিস্ট দেখুন"
                     >
                       <ChevronDown className="w-4 h-4" />
@@ -1294,13 +1293,13 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                   </div>
 
                   {showBrandListDropdown && (
-                    <div className="absolute z-30 left-0 right-0 mt-1 bg-white border border-slate-300 rounded-md shadow-lg max-h-52 overflow-y-auto divide-y divide-slate-100">
-                      <div className="px-2.5 py-1.5 bg-slate-50 text-[11px] font-semibold text-slate-500 flex items-center justify-between sticky top-0">
+                    <div className="absolute z-30 left-0 right-0 mt-1 bg-[#0A1915] border border-emerald-700/60 rounded-lg shadow-2xl max-h-52 overflow-y-auto divide-y divide-emerald-800/40">
+                      <div className="px-2.5 py-1.5 bg-[#0E241E] text-[11px] font-semibold text-emerald-300/80 flex items-center justify-between sticky top-0">
                         <span>ঔষধের লিস্ট (ক্লিক করে সিলেক্ট করুন)</span>
                         <button
                           type="button"
                           onClick={() => setShowBrandListDropdown(false)}
-                          className="text-slate-500 hover:text-slate-900 cursor-pointer"
+                          className="text-emerald-300 hover:text-white cursor-pointer"
                         >
                           বন্ধ ✕
                         </button>
@@ -1310,17 +1309,17 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                           key={m.id}
                           type="button"
                           onClick={() => applyMedicineSelection(m)}
-                          className="w-full text-left px-3 py-2 text-xs hover:bg-teal-50 flex items-center justify-between gap-2 cursor-pointer"
+                          className="w-full text-left px-3 py-2 text-xs hover:bg-[#153D32] flex items-center justify-between gap-2 cursor-pointer"
                         >
                           <div>
-                            <div className="font-bold text-slate-900">
-                              {m.brandName} <span className="font-normal text-slate-500">{m.strength}</span>
+                            <div className="font-bold text-white">
+                              {m.brandName} <span className="font-normal text-emerald-300/75">{m.strength}</span>
                             </div>
-                            <div className="text-[11px] text-slate-500">
+                            <div className="text-[11px] text-emerald-300/70">
                               {m.genericName} · {m.companyName}
                             </div>
                           </div>
-                          <span className="font-mono font-semibold text-teal-700 shrink-0">
+                          <span className="font-mono tabular-nums font-semibold text-[#45EBBE] shrink-0">
                             ৳{m.unitPrice.toFixed(2)}
                           </span>
                         </button>
@@ -1332,8 +1331,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                 {/* Generic Name Searchable + Selectable Combobox */}
                 <div className="relative">
                   <div className="flex items-center justify-between mb-1">
-                    <label className="text-xs font-semibold text-slate-700 flex items-center gap-1">
-                      <FlaskConical className="w-3.5 h-3.5 text-teal-700" />
+                    <label className="text-xs font-semibold text-emerald-200 flex items-center gap-1">
+                      <FlaskConical className="w-3.5 h-3.5 text-[#45EBBE]" />
                       জেনেরিক গ্রুপ (Generic) *
                     </label>
                     <button
@@ -1343,7 +1342,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                         setShowBrandListDropdown(false);
                         setShowCompanyListDropdown(false);
                       }}
-                      className="text-[11px] font-semibold text-teal-700 hover:underline flex items-center gap-0.5 cursor-pointer"
+                      className="text-[11px] font-semibold text-[#45EBBE] hover:underline flex items-center gap-0.5 cursor-pointer"
                     >
                       ১,৮০০+ জেনেরিক লিস্ট <ChevronDown className="w-3 h-3" />
                     </button>
@@ -1364,12 +1363,12 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                         setShowGenericListDropdown(true);
                       }}
                       placeholder="জেনেরিক নাম লিখুন বা সিলেক্ট করুন..."
-                      className="w-full pl-3 pr-8 py-2 text-sm border border-slate-300 rounded-md focus:border-teal-600 focus:outline-none"
+                      className="w-full pl-3 pr-8 py-2 text-sm text-white bg-[#0A1915] border border-emerald-800/60 rounded-lg focus:border-[#24CFA4] focus:outline-none placeholder-emerald-300/40"
                     />
                     <button
                       type="button"
                       onClick={() => setShowGenericListDropdown((v) => !v)}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-emerald-300/60 hover:text-white cursor-pointer"
                       title="জেনেরিক লিস্ট দেখুন"
                     >
                       <ChevronDown className="w-4 h-4" />
@@ -1377,13 +1376,13 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                   </div>
 
                   {showGenericListDropdown && (
-                    <div className="absolute z-30 left-0 right-0 mt-1 bg-white border border-slate-300 rounded-md shadow-lg max-h-52 overflow-y-auto divide-y divide-slate-100">
-                      <div className="px-2.5 py-1.5 bg-slate-50 text-[11px] font-semibold text-slate-500 flex items-center justify-between sticky top-0">
+                    <div className="absolute z-30 left-0 right-0 mt-1 bg-[#0A1915] border border-emerald-700/60 rounded-lg shadow-2xl max-h-52 overflow-y-auto divide-y divide-emerald-800/40">
+                      <div className="px-2.5 py-1.5 bg-[#0E241E] text-[11px] font-semibold text-emerald-300/80 flex items-center justify-between sticky top-0">
                         <span>জেনেরিক লিস্ট ({BD_GENERICS_DIRECTORY.length}+ জেনেরিক)</span>
                         <button
                           type="button"
                           onClick={() => setShowGenericListDropdown(false)}
-                          className="text-slate-500 hover:text-slate-900 cursor-pointer"
+                          className="text-emerald-300 hover:text-white cursor-pointer"
                         >
                           বন্ধ ✕
                         </button>
@@ -1396,13 +1395,13 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                             setGenericName(g.genericName);
                             setShowGenericListDropdown(false);
                           }}
-                          className="w-full text-left px-3 py-2 text-xs hover:bg-teal-50 flex items-center justify-between gap-2 cursor-pointer"
+                          className="w-full text-left px-3 py-2 text-xs hover:bg-[#153D32] flex items-center justify-between gap-2 cursor-pointer"
                         >
                           <div>
-                            <div className="font-semibold text-slate-900">{g.genericName}</div>
-                            <div className="text-[11px] text-slate-500">{g.therapeuticClass}</div>
+                            <div className="font-semibold text-white">{g.genericName}</div>
+                            <div className="text-[11px] text-emerald-300/70">{g.therapeuticClass}</div>
                           </div>
-                          <Check className="w-3.5 h-3.5 text-teal-600 shrink-0 opacity-60" />
+                          <Check className="w-3.5 h-3.5 text-[#45EBBE] shrink-0 opacity-80" />
                         </button>
                       ))}
                     </div>
@@ -1412,11 +1411,11 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
 
               {/* Row 2: Company Name (কোম্পানি * - Searchable & Selectable from 250+ Companies), Strength & Form */}
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-                {/* Company Name Searchable + Selectable Combobox (6 cols on desktop, full width on mobile!) */}
+                {/* Company Name Searchable + Selectable Combobox */}
                 <div className="sm:col-span-6 relative">
                   <div className="flex items-center justify-between mb-1">
-                    <label className="text-xs font-semibold text-slate-700 flex items-center gap-1">
-                      <Building2 className="w-3.5 h-3.5 text-teal-700" />
+                    <label className="text-xs font-semibold text-emerald-200 flex items-center gap-1">
+                      <Building2 className="w-3.5 h-3.5 text-[#45EBBE]" />
                       কোম্পানি (Company Name) *
                     </label>
                     <button
@@ -1426,7 +1425,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                         setShowBrandListDropdown(false);
                         setShowGenericListDropdown(false);
                       }}
-                      className="text-[11px] font-semibold text-teal-700 hover:underline flex items-center gap-0.5 cursor-pointer"
+                      className="text-[11px] font-semibold text-[#45EBBE] hover:underline flex items-center gap-0.5 cursor-pointer"
                     >
                       ২৫০+ কোম্পানি লিস্ট <ChevronDown className="w-3 h-3" />
                     </button>
@@ -1447,12 +1446,12 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                         setShowCompanyListDropdown(true);
                       }}
                       placeholder="কোম্পানির নাম সার্চ বা সিলেক্ট করুন..."
-                      className="w-full pl-3 pr-8 py-2 text-sm border border-slate-300 rounded-md focus:border-teal-600 focus:outline-none"
+                      className="w-full pl-3 pr-8 py-2 text-sm text-white bg-[#0A1915] border border-emerald-800/60 rounded-lg focus:border-[#24CFA4] focus:outline-none placeholder-emerald-300/40"
                     />
                     <button
                       type="button"
                       onClick={() => setShowCompanyListDropdown((v) => !v)}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-emerald-300/60 hover:text-white cursor-pointer"
                       title="২৫০+ কোম্পানির লিস্ট দেখুন"
                     >
                       <ChevronDown className="w-4 h-4" />
@@ -1460,13 +1459,13 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                   </div>
 
                   {showCompanyListDropdown && (
-                    <div className="absolute z-30 left-0 right-0 mt-1 bg-white border border-slate-300 rounded-md shadow-lg max-h-56 overflow-y-auto divide-y divide-slate-100">
-                      <div className="px-2.5 py-1.5 bg-slate-50 text-[11px] font-semibold text-slate-500 flex items-center justify-between sticky top-0">
+                    <div className="absolute z-30 left-0 right-0 mt-1 bg-[#0A1915] border border-emerald-700/60 rounded-lg shadow-2xl max-h-56 overflow-y-auto divide-y divide-emerald-800/40">
+                      <div className="px-2.5 py-1.5 bg-[#0E241E] text-[11px] font-semibold text-emerald-300/80 flex items-center justify-between sticky top-0">
                         <span>কোম্পানি সিলেক্ট করুন ({matchingCompanies.length}টি কোম্পানি)</span>
                         <button
                           type="button"
                           onClick={() => setShowCompanyListDropdown(false)}
-                          className="text-slate-500 hover:text-slate-900 cursor-pointer"
+                          className="text-emerald-300 hover:text-white cursor-pointer"
                         >
                           বন্ধ ✕
                         </button>
@@ -1480,12 +1479,12 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                             setModalCompanyFilter(comp);
                             setShowCompanyListDropdown(false);
                           }}
-                          className={`w-full text-left px-3 py-2 text-xs hover:bg-teal-50 flex items-center justify-between cursor-pointer ${
-                            companyName === comp ? 'bg-teal-50 font-bold text-teal-900' : 'text-slate-800'
+                          className={`w-full text-left px-3 py-2 text-xs hover:bg-[#153D32] flex items-center justify-between cursor-pointer ${
+                            companyName === comp ? 'bg-[#153D32] font-bold text-[#45EBBE]' : 'text-emerald-100'
                           }`}
                         >
                           <span>{comp}</span>
-                          {companyName === comp && <Check className="w-3.5 h-3.5 text-teal-700 shrink-0" />}
+                          {companyName === comp && <Check className="w-3.5 h-3.5 text-[#45EBBE] shrink-0" />}
                         </button>
                       ))}
                     </div>
@@ -1494,7 +1493,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
 
                 {/* Strength & Volume (mg / ml) */}
                 <div className="sm:col-span-3">
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label className="block text-xs font-semibold text-emerald-200 mb-1">
                     মাত্রা / পরিমাণ (mg / ml) *
                   </label>
                   <input
@@ -1503,19 +1502,19 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                     value={strength}
                     onChange={(e) => handleStrengthChangeWithProportionalPrice(e.target.value)}
                     placeholder="500 mg / 60 ml / 250 mg"
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md focus:border-teal-600 focus:outline-none"
+                    className="w-full px-3 py-2 text-sm text-white bg-[#0A1915] border border-emerald-800/60 rounded-lg focus:border-[#24CFA4] focus:outline-none"
                   />
                 </div>
 
                 {/* Dosage Form Selectable + Proportional Price Trigger */}
                 <div className="sm:col-span-3">
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label className="block text-xs font-semibold text-emerald-200 mb-1">
                     ধরন (ফর্ম) *
                   </label>
                   <select
                     value={dosageForm}
                     onChange={(e) => handleDosageFormChange(e.target.value)}
-                    className="w-full px-2.5 py-2 text-sm bg-white border border-slate-300 rounded-md focus:border-teal-600 focus:outline-none"
+                    className="w-full px-2.5 py-2 text-sm text-white bg-[#0A1915] border border-emerald-800/60 rounded-lg focus:border-[#24CFA4] focus:outline-none"
                   >
                     <option value="Tablet">Tab (Tablet - mg)</option>
                     <option value="Capsule">Cap (Capsule - mg)</option>
@@ -1534,15 +1533,15 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                 </div>
               </div>
 
-              {/* Medicine-Specific Variants Selector (instead of generic all-options wall) */}
-              <div className="p-3.5 bg-teal-50/70 border border-teal-200 rounded-lg space-y-2">
+              {/* Medicine-Specific Variants Selector */}
+              <div className="p-3.5 bg-[#0E241E] border border-emerald-700/60 rounded-xl space-y-2">
                 {brandFormAndStrengthVariants.length > 0 ? (
                   <div>
-                    <div className="text-xs font-bold text-teal-950 mb-2 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                    <div className="text-xs font-bold text-[#45EBBE] mb-2 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
                       <span>
                         নির্বাচিত ওষুধ ({brandName})-এর উপলব্ধ সকল প্রকারভেদ ও মাত্রা ({brandFormAndStrengthVariants.length}টি প্রকার):
                       </span>
-                      <span className="text-[11px] font-medium text-teal-700">
+                      <span className="text-[11px] font-medium text-emerald-300/75">
                         যেকোনো প্রকারে ক্লিক করলে নাম, ফর্ম, মাত্রা ও দাম অটো-সেট হবে
                       </span>
                     </div>
@@ -1558,16 +1557,16 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                             key={v.id}
                             type="button"
                             onClick={() => applyMedicineSelection(v)}
-                            className={`px-3 py-1.5 text-xs font-mono rounded-md border transition-all cursor-pointer flex items-center gap-1.5 ${
+                            className={`px-3 py-1.5 text-xs font-mono tabular-nums rounded-lg border transition-all cursor-pointer flex items-center gap-1.5 ${
                               isSelected
-                                ? 'bg-teal-700 text-white border-teal-700 font-bold shadow-xs'
-                                : 'bg-white text-slate-800 border-slate-300 hover:border-teal-600 hover:bg-teal-50'
+                                ? 'bg-[#24CFA4] text-[#042A21] border-[#24CFA4] font-extrabold'
+                                : 'bg-[#0A1915] text-emerald-100 border-emerald-800/60 hover:border-[#24CFA4] hover:bg-[#153D32]'
                             }`}
                           >
                             <span>{formatBrandVariantLabel(v, brandName)}</span>
                             <span
                               className={
-                                isSelected ? 'text-teal-100 font-bold' : 'text-teal-700 font-bold'
+                                isSelected ? 'text-[#042A21] font-extrabold' : 'text-[#45EBBE] font-bold'
                               }
                             >
                               — ক্রয় ৳{getMedPurchasePrice(v).toFixed(2)} | বিক্রয় ৳{v.unitPrice.toFixed(2)}
@@ -1578,9 +1577,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                     </div>
                   </div>
                 ) : (
-                  /* Fallback only when typing a brand new custom medicine not in catalog */
                   <div className="space-y-2">
-                    <div className="text-[11px] font-semibold text-slate-700">
+                    <div className="text-[11px] font-semibold text-emerald-200">
                       নতুন কাস্টম ওষুধের ফর্ম ও মাত্রা নির্বাচন করুন:
                     </div>
                     <div className="flex flex-wrap gap-1">
@@ -1591,10 +1589,10 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                             key={opt.value}
                             type="button"
                             onClick={() => handleDosageFormChange(opt.value)}
-                            className={`px-2 py-1 text-[11px] font-medium rounded border transition-colors cursor-pointer ${
+                            className={`px-2 py-1 text-[11px] font-medium rounded-lg border transition-colors cursor-pointer ${
                               active
-                                ? 'bg-slate-900 text-white border-slate-900 font-semibold'
-                                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                                ? 'bg-[#24CFA4] text-[#042A21] border-[#24CFA4] font-extrabold'
+                                : 'bg-[#0A1915] text-emerald-200 border-emerald-800/60 hover:bg-[#153D32]'
                             }`}
                           >
                             {opt.labelBn}
@@ -1610,10 +1608,10 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                             key={strOpt}
                             type="button"
                             onClick={() => handleStrengthChangeWithProportionalPrice(strOpt)}
-                            className={`px-2 py-1 text-[11px] font-mono rounded border transition-colors cursor-pointer ${
+                            className={`px-2 py-1 text-[11px] font-mono rounded-lg border transition-colors cursor-pointer ${
                               active
-                                ? 'bg-teal-700 text-white border-teal-700 font-bold'
-                                : 'bg-white text-slate-700 border-slate-200 hover:border-teal-500'
+                                ? 'bg-[#24CFA4] text-[#042A21] border-[#24CFA4] font-extrabold'
+                                : 'bg-[#0A1915] text-emerald-200 border-emerald-800/60 hover:border-[#24CFA4]'
                             }`}
                           >
                             {strOpt}
@@ -1625,9 +1623,9 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                 )}
               </div>
 
-              <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-slate-900">
+              <div className="p-3.5 bg-[#0E241E] border border-emerald-800/50 rounded-xl space-y-2.5">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="text-xs font-bold text-white">
                     প্রোডাক্টের ক্রয় মূল্য এবং বিক্রয় মূল্য (পরিবর্তনযোগ্য)
                   </span>
                   <button
@@ -1638,7 +1636,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                         setPurchasePrice((val * 0.88).toFixed(2));
                       }
                     }}
-                    className="text-[11px] font-semibold text-indigo-700 hover:underline cursor-pointer"
+                    className="text-[11px] font-semibold text-sky-300 hover:underline cursor-pointer"
                   >
                     বিক্রয় মূল্যের ৮৮% অটো-ক্রয়মূল্য বসাও
                   </button>
@@ -1646,7 +1644,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
-                    <label className="block text-xs font-semibold text-indigo-900 mb-1">
+                    <label className="block text-xs font-semibold text-sky-300 mb-1">
                       প্রতি {getUnitLabelForForm(dosageForm)} ক্রয় মূল্য (৳) *
                     </label>
                     <input
@@ -1656,11 +1654,11 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                       required
                       value={purchasePrice}
                       onChange={(e) => setPurchasePrice(e.target.value)}
-                      className="w-full px-3 py-2 text-sm font-mono font-bold text-indigo-900 bg-white border border-indigo-300 rounded-md focus:border-indigo-600 focus:outline-none"
+                      className="w-full px-3 py-2 text-sm font-mono tabular-nums font-bold text-sky-200 bg-[#0A1915] border border-sky-700/60 rounded-lg focus:border-sky-400 focus:outline-none"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-teal-900 mb-1">
+                    <label className="block text-xs font-semibold text-[#45EBBE] mb-1">
                       প্রতি {getUnitLabelForForm(dosageForm)} বিক্রয় মূল্য (৳) *
                     </label>
                     <input
@@ -1677,11 +1675,11 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                           setStripPrice(formatCleanMoney(val * mult));
                         }
                       }}
-                      className="w-full px-3 py-2 text-sm font-mono font-bold text-teal-900 bg-white border border-teal-300 rounded-md focus:border-teal-600 focus:outline-none"
+                      className="w-full px-3 py-2 text-sm font-mono tabular-nums font-bold text-[#45EBBE] bg-[#0A1915] border border-emerald-700/60 rounded-lg focus:border-[#24CFA4] focus:outline-none"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                    <label className="block text-xs font-medium text-emerald-200 mb-1">
                       প্রতি {currentFormMeta.packLabelBn} বিক্রয় মূল্য (৳) *
                     </label>
                     <input
@@ -1691,7 +1689,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                       required
                       value={stripPrice}
                       onChange={(e) => setStripPrice(e.target.value)}
-                      className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-200 rounded-md"
+                      className="w-full px-3 py-2 text-sm font-mono tabular-nums text-white bg-[#0A1915] border border-emerald-800/60 rounded-lg focus:border-[#24CFA4] focus:outline-none"
                     />
                   </div>
                 </div>
@@ -1699,7 +1697,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                  <label className="block text-xs font-medium text-emerald-200 mb-1">
                     বর্তমান স্টক সংখ্যা ({getUnitLabelForForm(dosageForm)}) *
                   </label>
                   <input
@@ -1708,11 +1706,11 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                     required
                     value={stockQty}
                     onChange={(e) => setStockQty(e.target.value)}
-                    className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-md"
+                    className="w-full px-3 py-2 text-sm font-mono tabular-nums text-white bg-[#0A1915] border border-emerald-800/60 rounded-lg focus:border-[#24CFA4] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                  <label className="block text-xs font-medium text-emerald-200 mb-1">
                     স্টক স্বল্পতা সতর্কতা সীমা ({getUnitLabelForForm(dosageForm)}) *
                   </label>
                   <input
@@ -1721,27 +1719,27 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                     required
                     value={minStockLevel}
                     onChange={(e) => setMinStockLevel(e.target.value)}
-                    className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-md"
+                    className="w-full px-3 py-2 text-sm font-mono tabular-nums text-white bg-[#0A1915] border border-emerald-800/60 rounded-lg focus:border-[#24CFA4] focus:outline-none"
                   />
                 </div>
               </div>
 
               {/* Live Proportional Stock Price Summary Card */}
-              <div className="p-3 bg-slate-900 text-white rounded-md flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+              <div className="p-3 bg-[#0A1915] border border-emerald-800/60 text-white rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
                 <div>
-                  <span className="text-slate-300">নির্বাচিত ফর্ম ও মাত্রা:</span>{' '}
-                  <strong className="text-teal-300 font-mono">
+                  <span className="text-emerald-300/75">নির্বাচিত ফর্ম ও মাত্রা:</span>{' '}
+                  <strong className="text-[#45EBBE] font-mono">
                     {brandName || 'ওষুধ'} ({getShortDosageForm(dosageForm)} — {strength})
                   </strong>
-                  <div className="text-[11px] text-slate-400 mt-0.5">
+                  <div className="text-[11px] text-emerald-300/65 mt-0.5 font-mono tabular-nums">
                     প্রতি {getUnitLabelForForm(dosageForm)} বিক্রয়: ৳{(parseFloat(unitPrice) || 0).toFixed(2)} · ক্রয়: ৳{(parseFloat(purchasePrice) || 0).toFixed(2)} · স্টক: {parseInt(stockQty, 10) || 0} {getUnitLabelForForm(dosageForm)}
                   </div>
                 </div>
-                <div className="sm:text-right font-mono">
-                  <div className="text-sm font-bold text-emerald-400">
+                <div className="sm:text-right font-mono tabular-nums">
+                  <div className="text-sm font-bold text-[#45EBBE]">
                     মোট স্টক বিক্রয়মূল্য: ৳{((parseInt(stockQty, 10) || 0) * (parseFloat(unitPrice) || 0)).toLocaleString('en-BD', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </div>
-                  <div className="text-[11px] text-slate-300">
+                  <div className="text-[11px] text-emerald-200/80">
                     মোট ক্রয়মূল্য: ৳{((parseInt(stockQty, 10) || 0) * (parseFloat(purchasePrice) || 0)).toLocaleString('en-BD', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </div>
                 </div>
@@ -1749,7 +1747,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                  <label className="block text-xs font-medium text-emerald-200 mb-1">
                     ব্যাচ নম্বর (Batch No) *
                   </label>
                   <input
@@ -1757,11 +1755,11 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                     required
                     value={batchNo}
                     onChange={(e) => setBatchNo(e.target.value)}
-                    className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-md"
+                    className="w-full px-3 py-2 text-sm font-mono text-white bg-[#0A1915] border border-emerald-800/60 rounded-lg focus:border-[#24CFA4] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                  <label className="block text-xs font-medium text-emerald-200 mb-1">
                     মেয়াদ উত্তীর্ণের তারিখ *
                   </label>
                   <input
@@ -1769,11 +1767,11 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                     required
                     value={expiryDate}
                     onChange={(e) => setExpiryDate(e.target.value)}
-                    className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-md"
+                    className="w-full px-3 py-2 text-sm font-mono text-white bg-[#0A1915] border border-emerald-800/60 rounded-lg focus:border-[#24CFA4] focus:outline-none [color-scheme:dark]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                  <label className="block text-xs font-medium text-emerald-200 mb-1">
                     তাক / র‍্যাক লোকেশন *
                   </label>
                   <input
@@ -1782,23 +1780,23 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                     value={shelfLocation}
                     onChange={(e) => setShelfLocation(e.target.value)}
                     placeholder="Rack A-1"
-                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-md"
+                    className="w-full px-3 py-2 text-sm text-white bg-[#0A1915] border border-emerald-800/60 rounded-lg focus:border-[#24CFA4] focus:outline-none placeholder-emerald-300/40"
                   />
                 </div>
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-emerald-800/50">
                 <button
                   type="button"
                   onClick={() => setShowModal(false)}
-                  className="px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-md cursor-pointer"
+                  className="px-4 py-2 text-xs font-semibold text-emerald-100 bg-[#0E241E] hover:bg-[#153D32] border border-emerald-800/60 rounded-xl cursor-pointer"
                 >
                   বাতিল
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="px-5 py-2 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-md cursor-pointer disabled:opacity-50"
+                  className="px-5 py-2 text-xs font-extrabold text-[#042A21] bg-[#24CFA4] hover:bg-[#1EC097] rounded-xl cursor-pointer disabled:opacity-50"
                 >
                   {saving ? 'সংরক্ষণ হচ্ছে...' : 'স্টক সংরক্ষণ করুন'}
                 </button>

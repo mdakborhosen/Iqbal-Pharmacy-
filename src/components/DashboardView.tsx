@@ -1597,15 +1597,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         {showNoticeManager && (
           <form
             onSubmit={handleSaveNotice}
-            className="mt-4 pt-4 border-t border-emerald-800/50 space-y-3.5 bg-white text-slate-900 rounded-xl p-4"
+            className="mt-4 pt-4 border-t border-emerald-800/50 space-y-3.5 bg-[#0E241E] text-emerald-50 rounded-xl p-4 border"
           >
-            <div className="bg-amber-50/70 border border-amber-200 rounded-xl p-3 space-y-1.5">
+            <div className="bg-amber-950/35 border border-amber-700/50 rounded-xl p-3 space-y-1.5">
               <div className="flex items-center justify-between">
-                <label className="text-xs font-bold text-amber-950 flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5 text-amber-600" />
+                <label className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5 text-amber-400" />
                   <span>ডিফল্ট চেম্বার নোটিশ তালিকা (১ ক্লিকে বাছাই):</span>
                 </label>
-                <span className="text-[11px] text-amber-900 font-semibold bg-amber-200/70 px-2 py-0.5 rounded-full border border-amber-300">
+                <span className="text-[11px] text-amber-200 font-semibold bg-amber-900/50 px-2 py-0.5 rounded-full border border-amber-700/60">
                   ১-৫ তালিকা
                 </span>
               </div>
@@ -1620,7 +1620,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   }
                 }}
                 defaultValue=""
-                className="w-full px-3 py-2 text-xs sm:text-sm font-medium bg-white border border-amber-300 rounded-xl text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500 cursor-pointer"
+                className="w-full px-3 py-2 text-xs sm:text-sm font-medium bg-[#0A1915] border border-emerald-800/70 rounded-xl text-white focus:outline-none focus:border-[#24CFA4] cursor-pointer"
               >
                 <option value="" disabled>
                   -- ড্রপডাউন থেকে চেম্বার নোটিশ বেছে নিন --
@@ -1635,7 +1635,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
             <div>
               <div className="flex items-center justify-between mb-1">
-                <label className="text-xs font-bold text-slate-700">
+                <label className="text-xs font-bold text-emerald-200">
                   নোটিশের মূল বার্তা / ঘোষণা:
                 </label>
                 {noticeText.includes('"তারিখ"') && (
@@ -1650,7 +1650,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       });
                       setNoticeText((prev) => prev.replace('"তারিখ"', dateBn));
                     }}
-                    className="text-[11px] font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 px-2 py-0.5 rounded-lg cursor-pointer"
+                    className="text-[11px] font-bold text-[#45EBBE] bg-[#153D32] hover:bg-[#1B4E40] border border-emerald-700/60 px-2 py-0.5 rounded-lg cursor-pointer"
                   >
                     + নির্দিষ্ট তারিখ বসান
                   </button>
@@ -1661,7 +1661,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 value={noticeText}
                 onChange={(e) => setNoticeText(e.target.value)}
                 placeholder="চেম্বার নোটিশ লিখুন বা নিচের তালিকা থেকে সিলেক্ট করুন..."
-                className="w-full px-3 py-2 text-xs sm:text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 bg-slate-50/50 leading-relaxed font-sans text-slate-900 font-medium"
+                className="w-full px-3 py-2 text-xs sm:text-sm border border-emerald-800/70 rounded-xl focus:outline-none focus:border-[#24CFA4] bg-[#0A1915] leading-relaxed font-sans text-white placeholder-emerald-300/40 font-medium"
               />
             </div>
 
@@ -1674,27 +1674,25 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     key={preset.id}
                     className={`p-2.5 rounded-xl border transition-all text-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5 ${
                       isCurrentActive
-                        ? 'bg-amber-50/90 border-amber-400'
-                        : 'bg-white hover:bg-slate-50 border-slate-200'
+                        ? 'bg-amber-950/35 border-amber-600/70'
+                        : 'bg-[#112620] hover:bg-[#15322A] border-emerald-800/50'
                     }`}
                   >
                     <div className="space-y-1 flex-1 min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-bold text-slate-900 font-mono bg-slate-100 border border-slate-200 px-2 py-0.5 rounded text-[11px]">
+                        <span className="font-bold text-[#45EBBE] font-mono bg-[#0A1915] border border-emerald-800/60 px-2 py-0.5 rounded text-[11px]">
                           {preset.num}/
                         </span>
-                        <span
-                          className={`text-[10.5px] font-bold px-2 py-0.5 rounded-full border ${preset.badgeColor}`}
-                        >
+                        <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-full border bg-amber-950/60 text-amber-300 border-amber-700/60">
                           {preset.badge}
                         </span>
                         {isCurrentActive && (
-                          <span className="text-[10.5px] font-bold text-emerald-800 bg-emerald-100 border border-emerald-300 px-2 py-0.5 rounded-full">
+                          <span className="text-[10.5px] font-bold text-[#45EBBE] bg-[#153D32] border border-emerald-600/60 px-2 py-0.5 rounded-full">
                             ✓ লাইভ চালু আছে
                           </span>
                         )}
                       </div>
-                      <p className="text-slate-800 font-medium leading-relaxed text-xs">
+                      <p className="text-emerald-100/90 font-medium leading-relaxed text-xs">
                         {preset.text}
                       </p>
                     </div>
@@ -1706,7 +1704,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           setNoticeText(preset.text);
                           setNoticeActive(true);
                         }}
-                        className="px-2.5 py-1.5 text-[11px] font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-lg transition-colors cursor-pointer"
+                        className="px-2.5 py-1.5 text-[11px] font-bold text-emerald-100 bg-[#0A1915] hover:bg-[#15342C] border border-emerald-800/70 rounded-lg transition-colors cursor-pointer"
                       >
                         এডিটরে বসান
                       </button>
@@ -1714,10 +1712,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         type="button"
                         disabled={savingNotice}
                         onClick={() => handleDirectPublishPreset(preset.text)}
-                        className={`px-3 py-1.5 text-[11px] font-bold rounded-lg transition-all flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
+                        className={`px-3 py-1.5 text-[11px] font-extrabold rounded-lg transition-all flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
                           isCurrentActive
-                            ? 'bg-emerald-700 text-white hover:bg-emerald-800'
-                            : 'bg-amber-600 text-white hover:bg-amber-700 active:scale-95'
+                            ? 'bg-[#24CFA4] text-[#042A21] hover:bg-[#1EC097]'
+                            : 'bg-amber-500 text-slate-950 hover:bg-amber-400 active:scale-95'
                         }`}
                       >
                         <Send className="w-3 h-3" />
@@ -1731,15 +1729,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               })}
             </div>
 
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-slate-100">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-emerald-800/50">
               <label className="inline-flex items-center gap-2 cursor-pointer select-none">
                 <input
                   type="checkbox"
                   checked={noticeActive}
                   onChange={(e) => setNoticeActive(e.target.checked)}
-                  className="w-4 h-4 rounded text-amber-600 focus:ring-amber-500 border-slate-300 cursor-pointer"
+                  className="w-4 h-4 rounded accent-[#24CFA4] bg-[#0A1915] border-emerald-700 cursor-pointer"
                 />
-                <span className="text-xs font-bold text-slate-800">
+                <span className="text-xs font-bold text-emerald-100">
                   ওয়েবসাইটে ১ লাইনে স্ক্রলিং প্রদর্শন সক্রিয় রাখুন
                 </span>
               </label>
@@ -1750,7 +1748,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     type="button"
                     onClick={handleDeleteNotice}
                     disabled={savingNotice}
-                    className="px-3 py-1.5 text-xs font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-xl transition-all cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
+                    className="px-3 py-1.5 text-xs font-bold text-rose-300 bg-rose-950/60 hover:bg-rose-900/70 border border-rose-700/60 rounded-xl transition-all cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     <span>মুছুন</span>
@@ -1759,7 +1757,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <button
                   type="submit"
                   disabled={savingNotice}
-                  className="px-4 py-2 text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 active:scale-95 rounded-xl transition-all cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
+                  className="px-4 py-2 text-xs font-extrabold text-[#042A21] bg-[#24CFA4] hover:bg-[#1EC097] active:scale-95 rounded-xl transition-all cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
                 >
                   <Send className="w-3.5 h-3.5" />
                   <span>
@@ -1773,12 +1771,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
             {noticeText.trim() && (
               <div className="pt-2">
-                <div className="flex items-center justify-between text-[11px] font-bold text-slate-600 mb-1">
+                <div className="flex items-center justify-between text-[11px] font-bold text-emerald-200/80 mb-1">
                   <span className="flex items-center gap-1">
-                    <Eye className="w-3.5 h-3.5 text-teal-600" />
+                    <Eye className="w-3.5 h-3.5 text-[#3BE5B9]" />
                     <span>লাইভ প্রিভিউ:</span>
                   </span>
-                  <span className="text-[10px] text-slate-400 font-normal">
+                  <span className="text-[10px] text-emerald-300/60 font-normal">
                     {noticeActive ? 'স্ক্রলিং সচল' : 'প্রদর্শন বন্ধ রাখা হয়েছে'}
                   </span>
                 </div>
@@ -1803,18 +1801,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
       {/* Low Stock Notifications Center Modal */}
       {isLowStockModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto text-slate-900">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden animate-view-enter">
-            <div className="p-4 sm:p-5 border-b border-slate-200 bg-amber-50/70 flex items-center justify-between gap-3 shrink-0">
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto text-emerald-50">
+          <div className="bg-[#112620] rounded-2xl shadow-2xl border border-emerald-800/60 w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden animate-view-enter">
+            <div className="p-4 sm:p-5 border-b border-emerald-800/60 bg-[#0E241E] flex items-center justify-between gap-3 shrink-0">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0">
-                  <AlertTriangle className="w-5 h-5 text-white" />
+                <div className="w-10 h-10 rounded-xl bg-amber-500 text-slate-950 flex items-center justify-center shrink-0">
+                  <AlertTriangle className="w-5 h-5 text-slate-950" />
                 </div>
                 <div>
-                  <h3 className="text-base sm:text-lg font-extrabold text-slate-900">
+                  <h3 className="text-base sm:text-lg font-extrabold text-white">
                     স্বল্প ও শূন্য স্টক সতর্কতা তালিকা
                   </h3>
-                  <p className="text-xs text-slate-600 mt-0.5">
+                  <p className="text-xs text-emerald-200/75 mt-0.5">
                     যেসব ওষুধের মজুদ নির্ধারিত ন্যূনতম সীমার নিচে বা শেষ হয়ে গেছে
                   </p>
                 </div>
@@ -1823,28 +1821,28 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <button
                 type="button"
                 onClick={() => setIsLowStockModalOpen(false)}
-                className="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 rounded-xl transition-colors cursor-pointer"
+                className="p-2 text-emerald-300/70 hover:text-white hover:bg-[#15342C] rounded-xl transition-colors cursor-pointer"
                 aria-label="বন্ধ করুন"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="p-3.5 bg-slate-50 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0 text-xs">
+            <div className="p-3.5 bg-[#0A1915] border-b border-emerald-800/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0 text-xs">
               <div className="relative flex-1">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                <Search className="w-4 h-4 text-emerald-300/50 absolute left-3 top-2.5" />
                 <input
                   type="text"
                   value={lowStockSearch}
                   onChange={(e) => setLowStockSearch(e.target.value)}
                   placeholder="ওষুধ বা জেনেরিক নাম দিয়ে ফিল্টার করুন..."
-                  className="w-full pl-9 pr-3 py-2 text-xs border border-slate-300 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-amber-500"
+                  className="w-full pl-9 pr-8 py-2 text-xs border border-emerald-800/70 rounded-xl bg-[#112620] text-white placeholder-emerald-300/40 focus:outline-none focus:border-[#24CFA4]"
                 />
                 {lowStockSearch && (
                   <button
                     type="button"
                     onClick={() => setLowStockSearch('')}
-                    className="absolute right-2.5 top-2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                    className="absolute right-2.5 top-2 text-emerald-300/60 hover:text-white cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -1857,8 +1855,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   onClick={() => setLowStockFilter('all')}
                   className={`px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer ${
                     lowStockFilter === 'all'
-                      ? 'bg-amber-600 text-white'
-                      : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
+                      ? 'bg-amber-500 text-slate-950 font-extrabold'
+                      : 'bg-[#112620] border border-emerald-800/70 text-emerald-100 hover:bg-[#15342C]'
                   }`}
                 >
                   সকল স্বল্প স্টক ({toBengaliDigits(lowStockCount)})
@@ -1869,7 +1867,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   className={`px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer ${
                     lowStockFilter === 'zero'
                       ? 'bg-rose-600 text-white'
-                      : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
+                      : 'bg-[#112620] border border-emerald-800/70 text-emerald-100 hover:bg-[#15342C]'
                   }`}
                 >
                   স্টক নেই ({toBengaliDigits(zeroStockCount)})
@@ -1877,7 +1875,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-4 space-y-3">
+            <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-[#0B1F1A]">
               {(() => {
                 const filtered = belowMinStockItems.filter((item) => {
                   if (lowStockFilter === 'zero' && (item.stockQty ?? 0) > 0)
@@ -1894,14 +1892,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
                 if (filtered.length === 0) {
                   return (
-                    <div className="p-10 text-center text-slate-500 space-y-2">
-                      <div className="w-12 h-12 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto">
+                    <div className="p-10 text-center text-emerald-200/70 space-y-2">
+                      <div className="w-12 h-12 rounded-full bg-[#153D32] text-[#45EBBE] border border-emerald-700/60 flex items-center justify-center mx-auto">
                         <Package className="w-6 h-6" />
                       </div>
-                      <p className="font-bold text-sm text-slate-800">
+                      <p className="font-bold text-sm text-white">
                         কোনো কম স্টকের ওষুধ নেই
                       </p>
-                      <p className="text-xs text-slate-500">
+                      <p className="text-xs text-emerald-200/70">
                         সকল ফিল্টারকৃত ওষুধের মজুদ পর্যাপ্ত রয়েছে।
                       </p>
                     </div>
@@ -1935,26 +1933,26 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           key={med.id}
                           className={`p-3.5 rounded-xl border ${
                             isZero
-                              ? 'bg-rose-50/40 border-rose-200'
-                              : 'bg-amber-50/30 border-amber-200'
+                              ? 'bg-rose-950/25 border-rose-800/60'
+                              : 'bg-[#112620] border-amber-700/50'
                           }`}
                         >
                           <div className="flex items-start justify-between gap-2">
                             <div>
                               <div className="flex items-center gap-1.5 flex-wrap">
-                                <span className="font-extrabold text-slate-900 text-sm">
+                                <span className="font-extrabold text-white text-sm">
                                   {med.brandName}
                                 </span>
-                                <span className="text-[11px] font-semibold text-slate-500 bg-white px-1.5 py-0.5 rounded border border-slate-200">
+                                <span className="text-[11px] font-semibold text-emerald-200 bg-[#0A1915] px-1.5 py-0.5 rounded border border-emerald-800/60">
                                   {med.dosageForm} {med.strength}
                                 </span>
                               </div>
                               {med.genericName && (
-                                <p className="text-xs text-slate-600 mt-0.5 font-medium">
+                                <p className="text-xs text-emerald-200/80 mt-0.5 font-medium">
                                   {med.genericName}
                                 </p>
                               )}
-                              <p className="text-[11px] text-slate-500">
+                              <p className="text-[11px] text-emerald-300/65">
                                 {med.companyName}{' '}
                                 {med.shelfLocation &&
                                   `· র‍্যাক: ${med.shelfLocation}`}
@@ -1965,7 +1963,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                               className={`text-[11px] font-bold px-2 py-0.5 rounded-md shrink-0 ${
                                 isZero
                                   ? 'bg-rose-600 text-white'
-                                  : 'bg-amber-200 text-amber-900 border border-amber-300'
+                                  : 'bg-amber-950/80 text-amber-300 border border-amber-700/60'
                               }`}
                             >
                               {isZero ? 'স্টক নেই' : 'কম স্টক'}
@@ -1976,28 +1974,28 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             <div className="flex items-center justify-between text-[11px] font-bold font-mono tabular-nums">
                               <span
                                 className={
-                                  isZero ? 'text-rose-700' : 'text-amber-800'
+                                  isZero ? 'text-rose-400' : 'text-amber-300'
                                 }
                               >
                                 বর্তমান: {toBengaliDigits(curStock)} পিস
                               </span>
-                              <span className="text-slate-600">
+                              <span className="text-emerald-200/75">
                                 সীমা: {toBengaliDigits(minLvl)}
                               </span>
                             </div>
-                            <div className="w-full bg-slate-200 rounded-full h-2 overflow-hidden">
+                            <div className="w-full bg-[#0A1915] rounded-full h-2 overflow-hidden border border-emerald-900/60">
                               <div
                                 className={`h-full rounded-full transition-all duration-300 ${
                                   isZero
-                                    ? 'bg-rose-600 w-0'
+                                    ? 'bg-rose-500 w-0'
                                     : percent < 30
                                     ? 'bg-rose-500'
-                                    : 'bg-amber-500'
+                                    : 'bg-amber-400'
                                 }`}
                                 style={{ width: `${percent}%` }}
                               />
                             </div>
-                            <div className="flex items-center justify-between text-[11px] text-slate-500 pt-0.5 font-mono tabular-nums">
+                            <div className="flex items-center justify-between text-[11px] text-emerald-200/70 pt-0.5 font-mono tabular-nums">
                               <span>
                                 ঘাটতি: {toBengaliDigits(shortage)} পিস
                               </span>
@@ -2012,10 +2010,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             </div>
                           </div>
 
-                          <div className="mt-3 pt-2.5 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-2">
+                          <div className="mt-3 pt-2.5 border-t border-emerald-800/50 flex flex-wrap items-center justify-between gap-2">
                             {onQuickRestock && (
-                              <div className="flex items-center rounded-lg border border-emerald-300 bg-white overflow-hidden shrink-0">
-                                <span className="pl-2 pr-0.5 text-xs font-bold text-emerald-700 select-none">
+                              <div className="flex items-center rounded-lg border border-emerald-700/60 bg-[#0A1915] overflow-hidden shrink-0">
+                                <span className="pl-2 pr-0.5 text-xs font-bold text-[#45EBBE] select-none">
                                   +
                                 </span>
                                 <input
@@ -2037,7 +2035,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                                     }
                                   }}
                                   aria-label="কাস্টম রি-স্টক সংখ্যা"
-                                  className="w-16 py-1 pr-1 text-xs font-mono tabular-nums font-bold text-slate-900 bg-transparent focus:outline-none text-center"
+                                  className="w-16 py-1 pr-1 text-xs font-mono tabular-nums font-bold text-white bg-transparent focus:outline-none text-center"
                                 />
                                 <button
                                   type="button"
@@ -2046,7 +2044,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                                     !isValidModalQty
                                   }
                                   onClick={() => handleWidgetQuickRestock(med)}
-                                  className="flex items-center gap-1 px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all active:scale-95 cursor-pointer disabled:opacity-50 shrink-0"
+                                  className="flex items-center gap-1 px-2.5 py-1.5 bg-[#24CFA4] hover:bg-[#1EC097] text-[#042A21] text-xs font-extrabold transition-all active:scale-95 cursor-pointer disabled:opacity-50 shrink-0"
                                 >
                                   <PackagePlus className="w-3.5 h-3.5" />
                                   <span>
@@ -2064,7 +2062,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                                 setIsLowStockModalOpen(false);
                                 onNavigate('pos_accounts', 'purchase_entry');
                               }}
-                              className="flex items-center gap-1 px-3 py-1.5 bg-teal-700 hover:bg-teal-800 text-white rounded-lg text-xs font-bold transition-all active:scale-95 cursor-pointer ml-auto"
+                              className="flex items-center gap-1 px-3 py-1.5 bg-[#153D32] hover:bg-[#1B4E40] text-[#45EBBE] border border-emerald-700/60 rounded-lg text-xs font-bold transition-all active:scale-95 cursor-pointer ml-auto"
                             >
                               <ShoppingCart className="w-3 h-3" />
                               <span>ক্রয় চালান</span>
@@ -2078,15 +2076,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               })()}
             </div>
 
-            <div className="p-4 border-t border-slate-200 bg-slate-50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">
-              <div className="text-xs text-slate-600">
+            <div className="p-4 border-t border-emerald-800/60 bg-[#0A1915] flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">
+              <div className="text-xs text-emerald-200/75">
                 সরাসরি ক্রয় বিল তৈরি করতে ডানদিকের বোতামে ক্লিক করুন।
               </div>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setIsLowStockModalOpen(false)}
-                  className="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-100 text-xs font-bold transition-all cursor-pointer"
+                  className="px-4 py-2 rounded-xl border border-emerald-800/70 bg-[#112620] text-emerald-100 hover:bg-[#15342C] text-xs font-bold transition-all cursor-pointer"
                 >
                   বন্ধ করুন
                 </button>
@@ -2096,7 +2094,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     setIsLowStockModalOpen(false);
                     onNavigate('pos_accounts', 'purchase_entry');
                   }}
-                  className="flex items-center gap-1.5 px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all active:scale-95 cursor-pointer"
+                  className="flex items-center gap-1.5 px-5 py-2 rounded-xl bg-[#24CFA4] hover:bg-[#1EC097] text-[#042A21] text-xs font-extrabold transition-all active:scale-95 cursor-pointer"
                 >
                   <ShoppingCart className="w-4 h-4" />
                   <span>ক্রয় চালানে যান</span>

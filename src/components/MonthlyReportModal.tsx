@@ -283,34 +283,34 @@ export const MonthlyReportModal: React.FC<MonthlyReportModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
       {/* Container */}
-      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-5xl max-h-[92vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+      <div className="bg-[#112620] rounded-2xl shadow-2xl border border-emerald-800/60 w-full max-w-5xl max-h-[92vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
         
         {/* Top Control Header (Hidden when printing) */}
-        <div className="p-4 sm:p-5 border-b border-slate-200 bg-slate-50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0 no-print">
+        <div className="p-4 sm:p-5 border-b border-emerald-800/60 bg-[#0A1915] flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0 no-print">
           <div>
             <div className="flex items-center gap-2">
-              <span className="p-1.5 rounded-lg bg-teal-100 text-teal-800">
+              <span className="p-1.5 rounded-xl bg-[#153D32] text-[#45EBBE] border border-emerald-700/50">
                 <FileText className="w-5 h-5" />
               </span>
-              <h2 className="text-lg sm:text-xl font-black text-slate-900">
+              <h2 className="text-lg sm:text-xl font-black text-white">
                 মাসিক বিক্রয় ও ক্রয় অডিট রিপোর্ট
               </h2>
             </div>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className="text-xs text-emerald-200/70 mt-0.5">
               নির্বাচিত মাসের মোট বিক্রয়, ক্রয়, ক্যাশ ফ্লো এবং লাভ-ক্ষতির পূর্ণাঙ্গ মুদ্রণযোগ্য প্রতিবেদন
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {/* Month Selector Buttons */}
-            <div className="flex items-center bg-white border border-slate-300 rounded-xl shadow-2xs p-1">
+            <div className="flex items-center bg-[#0E241E] border border-emerald-800/60 rounded-xl p-1">
               <button
                 type="button"
                 onClick={handlePrevMonth}
                 title="পূর্ববর্তী মাস"
-                className="p-1.5 hover:bg-slate-100 rounded-lg text-slate-600 transition-colors cursor-pointer"
+                className="p-1.5 hover:bg-[#153D32] rounded-lg text-emerald-200 hover:text-white transition-colors cursor-pointer"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
@@ -318,13 +318,13 @@ export const MonthlyReportModal: React.FC<MonthlyReportModalProps> = ({
                 type="month"
                 value={selectedMonth}
                 onChange={(e) => setSelectedMonth(e.target.value)}
-                className="text-xs font-bold font-mono text-slate-800 px-2 py-1 outline-none bg-transparent cursor-pointer"
+                className="text-xs font-bold font-mono text-white px-2 py-1 outline-none bg-transparent cursor-pointer [color-scheme:dark]"
               />
               <button
                 type="button"
                 onClick={handleNextMonth}
                 title="পরবর্তী মাস"
-                className="p-1.5 hover:bg-slate-100 rounded-lg text-slate-600 transition-colors cursor-pointer"
+                className="p-1.5 hover:bg-[#153D32] rounded-lg text-emerald-200 hover:text-white transition-colors cursor-pointer"
               >
                 <ChevronRight className="w-4 h-4" />
               </button>
@@ -334,7 +334,7 @@ export const MonthlyReportModal: React.FC<MonthlyReportModalProps> = ({
             <button
               type="button"
               onClick={handlePrint}
-              className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold shadow-sm transition-all active:scale-95 cursor-pointer"
+              className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#24CFA4] hover:bg-[#1EC097] text-[#042A21] text-xs font-extrabold shadow-sm transition-all active:scale-95 cursor-pointer whitespace-nowrap"
               title="রিপোর্ট সরাসরি প্রিন্ট করুন বা ব্রাউজারের প্রিন্ট উইন্ডো থেকে 'Save as PDF' নির্বাচন করে সংরক্ষণ করুন"
             >
               <Printer className="w-4 h-4" />
@@ -345,7 +345,7 @@ export const MonthlyReportModal: React.FC<MonthlyReportModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer"
+              className="p-2 text-emerald-300/70 hover:text-white hover:bg-[#153D32] rounded-xl transition-colors cursor-pointer"
             >
               <X className="w-5 h-5" />
             </button>
@@ -353,15 +353,15 @@ export const MonthlyReportModal: React.FC<MonthlyReportModalProps> = ({
         </div>
 
         {/* Tab Switcher (No Print) */}
-        <div className="bg-slate-100/70 border-b border-slate-200 px-4 py-2 flex items-center justify-between gap-2 overflow-x-auto no-print text-xs shrink-0">
-          <div className="flex items-center gap-1">
+        <div className="bg-[#0E241E] border-b border-emerald-800/60 px-4 py-2 flex items-center justify-between gap-2 overflow-x-auto no-print text-xs shrink-0">
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => setActiveTab('summary')}
-              className={`px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer ${
+              className={`px-3 py-1.5 rounded-xl font-bold whitespace-nowrap transition-all cursor-pointer ${
                 activeTab === 'summary'
-                  ? 'bg-teal-700 text-white shadow-xs'
-                  : 'text-slate-600 hover:bg-white/80'
+                  ? 'bg-[#24CFA4] text-[#042A21] font-extrabold shadow-xs'
+                  : 'text-emerald-200/75 hover:bg-[#153D32] hover:text-white'
               }`}
             >
               📊 আর্থিক সারাংশ ও চার্ট
@@ -369,10 +369,10 @@ export const MonthlyReportModal: React.FC<MonthlyReportModalProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('daily')}
-              className={`px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer ${
+              className={`px-3 py-1.5 rounded-xl font-bold whitespace-nowrap transition-all cursor-pointer ${
                 activeTab === 'daily'
-                  ? 'bg-teal-700 text-white shadow-xs'
-                  : 'text-slate-600 hover:bg-white/80'
+                  ? 'bg-[#24CFA4] text-[#042A21] font-extrabold shadow-xs'
+                  : 'text-emerald-200/75 hover:bg-[#153D32] hover:text-white'
               }`}
             >
               📅 দিনভিত্তিক হিসাব ({toBengaliDigits(monthlyMetrics.dailyList.length)} দিন)
@@ -380,10 +380,10 @@ export const MonthlyReportModal: React.FC<MonthlyReportModalProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('items')}
-              className={`px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer ${
+              className={`px-3 py-1.5 rounded-xl font-bold whitespace-nowrap transition-all cursor-pointer ${
                 activeTab === 'items'
-                  ? 'bg-teal-700 text-white shadow-xs'
-                  : 'text-slate-600 hover:bg-white/80'
+                  ? 'bg-[#24CFA4] text-[#042A21] font-extrabold shadow-xs'
+                  : 'text-emerald-200/75 hover:bg-[#153D32] hover:text-white'
               }`}
             >
               💊 শীর্ষ বিক্রিত ঔষধ ও সাপ্লায়ার
@@ -391,23 +391,24 @@ export const MonthlyReportModal: React.FC<MonthlyReportModalProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('all_invoices')}
-              className={`px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer ${
+              className={`px-3 py-1.5 rounded-xl font-bold whitespace-nowrap transition-all cursor-pointer ${
                 activeTab === 'all_invoices'
-                  ? 'bg-teal-700 text-white shadow-xs'
-                  : 'text-slate-600 hover:bg-white/80'
+                  ? 'bg-[#24CFA4] text-[#042A21] font-extrabold shadow-xs'
+                  : 'text-emerald-200/75 hover:bg-[#153D32] hover:text-white'
               }`}
             >
               📑 সকল ইনভয়েস তালিকা ({toBengaliDigits(monthTransactions.length)})
             </button>
           </div>
 
-          <div className="text-[11px] text-teal-800 font-semibold bg-teal-50 px-2.5 py-1 rounded-md border border-teal-200 hidden md:block">
+          <div className="text-[11px] text-[#45EBBE] font-semibold bg-[#153D32] px-2.5 py-1 rounded-lg border border-emerald-700/60 hidden md:block shrink-0">
             মাস: {formatBengaliMonthYear(selectedMonth)}
           </div>
         </div>
 
-        {/* Scrollable Printable Report Body */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6 printable-report bg-white text-slate-800">
+        {/* Scrollable Printable Report Body (Preserves crisp white A4 paper for print/PDF clarity) */}
+        <div className="flex-1 overflow-y-auto p-3 sm:p-5 bg-[#0B1F1A]">
+          <div className="p-4 sm:p-6 space-y-6 printable-report bg-white text-slate-800 rounded-xl shadow-lg max-w-4xl mx-auto">
           
           {/* Printable Official Header (Shows prominently on print & screen) */}
           <div className="border-b-2 border-slate-900 pb-4 text-center space-y-1.5">
@@ -850,27 +851,28 @@ export const MonthlyReportModal: React.FC<MonthlyReportModalProps> = ({
           </div>
 
         </div>
+        </div>
 
         {/* Modal Bottom Actions (Hidden when printing) */}
-        <div className="p-3.5 sm:p-4 border-t border-slate-200 bg-slate-50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0 no-print">
-          <div className="flex items-center gap-2 text-xs text-slate-600">
-            <Download className="w-4 h-4 text-teal-700 shrink-0" />
+        <div className="p-3.5 sm:p-4 border-t border-emerald-800/60 bg-[#0A1915] flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0 no-print">
+          <div className="flex items-center gap-2 text-xs text-emerald-200/80">
+            <Download className="w-4 h-4 text-[#45EBBE] shrink-0" />
             <span>
-              <strong>টিপ:</strong> 'প্রিন্ট / PDF ডাউনলোড' বাটনে ক্লিক করার পর Destination হিসেবে <strong>'Save as PDF'</strong> নির্বাচন করে সেভ করুন।
+              <strong className="text-white">টিপ:</strong> 'প্রিন্ট / PDF ডাউনলোড' বাটনে ক্লিক করার পর Destination হিসেবে <strong className="text-[#45EBBE]">'Save as PDF'</strong> নির্বাচন করে সেভ করুন।
             </span>
           </div>
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-100 text-xs font-bold transition-all cursor-pointer"
+              className="px-4 py-2 rounded-xl border border-emerald-800/60 bg-[#0E241E] text-emerald-100 hover:bg-[#153D32] text-xs font-bold transition-all cursor-pointer"
             >
               বন্ধ করুন
             </button>
             <button
               type="button"
               onClick={handlePrint}
-              className="flex items-center gap-1.5 px-5 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold shadow-sm transition-all active:scale-95 cursor-pointer"
+              className="flex items-center gap-1.5 px-5 py-2 rounded-xl bg-[#24CFA4] hover:bg-[#1EC097] text-[#042A21] text-xs font-extrabold shadow-sm transition-all active:scale-95 cursor-pointer"
             >
               <Printer className="w-4 h-4" />
               <span>প্রিন্ট / PDF সংরক্ষণ</span>

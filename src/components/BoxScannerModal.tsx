@@ -816,23 +816,23 @@ export const BoxScannerModal: React.FC<BoxScannerModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/80 backdrop-blur-xs no-print">
-      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl overflow-hidden flex flex-col max-h-[96vh]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/80 backdrop-blur-xs no-print">
+      <div className="bg-[#112620] rounded-2xl shadow-2xl border border-emerald-800/60 w-full max-w-2xl overflow-hidden flex flex-col max-h-[96vh] text-emerald-50">
         {/* Header */}
-        <div className="px-4 sm:px-6 py-3 bg-indigo-950 text-white flex items-center justify-between shrink-0">
+        <div className="px-4 sm:px-6 py-3 bg-[#0A1915] border-b border-emerald-800/60 text-white flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5">
-            <div className="p-2 bg-indigo-800/90 rounded-lg text-indigo-200 shadow-xs">
+            <div className="p-2 bg-[#153D32] border border-emerald-700/60 rounded-xl text-[#45EBBE] shadow-xs">
               <Camera className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-sm sm:text-base font-bold text-white flex items-center gap-2">
+              <h2 className="text-sm sm:text-base font-bold text-white flex flex-wrap items-center gap-2">
                 <span>ওষুধের বক্স অটো-স্ক্যানার</span>
-                <span className="text-[10px] bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 px-2 py-0.5 rounded-full font-mono font-medium flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                <span className="text-[10px] bg-[#153D32] text-[#45EBBE] border border-emerald-700/60 px-2 py-0.5 rounded-full font-mono font-medium flex items-center gap-1">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#24CFA4]"></span>
                   ন্যানো-সেকেন্ড ডিটেকশন
                 </span>
               </h2>
-              <p className="text-[11px] text-indigo-200">
+              <p className="text-[11px] text-emerald-200/75">
                 বক্সের উপর ধরলেই সাথে সাথে নাম, সাইজ, দাম, ব্যাচ স্ক্যান ও ফিল্ড ফিলাপ হবে
               </p>
             </div>
@@ -840,7 +840,7 @@ export const BoxScannerModal: React.FC<BoxScannerModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 text-indigo-300 hover:text-white hover:bg-indigo-900 rounded-lg transition-colors cursor-pointer"
+            className="p-1.5 text-emerald-300/70 hover:text-white hover:bg-[#153D32] rounded-xl transition-colors cursor-pointer"
             aria-label="বন্ধ করুন"
           >
             <X className="w-5 h-5" />
@@ -848,17 +848,17 @@ export const BoxScannerModal: React.FC<BoxScannerModalProps> = ({
         </div>
 
         {/* Tab switcher */}
-        <div className="flex items-center border-b border-slate-200 bg-slate-50 px-3 sm:px-4 text-xs font-semibold shrink-0">
+        <div className="flex items-center border-b border-emerald-800/60 bg-[#0E241E] px-3 sm:px-4 text-xs font-semibold shrink-0 overflow-x-auto">
           <button
             type="button"
             onClick={() => setActiveTab('camera')}
-            className={`py-2 px-3 border-b-2 flex items-center gap-1.5 cursor-pointer ${
+            className={`py-2.5 px-3 border-b-2 flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
               activeTab === 'camera'
-                ? 'border-indigo-600 text-indigo-950 font-bold bg-white'
-                : 'border-transparent text-slate-600 hover:text-slate-900'
+                ? 'border-[#24CFA4] text-[#45EBBE] font-bold bg-[#112620]'
+                : 'border-transparent text-emerald-200/70 hover:text-white'
             }`}
           >
-            <Camera className="w-3.5 h-3.5 text-indigo-700" />
+            <Camera className="w-3.5 h-3.5 text-[#45EBBE]" />
             <span>লাইভ ক্যামেরা স্ক্যানার (0ms)</span>
           </button>
           <button
@@ -867,13 +867,13 @@ export const BoxScannerModal: React.FC<BoxScannerModalProps> = ({
               setActiveTab('upload');
               stopCamera();
             }}
-            className={`py-2 px-3 border-b-2 flex items-center gap-1.5 cursor-pointer ${
+            className={`py-2.5 px-3 border-b-2 flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
               activeTab === 'upload'
-                ? 'border-indigo-600 text-indigo-950 font-bold bg-white'
-                : 'border-transparent text-slate-600 hover:text-slate-900'
+                ? 'border-[#24CFA4] text-[#45EBBE] font-bold bg-[#112620]'
+                : 'border-transparent text-emerald-200/70 hover:text-white'
             }`}
           >
-            <Upload className="w-3.5 h-3.5 text-teal-700" />
+            <Upload className="w-3.5 h-3.5 text-[#24CFA4]" />
             <span>বক্সের ছবি আপলোড</span>
           </button>
           <button
@@ -882,13 +882,13 @@ export const BoxScannerModal: React.FC<BoxScannerModalProps> = ({
               setActiveTab('demo');
               stopCamera();
             }}
-            className={`py-2 px-3 border-b-2 flex items-center gap-1.5 cursor-pointer ${
+            className={`py-2.5 px-3 border-b-2 flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
               activeTab === 'demo'
-                ? 'border-indigo-600 text-indigo-950 font-bold bg-white'
-                : 'border-transparent text-slate-600 hover:text-slate-900'
+                ? 'border-[#24CFA4] text-[#45EBBE] font-bold bg-[#112620]'
+                : 'border-transparent text-emerald-200/70 hover:text-white'
             }`}
           >
-            <Sparkles className="w-3.5 h-3.5 text-amber-600" />
+            <Sparkles className="w-3.5 h-3.5 text-amber-400" />
             <span>১-ক্লিকে টেস্ট ডেমো বক্স</span>
           </button>
         </div>
@@ -911,11 +911,11 @@ export const BoxScannerModal: React.FC<BoxScannerModalProps> = ({
         />
 
         {/* Main Body */}
-        <div className="p-3 sm:p-4 overflow-y-auto space-y-3 flex-1">
+        <div className="p-3 sm:p-4 overflow-y-auto space-y-3 flex-1 bg-[#0B1F1A]">
           {activeTab === 'camera' && (
-            <div className="space-y-2">
+            <div className="space-y-2.5">
               {/* Camera Video Area */}
-              <div className="relative rounded-xl overflow-hidden bg-slate-950 border-2 border-indigo-400 aspect-video max-h-[210px] sm:max-h-[240px] flex items-center justify-center shadow-inner">
+              <div className="relative rounded-xl overflow-hidden bg-[#06100D] border-2 border-[#24CFA4]/60 aspect-video max-h-[210px] sm:max-h-[240px] flex items-center justify-center shadow-inner">
                 <video
                   ref={videoRef}
                   playsInline
@@ -927,34 +927,34 @@ export const BoxScannerModal: React.FC<BoxScannerModalProps> = ({
                 {/* Laser Beam Animation */}
                 {isCameraActive && (
                   <div className="absolute inset-0 pointer-events-none overflow-hidden">
-                    <div className="w-full h-1 bg-gradient-to-r from-transparent via-emerald-400 to-transparent shadow-[0_0_12px_#34d399] animate-[scanLaser_1.6s_ease-in-out_infinite]" />
+                    <div className="w-full h-1 bg-gradient-to-r from-transparent via-[#24CFA4] to-transparent shadow-[0_0_12px_#24CFA4] animate-[scanLaser_1.6s_ease-in-out_infinite]" />
                   </div>
                 )}
 
                 {/* Viewfinder Frame */}
-                <div className="absolute inset-2 sm:inset-4 border-2 border-dashed border-emerald-400/80 rounded-xl pointer-events-none flex flex-col justify-between p-2">
+                <div className="absolute inset-2 sm:inset-4 border-2 border-dashed border-[#24CFA4]/70 rounded-xl pointer-events-none flex flex-col justify-between p-2">
                   <div className="flex justify-between items-start">
-                    <div className="w-4 h-4 border-t-3 border-l-3 border-emerald-400 rounded-tl"></div>
-                    <div className="flex items-center gap-1.5 bg-slate-900/90 text-emerald-300 text-[10px] font-mono px-2 py-0.5 rounded-full shadow border border-emerald-500/30">
-                      <Zap className="w-3 h-3 text-emerald-400" />
+                    <div className="w-4 h-4 border-t-3 border-l-3 border-[#24CFA4] rounded-tl"></div>
+                    <div className="flex items-center gap-1.5 bg-[#0A1915]/90 text-[#45EBBE] text-[10px] font-mono px-2 py-0.5 rounded-full shadow border border-emerald-700/60">
+                      <Zap className="w-3 h-3 text-[#24CFA4]" />
                       <span>তাত্ক্ষণিক ডিটেকশন সক্রিয়</span>
                     </div>
-                    <div className="w-4 h-4 border-t-3 border-r-3 border-emerald-400 rounded-tr"></div>
+                    <div className="w-4 h-4 border-t-3 border-r-3 border-[#24CFA4] rounded-tr"></div>
                   </div>
 
                   {/* Status Banner */}
                   <div className="text-center px-1">
-                    <span className="bg-slate-950/90 text-white text-[11px] font-medium px-2.5 py-0.5 rounded-md shadow border border-slate-700 inline-block backdrop-blur-xs">
+                    <span className="bg-[#0A1915]/90 text-white text-[11px] font-medium px-2.5 py-0.5 rounded-md shadow border border-emerald-800/60 inline-block backdrop-blur-xs">
                       {scanStatusMsg}
                     </span>
                   </div>
 
                   <div className="flex justify-between items-end">
-                    <div className="w-4 h-4 border-b-3 border-l-3 border-emerald-400 rounded-bl"></div>
-                    <div className="text-[10px] text-slate-300 font-mono bg-slate-900/80 px-2 py-0.5 rounded">
+                    <div className="w-4 h-4 border-b-3 border-l-3 border-[#24CFA4] rounded-bl"></div>
+                    <div className="text-[10px] text-emerald-200 font-mono tabular-nums bg-[#0A1915]/85 px-2 py-0.5 rounded border border-emerald-800/60">
                       {filledCount}/৫ টি ফিল্ড পূরণ
                     </div>
-                    <div className="w-4 h-4 border-b-3 border-r-3 border-emerald-400 rounded-br"></div>
+                    <div className="w-4 h-4 border-b-3 border-r-3 border-[#24CFA4] rounded-br"></div>
                   </div>
                 </div>
 
@@ -964,7 +964,7 @@ export const BoxScannerModal: React.FC<BoxScannerModalProps> = ({
                     type="button"
                     onClick={handleToggleFacing}
                     title="ক্যামেরা পরিবর্তন করুন"
-                    className="p-1.5 bg-slate-900/80 hover:bg-slate-900 text-white rounded-full cursor-pointer border border-slate-700 shadow"
+                    className="p-1.5 bg-[#0A1915]/85 hover:bg-[#153D32] text-white rounded-full cursor-pointer border border-emerald-700/60 shadow"
                   >
                     <FlipHorizontal className="w-3.5 h-3.5" />
                   </button>
@@ -976,15 +976,15 @@ export const BoxScannerModal: React.FC<BoxScannerModalProps> = ({
                 <button
                   type="button"
                   onClick={() => mobileCameraInputRef.current?.click()}
-                  className="py-2 px-3 bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 text-white text-xs font-bold rounded-lg flex items-center justify-center gap-1.5 shadow-sm cursor-pointer active:scale-95 transition-all"
+                  className="py-2 px-3 bg-[#24CFA4] hover:bg-[#1EC097] text-[#042A21] text-xs font-extrabold rounded-xl flex items-center justify-center gap-1.5 shadow-sm cursor-pointer active:scale-95 transition-all"
                 >
                   <Camera className="w-4 h-4" />
-                  <span>📸 মোবাইল ক্যামেরা দিয়ে সরাসরি ফটো তুলুন</span>
+                  <span>📸 মোবাইল ক্যামেরা দিয়ে ফটো তুলুন</span>
                 </button>
                 <button
                   type="button"
                   onClick={processFrameLocally}
-                  className="py-2 px-3 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg flex items-center justify-center gap-1.5 shadow-sm cursor-pointer active:scale-95 transition-all"
+                  className="py-2 px-3 bg-[#153D32] hover:bg-[#1B4E40] text-[#45EBBE] border border-emerald-700/60 text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 shadow-sm cursor-pointer active:scale-95 transition-all"
                 >
                   <Zap className="w-4 h-4" />
                   <span>⚡ ফ্রেম ক্যাপচার ও স্ক্যান</span>
@@ -992,10 +992,10 @@ export const BoxScannerModal: React.FC<BoxScannerModalProps> = ({
               </div>
 
               {/* Lightning Quick Chips for common/matching medicines */}
-              <div className="p-2 bg-slate-100 rounded-xl space-y-1">
-                <div className="text-[10px] font-bold text-slate-600 flex items-center justify-between">
+              <div className="p-2.5 bg-[#112620] border border-emerald-800/50 rounded-xl space-y-1.5">
+                <div className="text-[10px] font-bold text-emerald-200/80 flex items-center justify-between">
                   <span>⚡ দ্রুত অটো-ফিলাপ শর্টকাট (১-ট্যাপ 0ms):</span>
-                  <span className="text-[10px] text-indigo-700 font-mono">ন্যানো-সেকেন্ড</span>
+                  <span className="text-[10px] text-[#45EBBE] font-mono">ন্যানো-সেকেন্ড</span>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {[
@@ -1009,10 +1009,10 @@ export const BoxScannerModal: React.FC<BoxScannerModalProps> = ({
                       key={preset.brandName}
                       type="button"
                       onClick={() => mergeScannedData(preset)}
-                      className={`px-2 py-1 rounded-md text-[11px] font-bold transition-all cursor-pointer flex items-center gap-1 border ${
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer flex items-center gap-1 border ${
                         fields.brandName === preset.brandName
-                          ? 'bg-emerald-600 text-white border-emerald-700 shadow-2xs'
-                          : 'bg-white hover:bg-indigo-50 text-slate-800 border-slate-300'
+                          ? 'bg-[#24CFA4] text-[#042A21] border-[#24CFA4] shadow-2xs'
+                          : 'bg-[#0A1915] hover:bg-[#153D32] text-emerald-100 border-emerald-800/60'
                       }`}
                     >
                       <span>⚡ {preset.brandName}</span>
@@ -1023,9 +1023,9 @@ export const BoxScannerModal: React.FC<BoxScannerModalProps> = ({
               </div>
 
               {cameraError && (
-                <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-900 flex items-start gap-2">
-                  <AlertCircle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
-                  <p className="text-[11px] leading-tight text-amber-800">
+                <div className="p-2.5 bg-amber-950/40 border border-amber-700/60 rounded-xl text-xs text-amber-200 flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                  <p className="text-[11px] leading-tight text-amber-200">
                     {cameraError}
                   </p>
                 </div>
@@ -1037,15 +1037,15 @@ export const BoxScannerModal: React.FC<BoxScannerModalProps> = ({
             <div className="space-y-3">
               <div
                 onClick={() => fileInputRef.current?.click()}
-                className="border-2 border-dashed border-teal-300 hover:border-teal-500 bg-teal-50/50 hover:bg-teal-50 rounded-xl p-6 text-center cursor-pointer transition-colors"
+                className="border-2 border-dashed border-emerald-700/70 hover:border-[#24CFA4] bg-[#112620] hover:bg-[#153D32]/60 rounded-2xl p-6 text-center cursor-pointer transition-colors"
               >
-                <div className="w-10 h-10 mx-auto rounded-full bg-teal-100 flex items-center justify-center text-teal-700 mb-2">
+                <div className="w-10 h-10 mx-auto rounded-full bg-[#153D32] border border-emerald-700/60 flex items-center justify-center text-[#45EBBE] mb-2">
                   <Upload className="w-5 h-5" />
                 </div>
-                <h3 className="text-xs sm:text-sm font-bold text-slate-800">
+                <h3 className="text-xs sm:text-sm font-bold text-white">
                   বক্সের পরিষ্কার ছবি নির্বাচন করুন
                 </h3>
-                <p className="text-[11px] text-slate-500 mt-1 max-w-sm mx-auto">
+                <p className="text-[11px] text-emerald-200/70 mt-1 max-w-sm mx-auto">
                   ছবি আপলোড করলে নাম, সাইজ, দাম, ব্যাচ নম্বর ও মেয়াদ নিজে থেকেই পূরণ হবে
                 </p>
               </div>
@@ -1053,8 +1053,8 @@ export const BoxScannerModal: React.FC<BoxScannerModalProps> = ({
           )}
 
           {activeTab === 'demo' && (
-            <div className="space-y-1.5">
-              <div className="text-xs font-semibold text-slate-600">
+            <div className="space-y-2">
+              <div className="text-xs font-semibold text-emerald-200/80">
                 নিচের যেকোনো ওষুধের বক্সে ক্লিক করে তাৎক্ষণিক ফিল্ড ফিলাপ ও ক্রয়/বিক্রয় পরীক্ষা করুন:
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -1068,24 +1068,24 @@ export const BoxScannerModal: React.FC<BoxScannerModalProps> = ({
                     }}
                     className={`p-2.5 text-left border rounded-xl transition-all cursor-pointer flex flex-col justify-between ${
                       fields.brandName === demo.brandName
-                        ? 'border-indigo-600 bg-indigo-50/80 shadow-xs ring-1 ring-indigo-500'
-                        : 'border-slate-200 hover:border-indigo-300 bg-white hover:bg-indigo-50/40'
+                        ? 'border-[#24CFA4] bg-[#153D32]/80 shadow-xs ring-1 ring-[#24CFA4]'
+                        : 'border-emerald-800/60 hover:border-emerald-600/60 bg-[#112620] hover:bg-[#0E241E]'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-1">
-                      <div className="font-bold text-slate-900 text-xs flex items-center gap-1.5">
-                        <Pill className="w-3.5 h-3.5 text-indigo-600" />
+                      <div className="font-bold text-white text-xs flex items-center gap-1.5">
+                        <Pill className="w-3.5 h-3.5 text-[#45EBBE]" />
                         <span>{demo.brandName}</span>
-                        <span className="text-[11px] font-normal text-slate-600">{demo.strength}</span>
+                        <span className="text-[11px] font-normal text-emerald-200/75">{demo.strength}</span>
                       </div>
-                      <span className="text-[10px] font-mono bg-indigo-100 text-indigo-800 font-bold px-1.5 py-0.5 rounded">
+                      <span className="text-[10px] font-mono bg-[#0A1915] text-[#45EBBE] border border-emerald-700/60 font-bold px-1.5 py-0.5 rounded">
                         {demo.dosageForm}
                       </span>
                     </div>
-                    <div className="text-[11px] text-slate-600 mt-0.5 font-medium">
+                    <div className="text-[11px] text-emerald-100/90 mt-0.5 font-medium font-mono tabular-nums">
                       বক্স: {demo.boxSize} ({demo.totalPcs} পিস) · দর ৳{demo.boxRate}
                     </div>
-                    <div className="text-[10px] font-mono text-slate-400 mt-0.5">
+                    <div className="text-[10px] font-mono text-emerald-300/60 mt-0.5">
                       কোম্পানি: {demo.companyName}
                     </div>
                   </button>
@@ -1095,20 +1095,20 @@ export const BoxScannerModal: React.FC<BoxScannerModalProps> = ({
           )}
 
           {/* PROGRESSIVE DETECTED FIELDS CONTAINER */}
-          <div className="p-3 bg-slate-50 border border-slate-300 rounded-xl space-y-2">
-            <div className="flex items-center justify-between pb-1.5 border-b border-slate-200">
+          <div className="p-3 bg-[#112620] border border-emerald-800/60 rounded-2xl space-y-2.5">
+            <div className="flex items-center justify-between pb-1.5 border-b border-emerald-800/50">
               <div className="flex items-center gap-1.5">
                 <CheckCircle2
-                  className={`w-4 h-4 ${filledCount > 0 ? 'text-emerald-600' : 'text-slate-400'}`}
+                  className={`w-4 h-4 ${filledCount > 0 ? 'text-[#24CFA4]' : 'text-emerald-300/50'}`}
                 />
-                <span className="text-xs font-bold text-slate-900">
-                  স্ক্যান থেকে পূরণকৃত ওষুধের তথ্য ({filledCount}/৫ পূরণ)
+                <span className="text-xs font-bold text-white">
+                  স্ক্যান থেকে পূরণকৃত ওষুধের তথ্য (<span className="font-mono tabular-nums text-[#45EBBE]">{filledCount}/৫</span> পূরণ)
                 </span>
               </div>
               <button
                 type="button"
                 onClick={handleResetFields}
-                className="text-[11px] text-rose-600 hover:text-rose-800 font-semibold flex items-center gap-1 cursor-pointer"
+                className="text-[11px] text-rose-300 hover:text-rose-200 font-semibold flex items-center gap-1 cursor-pointer"
                 title="ফিল্ড খালি করে নতুন ওষুধ স্ক্যান করুন"
               >
                 <RotateCcw className="w-3 h-3" />
@@ -1120,23 +1120,23 @@ export const BoxScannerModal: React.FC<BoxScannerModalProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 text-xs">
               {/* Field 1: Medicine Brand Name & Strength */}
               <div
-                className={`p-2 rounded-lg border transition-all ${
+                className={`p-2 rounded-xl border transition-all ${
                   fields.brandName
-                    ? 'bg-emerald-50/80 border-emerald-400 shadow-2xs'
-                    : 'bg-white border-slate-200'
+                    ? 'bg-[#153D32]/50 border-[#24CFA4]/60'
+                    : 'bg-[#0E241E] border-emerald-800/50'
                 }`}
               >
-                <div className="flex items-center justify-between text-[10px] font-semibold text-slate-500 mb-0.5">
+                <div className="flex items-center justify-between text-[10px] font-semibold text-emerald-200/75 mb-1">
                   <span className="flex items-center gap-1">
-                    <Pill className="w-3 h-3 text-indigo-600" />
+                    <Pill className="w-3 h-3 text-[#45EBBE]" />
                     ১. নাম ও শক্তি
                   </span>
                   {fields.brandName ? (
-                    <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-1 rounded">
+                    <span className="text-[10px] font-bold text-[#042A21] bg-[#24CFA4] px-1.5 rounded">
                       ✓ সনাক্ত
                     </span>
                   ) : (
-                    <span className="text-[10px] text-slate-400">সামনে ধরুন...</span>
+                    <span className="text-[10px] text-emerald-300/40">সামনে ধরুন...</span>
                   )}
                 </div>
                 <input
@@ -1147,29 +1147,29 @@ export const BoxScannerModal: React.FC<BoxScannerModalProps> = ({
                     setFields((p) => ({ ...p, brandName: val }));
                   }}
                   placeholder="যেমন: Ostogen C, Otogen-C, Seclo 20"
-                  className="w-full text-xs font-bold text-slate-900 bg-white border border-slate-300 rounded px-2 py-1 outline-hidden focus:border-indigo-500"
+                  className="w-full text-xs font-bold text-white bg-[#0A1915] border border-emerald-800/60 rounded-lg px-2 py-1 outline-hidden focus:border-[#24CFA4] placeholder-emerald-300/40"
                 />
               </div>
 
               {/* Field 2: Box Pack Size */}
               <div
-                className={`p-2 rounded-lg border transition-all ${
+                className={`p-2 rounded-xl border transition-all ${
                   fields.boxSize
-                    ? 'bg-emerald-50/80 border-emerald-400 shadow-2xs'
-                    : 'bg-white border-slate-200'
+                    ? 'bg-[#153D32]/50 border-[#24CFA4]/60'
+                    : 'bg-[#0E241E] border-emerald-800/50'
                 }`}
               >
-                <div className="flex items-center justify-between text-[10px] font-semibold text-slate-500 mb-0.5">
+                <div className="flex items-center justify-between text-[10px] font-semibold text-emerald-200/75 mb-1">
                   <span className="flex items-center gap-1">
-                    <Package className="w-3 h-3 text-teal-600" />
+                    <Package className="w-3 h-3 text-[#45EBBE]" />
                     ২. বক্স সাইজ
                   </span>
                   {fields.boxSize ? (
-                    <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-1 rounded">
+                    <span className="text-[10px] font-bold text-[#042A21] bg-[#24CFA4] px-1.5 rounded">
                       ✓ সনাক্ত
                     </span>
                   ) : (
-                    <span className="text-[10px] text-slate-400">সাইজ ধরুন...</span>
+                    <span className="text-[10px] text-emerald-300/40">সাইজ ধরুন...</span>
                   )}
                 </div>
                 <div className="flex items-center gap-1.5">
@@ -1178,7 +1178,7 @@ export const BoxScannerModal: React.FC<BoxScannerModalProps> = ({
                     value={fields.boxSize}
                     onChange={(e) => setFields((p) => ({ ...p, boxSize: e.target.value }))}
                     placeholder="1*10*10 বা 5 tablets"
-                    className="w-2/3 text-xs font-bold font-mono text-teal-900 bg-white border border-slate-300 rounded px-2 py-1"
+                    className="w-2/3 text-xs font-bold font-mono text-[#45EBBE] bg-[#0A1915] border border-emerald-800/60 rounded-lg px-2 py-1 focus:border-[#24CFA4] focus:outline-none placeholder-emerald-300/40"
                   />
                   <input
                     type="number"
@@ -1188,34 +1188,34 @@ export const BoxScannerModal: React.FC<BoxScannerModalProps> = ({
                     }
                     placeholder="পিস"
                     title="মোট পিস"
-                    className="w-1/3 text-xs font-mono text-slate-700 bg-white border border-slate-300 rounded px-1.5 py-1 text-center"
+                    className="w-1/3 text-xs font-mono tabular-nums text-white bg-[#0A1915] border border-emerald-800/60 rounded-lg px-1.5 py-1 text-center focus:border-[#24CFA4] focus:outline-none"
                   />
                 </div>
               </div>
 
               {/* Field 3: Price / Box Rate */}
               <div
-                className={`p-2 rounded-lg border transition-all ${
+                className={`p-2 rounded-xl border transition-all ${
                   fields.boxRate > 0
-                    ? 'bg-emerald-50/80 border-emerald-400 shadow-2xs'
-                    : 'bg-white border-slate-200'
+                    ? 'bg-[#153D32]/50 border-[#24CFA4]/60'
+                    : 'bg-[#0E241E] border-emerald-800/50'
                 }`}
               >
-                <div className="flex items-center justify-between text-[10px] font-semibold text-slate-500 mb-0.5">
+                <div className="flex items-center justify-between text-[10px] font-semibold text-emerald-200/75 mb-1">
                   <span className="flex items-center gap-1">
-                    <DollarSign className="w-3 h-3 text-emerald-600" />
+                    <DollarSign className="w-3 h-3 text-[#45EBBE]" />
                     ৩. মূল্য (MRP)
                   </span>
                   {fields.boxRate > 0 ? (
-                    <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-1 rounded">
+                    <span className="text-[10px] font-bold text-[#042A21] bg-[#24CFA4] px-1.5 rounded">
                       ✓ সনাক্ত
                     </span>
                   ) : (
-                    <span className="text-[10px] text-slate-400">মূল্য ধরুন...</span>
+                    <span className="text-[10px] text-emerald-300/40">মূল্য ধরুন...</span>
                   )}
                 </div>
                 <div className="flex items-center gap-1">
-                  <span className="font-bold text-slate-600">৳</span>
+                  <span className="font-bold text-emerald-200">৳</span>
                   <input
                     type="number"
                     step="any"
@@ -1230,26 +1230,26 @@ export const BoxScannerModal: React.FC<BoxScannerModalProps> = ({
                       setPurchaseRate(rate);
                     }}
                     placeholder="দর"
-                    className="w-full text-xs font-bold font-mono text-emerald-900 bg-white border border-slate-300 rounded px-2 py-1"
+                    className="w-full text-xs font-bold font-mono tabular-nums text-[#45EBBE] bg-[#0A1915] border border-emerald-800/60 rounded-lg px-2 py-1 focus:border-[#24CFA4] focus:outline-none placeholder-emerald-300/40"
                   />
                 </div>
               </div>
 
               {/* Field 4: Batch Number */}
               <div
-                className={`p-2 rounded-lg border transition-all ${
+                className={`p-2 rounded-xl border transition-all ${
                   fields.batchNo
-                    ? 'bg-emerald-50/80 border-emerald-400 shadow-2xs'
-                    : 'bg-white border-slate-200'
+                    ? 'bg-[#153D32]/50 border-[#24CFA4]/60'
+                    : 'bg-[#0E241E] border-emerald-800/50'
                 }`}
               >
-                <div className="flex items-center justify-between text-[10px] font-semibold text-slate-500 mb-0.5">
+                <div className="flex items-center justify-between text-[10px] font-semibold text-emerald-200/75 mb-1">
                   <span className="flex items-center gap-1">
-                    <Hash className="w-3 h-3 text-amber-600" />
+                    <Hash className="w-3 h-3 text-amber-400" />
                     ৪. ব্যাচ নাম্বার
                   </span>
                   {fields.batchNo && (
-                    <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-1 rounded">
+                    <span className="text-[10px] font-bold text-[#042A21] bg-[#24CFA4] px-1.5 rounded">
                       ✓ সনাক্ত
                     </span>
                   )}
@@ -1259,25 +1259,25 @@ export const BoxScannerModal: React.FC<BoxScannerModalProps> = ({
                   value={fields.batchNo}
                   onChange={(e) => setFields((p) => ({ ...p, batchNo: e.target.value }))}
                   placeholder="যেমন: B-3381"
-                  className="w-full text-xs font-bold font-mono text-slate-900 bg-white border border-slate-300 rounded px-2 py-1"
+                  className="w-full text-xs font-bold font-mono text-white bg-[#0A1915] border border-emerald-800/60 rounded-lg px-2 py-1 focus:border-[#24CFA4] focus:outline-none placeholder-emerald-300/40"
                 />
               </div>
 
               {/* Field 5: Expiry Date */}
               <div
-                className={`p-2 rounded-lg border transition-all ${
+                className={`p-2 rounded-xl border transition-all ${
                   fields.expiryDate
-                    ? 'bg-emerald-50/80 border-emerald-400 shadow-2xs'
-                    : 'bg-white border-slate-200'
+                    ? 'bg-[#153D32]/50 border-[#24CFA4]/60'
+                    : 'bg-[#0E241E] border-emerald-800/50'
                 }`}
               >
-                <div className="flex items-center justify-between text-[10px] font-semibold text-slate-500 mb-0.5">
+                <div className="flex items-center justify-between text-[10px] font-semibold text-emerald-200/75 mb-1">
                   <span className="flex items-center gap-1">
-                    <Calendar className="w-3 h-3 text-rose-600" />
+                    <Calendar className="w-3 h-3 text-rose-400" />
                     ৫. মেয়াদ উত্তীর্ণের তারিখ
                   </span>
                   {fields.expiryDate && (
-                    <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-1 rounded">
+                    <span className="text-[10px] font-bold text-[#042A21] bg-[#24CFA4] px-1.5 rounded">
                       ✓ সনাক্ত
                     </span>
                   )}
@@ -1287,20 +1287,20 @@ export const BoxScannerModal: React.FC<BoxScannerModalProps> = ({
                   value={fields.expiryDate}
                   onChange={(e) => setFields((p) => ({ ...p, expiryDate: e.target.value }))}
                   placeholder="YYYY-MM-DD"
-                  className="w-full text-xs font-bold font-mono text-rose-900 bg-white border border-slate-300 rounded px-2 py-1"
+                  className="w-full text-xs font-bold font-mono text-rose-300 bg-[#0A1915] border border-emerald-800/60 rounded-lg px-2 py-1 focus:border-[#24CFA4] focus:outline-none placeholder-emerald-300/40"
                 />
               </div>
 
               {/* Stock Status Box */}
-              <div className="p-2 rounded-lg border border-indigo-200 bg-indigo-50/70 flex flex-col justify-between">
-                <span className="text-[10px] font-semibold text-indigo-900 flex items-center gap-1">
-                  <Boxes className="w-3 h-3 text-indigo-600" />
+              <div className="p-2 rounded-xl border border-sky-700/60 bg-sky-950/40 flex flex-col justify-between">
+                <span className="text-[10px] font-semibold text-sky-200 flex items-center gap-1">
+                  <Boxes className="w-3 h-3 text-sky-300" />
                   দোকানে বর্তমান মজুদ
                 </span>
-                <div className="text-sm font-bold font-mono text-indigo-950 mt-0.5">
+                <div className="text-sm font-bold font-mono tabular-nums text-white mt-0.5">
                   {currentShopStock > 0 ? `${currentShopStock} পিস` : 'মজুদ নেই'}
                 </div>
-                <div className="text-[10px] text-indigo-700 truncate">
+                <div className="text-[10px] text-sky-300/80 truncate">
                   {matchingInventory ? `র‍্যাক: ${matchingInventory.shelfLocation}` : 'নতুন ওষুধ'}
                 </div>
               </div>
@@ -1310,23 +1310,23 @@ export const BoxScannerModal: React.FC<BoxScannerModalProps> = ({
           {/* ============================================================== */}
           {/* USER REQUIREMENT: ক্রয়/বিক্রয় ইনভয়েস ব্যাতিত ও সরাসরি স্টক অ্যাকশন */}
           {/* ============================================================== */}
-          <div className="p-3 bg-white border-2 border-indigo-500/80 rounded-xl space-y-2.5 shadow-xs">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-1.5">
-              <span className="text-xs font-bold text-indigo-950 flex items-center gap-1.5">
-                <Zap className="w-4 h-4 text-amber-500" />
+          <div className="p-3 bg-[#112620] border border-emerald-700/60 rounded-2xl space-y-2.5">
+            <div className="flex items-center justify-between border-b border-emerald-800/50 pb-1.5">
+              <span className="text-xs font-bold text-white flex items-center gap-1.5">
+                <Zap className="w-4 h-4 text-amber-400" />
                 <span>স্ক্যান করা ওষুধের সাথে কী করতে চান? (ইনভয়েস ছাড়া সরাসরি)</span>
               </span>
             </div>
 
             {/* Action Segment Switcher */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 bg-slate-100 rounded-lg text-xs font-semibold">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 bg-[#0A1915] border border-emerald-800/50 rounded-xl text-xs font-semibold">
               <button
                 type="button"
                 onClick={() => setSelectedActionTab('direct_sale')}
-                className={`py-1.5 px-2 rounded-md transition-all cursor-pointer text-center ${
+                className={`py-1.5 px-2 rounded-lg transition-all cursor-pointer text-center ${
                   selectedActionTab === 'direct_sale'
-                    ? 'bg-emerald-600 text-white font-bold shadow-xs'
-                    : 'text-slate-700 hover:bg-slate-200'
+                    ? 'bg-[#24CFA4] text-[#042A21] font-extrabold shadow-xs'
+                    : 'text-emerald-200/75 hover:bg-[#153D32] hover:text-white'
                 }`}
               >
                 ⚡ সরাসরি বিক্রি
@@ -1334,10 +1334,10 @@ export const BoxScannerModal: React.FC<BoxScannerModalProps> = ({
               <button
                 type="button"
                 onClick={() => setSelectedActionTab('direct_purchase')}
-                className={`py-1.5 px-2 rounded-md transition-all cursor-pointer text-center ${
+                className={`py-1.5 px-2 rounded-lg transition-all cursor-pointer text-center ${
                   selectedActionTab === 'direct_purchase'
-                    ? 'bg-indigo-600 text-white font-bold shadow-xs'
-                    : 'text-slate-700 hover:bg-slate-200'
+                    ? 'bg-sky-600 text-white font-bold shadow-xs'
+                    : 'text-emerald-200/75 hover:bg-[#153D32] hover:text-white'
                 }`}
               >
                 📥 সরাসরি ক্রয়
@@ -1348,10 +1348,10 @@ export const BoxScannerModal: React.FC<BoxScannerModalProps> = ({
                   setSelectedActionTab('stock_adjust');
                   setAdjustStockQty(currentShopStock);
                 }}
-                className={`py-1.5 px-2 rounded-md transition-all cursor-pointer text-center ${
+                className={`py-1.5 px-2 rounded-lg transition-all cursor-pointer text-center ${
                   selectedActionTab === 'stock_adjust'
-                    ? 'bg-amber-600 text-white font-bold shadow-xs'
-                    : 'text-slate-700 hover:bg-slate-200'
+                    ? 'bg-amber-500 text-slate-950 font-extrabold shadow-xs'
+                    : 'text-emerald-200/75 hover:bg-[#153D32] hover:text-white'
                 }`}
               >
                 📦 স্টক পরিবর্তন
@@ -1359,10 +1359,10 @@ export const BoxScannerModal: React.FC<BoxScannerModalProps> = ({
               <button
                 type="button"
                 onClick={() => setSelectedActionTab('cart_invoice')}
-                className={`py-1.5 px-2 rounded-md transition-all cursor-pointer text-center ${
+                className={`py-1.5 px-2 rounded-lg transition-all cursor-pointer text-center ${
                   selectedActionTab === 'cart_invoice'
-                    ? 'bg-purple-600 text-white font-bold shadow-xs'
-                    : 'text-slate-700 hover:bg-slate-200'
+                    ? 'bg-[#153D32] text-[#45EBBE] border border-[#24CFA4]/60 font-bold shadow-xs'
+                    : 'text-emerald-200/75 hover:bg-[#153D32] hover:text-white'
                 }`}
               >
                 🛒 কার্টে যোগ
@@ -1371,24 +1371,24 @@ export const BoxScannerModal: React.FC<BoxScannerModalProps> = ({
 
             {/* ACTION 1: DIRECT SALE (ইনভয়েস ছাড়া সরাসরি ক্যাশ বিক্রি) */}
             {selectedActionTab === 'direct_sale' && (
-              <div className="p-2.5 bg-emerald-50/60 border border-emerald-300 rounded-xl space-y-2">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-bold text-emerald-950 flex items-center gap-1">
-                    <Zap className="w-3.5 h-3.5 text-emerald-600" />
+              <div className="p-3 bg-[#0E241E] border border-emerald-700/60 rounded-xl space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-bold text-white flex items-center gap-1">
+                    <Zap className="w-3.5 h-3.5 text-[#45EBBE]" />
                     ইনভয়েস ছাড়া সরাসরি ক্যাশ বিক্রি (Direct Sale):
                   </span>
-                  <span className="text-[11px] text-emerald-700 font-medium">
+                  <span className="text-[11px] text-[#45EBBE] font-medium">
                     স্টক স্বয়ংক্রিয়ভাবে কমবে ও ক্যাশ জমা হবে
                   </span>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 text-xs">
-                  <div className="flex items-center gap-1.5 bg-white border border-emerald-300 rounded-lg p-1.5">
-                    <span className="text-slate-600 font-medium">বিক্রয় পরিমাণ:</span>
+                  <div className="flex items-center gap-1.5 bg-[#0A1915] border border-emerald-800/60 rounded-xl p-1.5">
+                    <span className="text-emerald-200/75 font-medium">বিক্রয় পরিমাণ:</span>
                     <button
                       type="button"
                       onClick={() => setSaleQty((q) => Math.max(1, q - 1))}
-                      className="w-6 h-6 rounded bg-slate-100 hover:bg-slate-200 flex items-center justify-center font-bold cursor-pointer"
+                      className="w-6 h-6 rounded-lg bg-[#153D32] hover:bg-[#1B4E40] text-white flex items-center justify-center font-bold cursor-pointer"
                     >
                       <Minus className="w-3 h-3" />
                     </button>
@@ -1397,19 +1397,19 @@ export const BoxScannerModal: React.FC<BoxScannerModalProps> = ({
                       min="1"
                       value={saleQty}
                       onChange={(e) => setSaleQty(Math.max(1, parseInt(e.target.value, 10) || 1))}
-                      className="w-12 text-center font-bold font-mono text-emerald-900 border border-slate-300 rounded py-0.5"
+                      className="w-12 text-center font-bold font-mono tabular-nums text-white bg-[#112620] border border-emerald-800/60 rounded-lg py-0.5 focus:outline-none focus:border-[#24CFA4]"
                     />
                     <button
                       type="button"
                       onClick={() => setSaleQty((q) => q + 1)}
-                      className="w-6 h-6 rounded bg-slate-100 hover:bg-slate-200 flex items-center justify-center font-bold cursor-pointer"
+                      className="w-6 h-6 rounded-lg bg-[#153D32] hover:bg-[#1B4E40] text-white flex items-center justify-center font-bold cursor-pointer"
                     >
                       <Plus className="w-3 h-3" />
                     </button>
-                    <span className="text-slate-500 text-[11px]">পিস</span>
+                    <span className="text-emerald-200/60 text-[11px]">পিস</span>
                   </div>
 
-                  <div className="bg-white border border-emerald-300 rounded-lg p-2 font-mono font-bold text-emerald-950 text-xs">
+                  <div className="bg-[#0A1915] border border-emerald-800/60 rounded-xl px-3 py-2 font-mono tabular-nums font-bold text-[#45EBBE] text-xs">
                     মোট মূল্য: ৳{formatCleanMoney((fields.unitPrice || fields.boxRate || 10) * saleQty)}
                   </div>
 
@@ -1417,7 +1417,7 @@ export const BoxScannerModal: React.FC<BoxScannerModalProps> = ({
                     type="button"
                     disabled={!fields.brandName || isSubmittingAction}
                     onClick={handleExecuteDirectSale}
-                    className="ml-auto px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white font-bold rounded-lg text-xs flex items-center gap-1.5 shadow-sm cursor-pointer active:scale-95 transition-all"
+                    className="ml-auto px-4 py-2 bg-[#24CFA4] hover:bg-[#1EC097] disabled:opacity-40 text-[#042A21] font-extrabold rounded-xl text-xs flex items-center gap-1.5 shadow-sm cursor-pointer active:scale-95 transition-all"
                   >
                     {isSubmittingAction ? (
                       <RefreshCw className="w-3.5 h-3.5 animate-spin" />
@@ -1432,20 +1432,20 @@ export const BoxScannerModal: React.FC<BoxScannerModalProps> = ({
 
             {/* ACTION 2: DIRECT PURCHASE / STOCK IN (ইনভয়েস ছাড়া সরাসরি ক্রয়) */}
             {selectedActionTab === 'direct_purchase' && (
-              <div className="p-2.5 bg-indigo-50/60 border border-indigo-300 rounded-xl space-y-2">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-bold text-indigo-950 flex items-center gap-1">
-                    <Package className="w-3.5 h-3.5 text-indigo-600" />
+              <div className="p-3 bg-sky-950/30 border border-sky-700/60 rounded-xl space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-bold text-white flex items-center gap-1">
+                    <Package className="w-3.5 h-3.5 text-sky-300" />
                     ইনভয়েস ছাড়া সরাসরি স্টক ইন / ক্রয় (Direct Stock In):
                   </span>
-                  <span className="text-[11px] text-indigo-700 font-medium">
+                  <span className="text-[11px] text-sky-300 font-medium">
                     স্টকে যুক্ত হবে ও ক্রয় হিসাব আপডেট হবে
                   </span>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
-                  <div className="bg-white border border-indigo-300 rounded-lg p-1.5 flex items-center gap-1.5">
-                    <span className="text-slate-600">ক্রয় পরিমাণ:</span>
+                  <div className="bg-[#0A1915] border border-sky-700/60 rounded-xl p-1.5 flex items-center gap-1.5">
+                    <span className="text-sky-200/80">ক্রয় পরিমাণ:</span>
                     <input
                       type="number"
                       min="1"
@@ -1453,19 +1453,19 @@ export const BoxScannerModal: React.FC<BoxScannerModalProps> = ({
                       onChange={(e) =>
                         setPurchaseQty(Math.max(1, parseInt(e.target.value, 10) || 1))
                       }
-                      className="w-16 text-center font-bold font-mono text-indigo-900 border border-slate-300 rounded py-0.5"
+                      className="w-16 text-center font-bold font-mono tabular-nums text-white bg-[#112620] border border-sky-700/60 rounded-lg py-0.5 focus:outline-none focus:border-sky-400"
                     />
-                    <span className="text-slate-500 text-[11px]">পিস</span>
+                    <span className="text-sky-200/60 text-[11px]">পিস</span>
                   </div>
 
-                  <div className="bg-white border border-indigo-300 rounded-lg p-1.5 flex items-center gap-1.5">
-                    <span className="text-slate-600">মোট দর: ৳</span>
+                  <div className="bg-[#0A1915] border border-sky-700/60 rounded-xl p-1.5 flex items-center gap-1.5">
+                    <span className="text-sky-200/80">মোট দর: ৳</span>
                     <input
                       type="number"
                       value={purchaseRate || ''}
                       onChange={(e) => setPurchaseRate(parseFloat(e.target.value) || 0)}
                       placeholder="যেমন 75.6"
-                      className="w-20 font-bold font-mono text-indigo-900 border border-slate-300 rounded py-0.5 px-1"
+                      className="w-20 font-bold font-mono tabular-nums text-white bg-[#112620] border border-sky-700/60 rounded-lg py-0.5 px-1.5 focus:outline-none focus:border-sky-400 placeholder-sky-300/40"
                     />
                   </div>
 
@@ -1473,7 +1473,7 @@ export const BoxScannerModal: React.FC<BoxScannerModalProps> = ({
                     type="button"
                     disabled={!fields.brandName || isSubmittingAction}
                     onClick={handleExecuteDirectPurchase}
-                    className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white font-bold rounded-lg text-xs flex items-center justify-center gap-1.5 shadow-sm cursor-pointer active:scale-95 transition-all"
+                    className="px-4 py-2 bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-sm cursor-pointer active:scale-95 transition-all"
                   >
                     {isSubmittingAction ? (
                       <RefreshCw className="w-3.5 h-3.5 animate-spin" />
@@ -1488,20 +1488,20 @@ export const BoxScannerModal: React.FC<BoxScannerModalProps> = ({
 
             {/* ACTION 3: STOCK ADJUSTMENT (সরাসরি স্টক পরিবর্তন / সংশোধন) */}
             {selectedActionTab === 'stock_adjust' && (
-              <div className="p-2.5 bg-amber-50/60 border border-amber-300 rounded-xl space-y-2">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-bold text-amber-950 flex items-center gap-1">
-                    <Boxes className="w-3.5 h-3.5 text-amber-600" />
+              <div className="p-3 bg-amber-950/30 border border-amber-700/60 rounded-xl space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-bold text-white flex items-center gap-1">
+                    <Boxes className="w-3.5 h-3.5 text-amber-400" />
                     দোকানের বর্তমান স্টক পরিবর্তন / সংশোধন:
                   </span>
-                  <span className="text-[11px] text-amber-800">
+                  <span className="text-[11px] text-amber-300 font-mono tabular-nums">
                     আগের মজুদ: {currentShopStock} পিস
                   </span>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 text-xs">
-                  <div className="flex items-center gap-1 bg-white border border-amber-300 rounded-lg p-1.5">
-                    <span className="text-slate-600 font-medium">নতুন মজুদ:</span>
+                  <div className="flex items-center gap-1.5 bg-[#0A1915] border border-amber-700/60 rounded-xl p-1.5">
+                    <span className="text-amber-200/80 font-medium">নতুন মজুদ:</span>
                     <input
                       type="number"
                       min="0"
@@ -1509,24 +1509,24 @@ export const BoxScannerModal: React.FC<BoxScannerModalProps> = ({
                       onChange={(e) =>
                         setAdjustStockQty(Math.max(0, parseInt(e.target.value, 10) || 0))
                       }
-                      className="w-16 text-center font-bold font-mono text-amber-900 border border-slate-300 rounded py-0.5"
+                      className="w-16 text-center font-bold font-mono tabular-nums text-white bg-[#112620] border border-amber-700/60 rounded-lg py-0.5 focus:outline-none focus:border-amber-400"
                     />
-                    <span className="text-slate-500 text-[11px]">পিস</span>
+                    <span className="text-amber-200/60 text-[11px]">পিস</span>
                   </div>
 
                   {/* Quick buttons */}
-                  <div className="flex items-center gap-1">
+                  <div className="flex items-center gap-1.5">
                     <button
                       type="button"
                       onClick={() => setAdjustStockQty((q) => q + 5)}
-                      className="px-2 py-1 bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold rounded cursor-pointer"
+                      className="px-2.5 py-1.5 bg-amber-950/60 hover:bg-amber-900/60 border border-amber-700/60 text-amber-200 font-bold rounded-lg cursor-pointer"
                     >
                       +৫ পিস
                     </button>
                     <button
                       type="button"
                       onClick={() => setAdjustStockQty((q) => q + 10)}
-                      className="px-2 py-1 bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold rounded cursor-pointer"
+                      className="px-2.5 py-1.5 bg-amber-950/60 hover:bg-amber-900/60 border border-amber-700/60 text-amber-200 font-bold rounded-lg cursor-pointer"
                     >
                       +১০ পিস
                     </button>
@@ -1536,7 +1536,7 @@ export const BoxScannerModal: React.FC<BoxScannerModalProps> = ({
                     type="button"
                     disabled={!fields.brandName || isSubmittingAction}
                     onClick={handleExecuteStockAdjust}
-                    className="ml-auto px-4 py-2 bg-amber-700 hover:bg-amber-800 disabled:opacity-40 text-white font-bold rounded-lg text-xs flex items-center gap-1.5 shadow-sm cursor-pointer active:scale-95 transition-all"
+                    className="ml-auto px-4 py-2 bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-slate-950 font-extrabold rounded-xl text-xs flex items-center gap-1.5 shadow-sm cursor-pointer active:scale-95 transition-all"
                   >
                     {isSubmittingAction ? (
                       <RefreshCw className="w-3.5 h-3.5 animate-spin" />
@@ -1551,9 +1551,9 @@ export const BoxScannerModal: React.FC<BoxScannerModalProps> = ({
 
             {/* ACTION 4: ADD TO CARTS (ঐচ্ছিক ইনভয়েস কার্ট) */}
             {selectedActionTab === 'cart_invoice' && (
-              <div className="p-2.5 bg-purple-50/60 border border-purple-300 rounded-xl space-y-2">
-                <div className="text-xs font-semibold text-purple-950 flex items-center gap-1">
-                  <ShoppingCart className="w-3.5 h-3.5 text-purple-600" />
+              <div className="p-3 bg-[#0E241E] border border-emerald-700/60 rounded-xl space-y-2.5">
+                <div className="text-xs font-semibold text-white flex items-center gap-1.5">
+                  <ShoppingCart className="w-3.5 h-3.5 text-[#45EBBE]" />
                   <span>চালান বা মেমোর জন্য কার্টে যোগ করুন:</span>
                 </div>
                 <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
@@ -1564,7 +1564,7 @@ export const BoxScannerModal: React.FC<BoxScannerModalProps> = ({
                       onAddToPurchase(fields);
                       onClose();
                     }}
-                    className="px-3.5 py-2 bg-indigo-700 hover:bg-indigo-800 disabled:opacity-40 text-white text-xs font-bold rounded-lg flex items-center gap-1.5 cursor-pointer shadow-xs transition-all active:scale-95"
+                    className="px-3.5 py-2 bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white text-xs font-bold rounded-xl flex items-center gap-1.5 cursor-pointer shadow-xs transition-all active:scale-95"
                   >
                     <Package className="w-4 h-4" />
                     <span>
@@ -1579,7 +1579,7 @@ export const BoxScannerModal: React.FC<BoxScannerModalProps> = ({
                       onAddToSale(fields);
                       onClose();
                     }}
-                    className="px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-40 text-white text-xs font-bold rounded-lg flex items-center gap-1.5 cursor-pointer shadow-xs transition-all active:scale-95"
+                    className="px-3.5 py-2 bg-[#24CFA4] hover:bg-[#1EC097] disabled:opacity-40 text-[#042A21] text-xs font-extrabold rounded-xl flex items-center gap-1.5 cursor-pointer shadow-xs transition-all active:scale-95"
                   >
                     <CheckCircle2 className="w-4 h-4" />
                     <span>+ বিক্রয় মেমোতে যোগ করুন</span>
@@ -1591,14 +1591,14 @@ export const BoxScannerModal: React.FC<BoxScannerModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="px-4 py-2.5 bg-slate-100 border-t border-slate-200 flex items-center justify-between text-xs text-slate-600 shrink-0">
-          <span className="text-[11px] text-slate-500">
+        <div className="px-4 py-2.5 bg-[#0A1915] border-t border-emerald-800/60 flex items-center justify-between text-xs text-emerald-200/70 shrink-0">
+          <span className="text-[11px] text-emerald-200/70">
             ইকবাল ফার্মেসী · ক্যামেরা বক্স স্ক্যানার (তাত্ক্ষণিক 0ms সনাক্তকরণ)
           </span>
           <button
             type="button"
             onClick={onClose}
-            className="px-3.5 py-1.5 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 font-medium rounded-lg cursor-pointer"
+            className="px-3.5 py-1.5 bg-[#0E241E] border border-emerald-800/60 hover:bg-[#153D32] text-emerald-100 font-semibold rounded-xl cursor-pointer transition-colors"
           >
             বন্ধ করুন
           </button>

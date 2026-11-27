@@ -719,10 +719,10 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
   return (
     <div className="space-y-4">
       {/* Compact Search & Filter Controls */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-3 sm:p-4 space-y-2.5 shadow-2xs">
+      <div className="bg-[#112620] border border-emerald-800/50 rounded-2xl p-3 sm:p-4 space-y-2.5">
         <div className="grid grid-cols-1 md:grid-cols-12 gap-2">
           <div className="md:col-span-5 relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-4 h-4 text-emerald-400/60 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
@@ -731,7 +731,7 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                 setCurrentPage(1);
               }}
               placeholder="ওষুধের নাম, জেনেরিক বা কোম্পানি খুঁজুন..."
-              className="w-full pl-9 pr-8 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-teal-600 focus:outline-none"
+              className="w-full pl-9 pr-8 py-2 text-xs sm:text-sm text-white bg-[#0A1915] border border-emerald-800/60 rounded-xl focus:border-[#24CFA4] focus:outline-none placeholder-emerald-300/40"
             />
             {searchQuery && (
               <button
@@ -740,7 +740,7 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                   setSearchQuery('');
                   setCurrentPage(1);
                 }}
-                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 rounded-full cursor-pointer transition-colors"
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-emerald-300/60 hover:text-white hover:bg-[#153D32] rounded-full cursor-pointer transition-colors"
                 title="সার্চ মুছে ফেলুন"
                 aria-label="সার্চ মুছে ফেলুন"
               >
@@ -759,7 +759,7 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                   setCurrentPage(1);
                 }}
                 aria-label="জেনেরিক গ্রুপ ফিল্টার"
-                className="w-full px-2.5 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-teal-600 focus:outline-none truncate"
+                className="w-full px-2.5 py-2 text-xs sm:text-sm text-white bg-[#0A1915] border border-emerald-800/60 rounded-xl focus:border-[#24CFA4] focus:outline-none truncate"
               >
                 <option value="ALL">সকল জেনেরিক</option>
                 {BD_GENERICS_DIRECTORY.slice(0, 350).map((g) => (
@@ -779,7 +779,7 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                   setCurrentPage(1);
                 }}
                 aria-label="কোম্পানি ফিল্টার"
-                className="w-full px-2.5 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-teal-600 focus:outline-none truncate"
+                className="w-full px-2.5 py-2 text-xs sm:text-sm text-white bg-[#0A1915] border border-emerald-800/60 rounded-xl focus:border-[#24CFA4] focus:outline-none truncate"
               >
                 <option value="ALL">সকল কোম্পানি</option>
                 {BD_PHARMA_COMPANIES.map((c) => (
@@ -802,14 +802,14 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                 setSelectedLetter('ALL');
                 setCurrentPage(1);
               }}
-              className="px-3 py-2 text-xs font-semibold text-slate-700 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="px-3 py-2 text-xs font-semibold text-emerald-100 hover:text-white bg-[#0E241E] hover:bg-[#153D32] border border-emerald-800/60 rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               রিসেট
             </button>
             <button
               type="button"
               onClick={openAddMedicineModal}
-              className="flex-1 px-3 py-2 text-xs font-bold text-white bg-teal-700 hover:bg-teal-800 rounded-xl transition-colors flex items-center justify-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+              className="flex-1 px-3 py-2 text-xs font-extrabold text-[#042A21] bg-[#24CFA4] hover:bg-[#1EC097] rounded-xl transition-colors flex items-center justify-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>নতুন ওষুধ</span>
@@ -819,12 +819,12 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
 
         {/* Compact MedEx Live Search & Sync Strip */}
         {(searchQuery.trim().length >= 2 || onSyncSavedMedexPrices) && (
-          <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-teal-50/80 border border-teal-200/80 text-xs">
-            <div className="flex items-center gap-1.5 text-teal-900 min-w-0">
+          <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#0E241E] border border-emerald-800/50 text-xs">
+            <div className="flex items-center gap-1.5 text-emerald-100 min-w-0">
               {medexSearching ? (
-                <Loader2 className="w-3.5 h-3.5 text-teal-700 animate-spin shrink-0" />
+                <Loader2 className="w-3.5 h-3.5 text-[#45EBBE] animate-spin shrink-0" />
               ) : (
-                <Globe className="w-3.5 h-3.5 text-teal-700 shrink-0" />
+                <Globe className="w-3.5 h-3.5 text-[#45EBBE] shrink-0" />
               )}
               <span className="font-medium truncate">
                 {searchQuery.trim().length >= 2
@@ -838,7 +838,7 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                   type="button"
                   disabled={medexSearching}
                   onClick={() => setMedexRefreshTick((t) => t + 1)}
-                  className="px-2 py-1 bg-white hover:bg-teal-100 text-teal-800 border border-teal-300 rounded-lg font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0"
+                  className="px-2.5 py-1 bg-[#153D32] hover:bg-[#1B4E40] text-[#45EBBE] border border-emerald-700/60 rounded-lg font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0"
                 >
                   <RefreshCw className={`w-3 h-3 ${medexSearching ? 'animate-spin' : ''}`} />
                   <span>রিফ্রেশ</span>
@@ -856,7 +856,7 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                       setMedexSyncingAll(false);
                     }
                   }}
-                  className="px-2.5 py-1 bg-teal-700 hover:bg-teal-800 text-white rounded-lg font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0"
+                  className="px-2.5 py-1 bg-[#24CFA4] hover:bg-[#1EC097] text-[#042A21] rounded-lg font-extrabold flex items-center gap-1 cursor-pointer disabled:opacity-60 whitespace-nowrap shrink-0"
                   title="ডাটাবেসে সংরক্ষিত MedEx ঔষধগুলোর মূল্য পরিবর্তন হয়েছে কিনা যাচাই ও সংশোধন করুন"
                 >
                   <RefreshCw className={`w-3 h-3 ${medexSyncingAll ? 'animate-spin' : ''}`} />
@@ -867,9 +867,9 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
           </div>
         )}
 
-        {/* Compact Single-Row A–Z Index + Quick Picks Scroller */}
+        {/* Compact Single-Row A–Z Index */}
         <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pt-0.5">
-          <span className="text-[11px] font-bold text-slate-500 mr-1 whitespace-nowrap shrink-0">
+          <span className="text-[11px] font-bold text-emerald-300/75 mr-1 whitespace-nowrap shrink-0">
             A–Z:
           </span>
           {ALPHABET.map((letter) => {
@@ -884,8 +884,8 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                 }}
                 className={`px-2 py-1 text-[11px] font-mono tabular-nums font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   active
-                    ? 'bg-teal-700 text-white'
-                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                    ? 'bg-[#24CFA4] text-[#042A21] font-extrabold'
+                    : 'bg-[#0A1915] text-emerald-200/80 border border-emerald-800/50 hover:bg-[#153D32] hover:text-white'
                 }`}
               >
                 {letter === 'ALL' ? 'সব' : letter}
@@ -896,7 +896,7 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
 
         {/* Single-Line Combined Quick-Pick Generics & Popular Medicines */}
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-          <span className="text-[11px] font-semibold text-teal-800 mr-0.5 whitespace-nowrap shrink-0">
+          <span className="text-[11px] font-semibold text-[#45EBBE] mr-0.5 whitespace-nowrap shrink-0">
             জনপ্রিয়:
           </span>
           {[
@@ -935,8 +935,8 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                 }}
                 className={`px-2.5 py-1 text-[11px] font-semibold rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   isActive
-                    ? 'bg-teal-700 text-white border-teal-700'
-                    : 'bg-teal-50/70 text-teal-900 border-teal-200 hover:bg-teal-100'
+                    ? 'bg-[#24CFA4] text-[#042A21] border-[#24CFA4] font-extrabold'
+                    : 'bg-[#0E241E] text-[#45EBBE] border-emerald-800/60 hover:bg-[#153D32]'
                 }`}
               >
                 {chip.label}
@@ -948,34 +948,34 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
 
       {/* Price Monitoring & Automatic Alert Notification System Panel */}
       {showWatchCenter && (
-        <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-          <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div className="bg-[#112620] border border-emerald-800/50 rounded-2xl overflow-hidden">
+          <div className="px-5 py-3.5 bg-[#0E241E] border-b border-emerald-800/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <BellRing className="w-4 h-4 text-teal-700" />
-              <h2 className="text-sm font-bold text-slate-900">
+              <BellRing className="w-4 h-4 text-[#45EBBE]" />
+              <h2 className="text-sm font-bold text-white">
                 ওষুধের মূল্য নিরীক্ষণ (Price Tracker) ও স্বয়ংক্রিয় মূল্য পরিবর্তন অ্যালার্ট সিস্টেম
               </h2>
             </div>
-            <div className="text-xs text-slate-500">
+            <div className="text-xs text-emerald-300/75">
               যেকোনো ওষুধের মূল্য পরিবর্তন/এডিট করা হলে এখানে তাৎক্ষণিক স্বয়ংক্রিয় বিজ্ঞপ্তি তৈরি হয়
             </div>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-slate-200">
+          <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-emerald-800/50">
             {/* Left 5 Cols: Tracked Medicines Watchlist */}
             <div className="lg:col-span-5 p-4 space-y-3">
               <div className="flex items-center justify-between">
-                <h3 className="text-xs font-semibold text-slate-700">
+                <h3 className="text-xs font-semibold text-emerald-100">
                   ট্র্যাককৃত ওষুধের তালিকা ({priceWatches.length}টি)
                 </h3>
-                <span className="text-xs text-slate-500">
+                <span className="text-xs text-emerald-300/65">
                   নিচের সারণি থেকে বেল আইকনে ক্লিক করে ট্র্যাক করুন
                 </span>
               </div>
 
-              <div className="divide-y divide-slate-200 border border-slate-200 rounded-md max-h-[210px] overflow-y-auto">
+              <div className="divide-y divide-emerald-800/40 border border-emerald-800/50 rounded-xl bg-[#0A1915] max-h-[210px] overflow-y-auto">
                 {priceWatches.length === 0 ? (
-                  <div className="p-6 text-center text-xs text-slate-500">
+                  <div className="p-6 text-center text-xs text-emerald-300/65">
                     কোনো ওষুধ ট্র্যাক করা হয়নি। ওষুধের তালিকার পাশে &ldquo;ট্র্যাক&rdquo; বাটনে ক্লিক করুন।
                   </div>
                 ) : (
@@ -990,30 +990,30 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                     return (
                       <div
                         key={w.id}
-                        className="p-2.5 flex items-center justify-between gap-3 text-xs hover:bg-slate-50"
+                        className="p-2.5 flex items-center justify-between gap-3 text-xs hover:bg-[#0E241E]"
                       >
                         <div>
-                          <div className="font-semibold text-slate-900">
+                          <div className="font-semibold text-white">
                             {w.brandName} {w.strength}
                           </div>
-                          <div className="text-slate-500">
+                          <div className="text-emerald-300/70">
                             {w.genericName} · {w.companyName.replace(' Pharmaceuticals', '')}
                           </div>
                         </div>
 
                         <div className="text-right font-mono tabular-nums shrink-0 flex items-center gap-3">
                           <div>
-                            <div className="font-bold text-slate-900">
+                            <div className="font-bold text-[#45EBBE]">
                               বর্তমান: ৳{currentPrice.toFixed(2)}
                             </div>
-                            <div className="text-slate-500">
+                            <div className="text-emerald-300/70">
                               পূর্বের: ৳{w.baselineUnitPrice.toFixed(2)}{' '}
                               {diff !== 0 && (
                                 <span
                                   className={
                                     diff > 0
-                                      ? 'text-red-600 font-semibold'
-                                      : 'text-emerald-700 font-semibold'
+                                      ? 'text-rose-400 font-semibold'
+                                      : 'text-[#45EBBE] font-semibold'
                                   }
                                 >
                                   ({diff > 0 ? `+৳${diff.toFixed(2)}` : `৳${diff.toFixed(2)}`})
@@ -1026,7 +1026,7 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                             <button
                               type="button"
                               onClick={() => openEditMedicineModal(liveMed)}
-                              className="px-2 py-1 text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-800 rounded cursor-pointer"
+                              className="px-2 py-1 text-xs font-medium bg-[#153D32] hover:bg-[#1B4E40] text-[#45EBBE] border border-emerald-700/60 rounded-lg cursor-pointer"
                               title="মূল্য পরিবর্তন করে অ্যালার্ট পরীক্ষা করুন"
                             >
                               মূল্য এডিট
@@ -1043,17 +1043,17 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
             {/* Right 7 Cols: Automatic Price Change Notifications Log */}
             <div className="lg:col-span-7 p-4 space-y-3">
               <div className="flex items-center justify-between">
-                <h3 className="text-xs font-semibold text-slate-700">
+                <h3 className="text-xs font-semibold text-emerald-100">
                   স্বয়ংক্রিয় মূল্য পরিবর্তন বিজ্ঞপ্তি ও হিস্ট্রি ({priceAlerts.length}টি অ্যালার্ট)
                 </h3>
-                <span className="text-xs text-teal-700 font-medium">
+                <span className="text-xs text-[#45EBBE] font-medium">
                   সকল ব্যবহারকারী দেখতে ও ডিলিট করতে পারবেন
                 </span>
               </div>
 
-              <div className="divide-y divide-slate-200 border border-slate-200 rounded-md max-h-[210px] overflow-y-auto">
+              <div className="divide-y divide-emerald-800/40 border border-emerald-800/50 rounded-xl bg-[#0A1915] max-h-[210px] overflow-y-auto">
                 {priceAlerts.length === 0 ? (
-                  <div className="p-6 text-center text-xs text-slate-500">
+                  <div className="p-6 text-center text-xs text-emerald-300/65">
                     এখনো কোনো ওষুধের মূল্য পরিবর্তনের বিজ্ঞপ্তি নেই। যেকোনো ওষুধের &ldquo;এডিট&rdquo; বাটনে ক্লিক করে নতুন মূল্য সংরক্ষণ করলে স্বয়ংক্রিয় বিজ্ঞপ্তি তৈরি হবে।
                   </div>
                 ) : (
@@ -1064,15 +1064,15 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                       <div
                         key={alert.id}
                         className={`p-3 flex items-center justify-between gap-3 text-xs ${
-                          !alert.isRead ? 'bg-amber-50/50' : 'hover:bg-slate-50'
+                          !alert.isRead ? 'bg-amber-950/35' : 'hover:bg-[#0E241E]'
                         }`}
                       >
                         <div className="flex items-start gap-2.5">
                           <div
-                            className={`p-1.5 rounded mt-0.5 ${
+                            className={`p-1.5 rounded-lg mt-0.5 ${
                               isIncrease
-                                ? 'bg-red-50 text-red-600'
-                                : 'bg-emerald-50 text-emerald-700'
+                                ? 'bg-rose-950/70 text-rose-400 border border-rose-700/50'
+                                : 'bg-[#153D32] text-[#45EBBE] border border-emerald-700/50'
                             }`}
                           >
                             {isIncrease ? (
@@ -1082,23 +1082,23 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                             )}
                           </div>
                           <div>
-                            <div className="font-semibold text-slate-900">
+                            <div className="font-semibold text-white">
                               {alert.brandName} {alert.strength}{' '}
-                              <span className="font-normal text-slate-500">
+                              <span className="font-normal text-emerald-300/70">
                                 ({alert.genericName} · {alert.companyName})
                               </span>
                             </div>
-                            <div className="font-mono tabular-nums text-slate-700 mt-0.5">
+                            <div className="font-mono tabular-nums text-emerald-200 mt-0.5">
                               পূর্বের মূল্য: <strong>৳{alert.oldUnitPrice.toFixed(2)}</strong> → নতুন মূল্য:{' '}
                               <strong
-                                className={isIncrease ? 'text-red-600' : 'text-emerald-700'}
+                                className={isIncrease ? 'text-rose-400' : 'text-[#45EBBE]'}
                               >
                                 ৳{alert.newUnitPrice.toFixed(2)}
                               </strong>{' '}
                               ({isIncrease ? `বৃদ্ধি +৳${diff.toFixed(2)}` : `হ্রাস -৳${diff.toFixed(2)}`} / পিস · পাতা: ৳{alert.newStripPrice.toFixed(2)})
                             </div>
-                            <div className="text-slate-500 mt-0.5">
-                              পরিবর্তনকারী: <strong className="text-slate-700">{alert.changedBy}</strong> · তারিখ: {alert.dateStr}
+                            <div className="text-emerald-300/70 mt-0.5">
+                              পরিবর্তনকারী: <strong className="text-emerald-100">{alert.changedBy}</strong> · তারিখ: {alert.dateStr}
                             </div>
                           </div>
                         </div>
@@ -1108,7 +1108,7 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                             <button
                               type="button"
                               onClick={() => onMarkAlertRead(alert.id)}
-                              className="px-2 py-1 text-xs font-medium bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 rounded cursor-pointer"
+                              className="px-2 py-1 text-xs font-medium bg-[#153D32] border border-emerald-700/60 hover:bg-[#1B4E40] text-[#45EBBE] rounded-lg cursor-pointer"
                             >
                               পঠিত ✓
                             </button>
@@ -1116,7 +1116,7 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                           <button
                             type="button"
                             onClick={() => onDeletePriceAlert(alert.id)}
-                            className="p-1 text-slate-400 hover:text-red-600 rounded cursor-pointer"
+                            className="p-1 text-emerald-300/60 hover:text-rose-400 rounded cursor-pointer"
                             title="বিজ্ঞপ্তি মুছে ফেলুন"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -1134,53 +1134,53 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
 
       {/* DIRECTORY TAB 2: 250+ PHARMACEUTICAL COMPANIES DIRECTORY */}
       {directoryTab === 'companies' && (
-        <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-          <div className="px-5 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div className="bg-[#112620] border border-emerald-800/50 rounded-2xl overflow-hidden">
+          <div className="px-5 py-4 border-b border-emerald-800/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
-              <h2 className="text-base font-bold text-slate-900">
+              <h2 className="text-base font-bold text-white">
                 বাংলাদেশের সকল ফার্মাসিউটিক্যাল কোম্পানির ডিরেক্টরি ({filteredCompanies.length}টি কোম্পানি)
               </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
+              <p className="text-xs text-emerald-300/75 mt-0.5">
                 যেকোনো কোম্পানির নামের ওপর ক্লিক করলে উক্ত কোম্পানির সকল ব্র্যান্ড ঔষধ ও মূল্য তালিকা দেখতে পাবেন
               </p>
             </div>
             <button
               type="button"
               onClick={() => setDirectoryTab('medicines')}
-              className="px-3 py-1.5 text-xs font-semibold text-teal-700 bg-teal-50 hover:bg-teal-100 rounded-md cursor-pointer self-start sm:self-auto"
+              className="px-3 py-1.5 text-xs font-semibold text-[#45EBBE] bg-[#153D32] hover:bg-[#1B4E40] border border-emerald-700/60 rounded-xl cursor-pointer self-start sm:self-auto"
             >
               ← সকল ঔষধের তালিকায় ফিরে যান
             </button>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 divide-y md:divide-y-0 gap-px bg-slate-200">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-px bg-emerald-800/40">
             {filteredCompanies.map((comp, idx) => (
               <div
                 key={comp.id}
                 onClick={() => selectCompanyFromDirectory(comp.companyName)}
-                className="bg-white p-4 hover:bg-teal-50/40 transition-colors cursor-pointer flex items-start justify-between gap-3"
+                className="bg-[#112620] p-4 hover:bg-[#0E241E] transition-colors cursor-pointer flex items-start justify-between gap-3"
               >
                 <div>
                   <div className="flex items-center gap-2">
-                    <span className="text-xs font-mono text-slate-400">
+                    <span className="text-xs font-mono tabular-nums text-emerald-400/60">
                       #{idx + 1}
                     </span>
-                    <h3 className="text-sm font-bold text-slate-900 hover:text-teal-700">
+                    <h3 className="text-sm font-bold text-white hover:text-[#45EBBE]">
                       {comp.companyName}
                     </h3>
                   </div>
-                  <div className="text-xs text-slate-500 mt-1">
+                  <div className="text-xs text-emerald-300/70 mt-1">
                     প্রধান জেনেরিক:{' '}
-                    <span className="text-slate-700">
+                    <span className="text-emerald-100">
                       {comp.topGenerics.slice(0, 3).join(', ') || 'Allopathic Formulations'}
                     </span>
                   </div>
                 </div>
                 <div className="text-right font-mono tabular-nums shrink-0">
-                  <div className="text-xs font-bold text-teal-700">
+                  <div className="text-xs font-bold text-[#45EBBE]">
                     {comp.brandCount}টি ব্র্যান্ড
                   </div>
-                  <div className="text-xs text-slate-500 mt-0.5">
+                  <div className="text-xs text-emerald-300/70 mt-0.5">
                     {comp.genericCount}টি জেনেরিক
                   </div>
                 </div>
@@ -1192,26 +1192,26 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
 
       {/* DIRECTORY TAB 3: 1,800+ GENERICS DIRECTORY */}
       {directoryTab === 'generics' && (
-        <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-          <div className="px-5 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div className="bg-[#112620] border border-emerald-800/50 rounded-2xl overflow-hidden">
+          <div className="px-5 py-4 border-b border-emerald-800/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
-              <h2 className="text-base font-bold text-slate-900">
+              <h2 className="text-base font-bold text-white">
                 বাংলাদেশের সকল জেনেরিক নাম ও থেরাপিউটিক ইনডেক্স ({filteredGenerics.length.toLocaleString()}টি জেনেরিক)
               </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
+              <p className="text-xs text-emerald-300/75 mt-0.5">
                 যেকোনো জেনেরিক নামের ওপর ক্লিক করলে সেই গ্রুপের সকল কোম্পানির ঔষধের নামের তালিকা ও মূল্যের তুলনা দেখতে পাবেন
               </p>
             </div>
 
             <div className="flex items-center gap-2">
-              <span className="text-xs font-mono text-slate-600">
+              <span className="text-xs font-mono tabular-nums text-emerald-200/80">
                 পৃষ্ঠা {safeGenPage} / {totalGenericPages}
               </span>
               <button
                 type="button"
                 disabled={safeGenPage <= 1}
                 onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                className="p-1.5 border border-slate-200 rounded hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+                className="p-1.5 border border-emerald-800/60 bg-[#0A1915] text-emerald-100 rounded-lg hover:bg-[#153D32] disabled:opacity-40 cursor-pointer"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
@@ -1219,7 +1219,7 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                 type="button"
                 disabled={safeGenPage >= totalGenericPages}
                 onClick={() => setCurrentPage((p) => Math.min(totalGenericPages, p + 1))}
-                className="p-1.5 border border-slate-200 rounded hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+                className="p-1.5 border border-emerald-800/60 bg-[#0A1915] text-emerald-100 rounded-lg hover:bg-[#153D32] disabled:opacity-40 cursor-pointer"
               >
                 <ChevronRight className="w-4 h-4" />
               </button>
@@ -1228,7 +1228,7 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
 
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
-              <thead className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
+              <thead className="bg-[#0A1915] border-b border-emerald-800/50 text-xs font-semibold text-emerald-300/80">
                 <tr>
                   <th className="py-2.5 px-4">জেনেরিক নাম (Generic Name)</th>
                   <th className="py-2.5 px-3">থেরাপিউটিক ক্লাস</th>
@@ -1237,26 +1237,26 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                   <th className="py-2.5 px-4 text-right">তুলনা দেখুন</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200 text-sm">
+              <tbody className="divide-y divide-emerald-800/40 text-sm">
                 {paginatedGenerics.map((gen) => (
                   <tr
                     key={gen.id}
                     onClick={() => selectGenericFromDirectory(gen.genericName)}
-                    className="hover:bg-teal-50/40 transition-colors cursor-pointer"
+                    className="hover:bg-[#0E241E] transition-colors cursor-pointer"
                   >
-                    <td className="py-3 px-4 font-bold text-slate-900">
+                    <td className="py-3 px-4 font-bold text-white">
                       {gen.genericName}
-                      <div className="text-xs font-normal text-slate-500">
+                      <div className="text-xs font-normal text-emerald-300/70">
                         সাধারণ ডোজ: {gen.sampleStrength} ({gen.sampleForm})
                       </div>
                     </td>
-                    <td className="py-3 px-3 text-xs text-slate-700">
+                    <td className="py-3 px-3 text-xs text-emerald-200/85">
                       {gen.therapeuticClass}
                     </td>
-                    <td className="py-3 px-3 text-xs text-slate-600">
+                    <td className="py-3 px-3 text-xs text-emerald-300/75">
                       {gen.indication}
                     </td>
-                    <td className="py-3 px-3 text-right font-mono tabular-nums font-bold text-teal-700">
+                    <td className="py-3 px-3 text-right font-mono tabular-nums font-bold text-[#45EBBE]">
                       {gen.brandCount}টি ব্র্যান্ড
                     </td>
                     <td className="py-3 px-4 text-right">
@@ -1266,7 +1266,7 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                           e.stopPropagation();
                           selectGenericFromDirectory(gen.genericName);
                         }}
-                        className="px-3 py-1 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded cursor-pointer"
+                        className="px-3 py-1 text-xs font-extrabold text-[#042A21] bg-[#24CFA4] hover:bg-[#1EC097] rounded-lg cursor-pointer"
                       >
                         সকল ব্র্যান্ড ও দাম দেখুন →
                       </button>
@@ -1281,29 +1281,29 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
 
       {/* DIRECTORY TAB 1: 21,000+ MEDICINES DIRECTORY & SAME-GENERIC PRICE COMPARISON */}
       {directoryTab === 'medicines' && (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
           {/* Left 7 Cols: Searchable & Paginated 21,000+ Medicine Directory */}
-          <div className="xl:col-span-7 bg-white border border-slate-200 rounded-lg overflow-hidden">
-            <div className="px-3.5 sm:px-5 py-3 border-b border-slate-200 space-y-2.5">
+          <div className="xl:col-span-7 bg-[#112620] border border-emerald-800/50 rounded-2xl overflow-hidden">
+            <div className="px-3.5 sm:px-5 py-3 border-b border-emerald-800/50 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h2 className="text-sm font-bold text-slate-900">
+                  <h2 className="text-sm font-bold text-white">
                     ওষুধ তালিকা ও দাম
                   </h2>
-                  <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
-                    মোট <strong className="text-slate-800 font-mono tabular-nums">{filteredMedicines.length.toLocaleString()}</strong>টি · পৃষ্ঠা{' '}
+                  <p className="text-xs text-emerald-300/75 mt-0.5 tabular-nums">
+                    মোট <strong className="text-[#45EBBE] font-mono tabular-nums">{filteredMedicines.length.toLocaleString()}</strong>টি · পৃষ্ঠা{' '}
                     <span className="font-mono tabular-nums">{safeMedPage}/{totalMedicinePages}</span>
                   </p>
                 </div>
 
-                <div className="flex items-center bg-slate-100 p-0.5 rounded-xl border border-slate-200 shrink-0">
+                <div className="flex items-center bg-[#0A1915] p-0.5 rounded-xl border border-emerald-800/60 shrink-0">
                   <button
                     type="button"
                     onClick={() => setMedViewMode('cards')}
                     className={`px-2.5 py-1 text-xs font-semibold rounded-lg flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
                       medViewMode === 'cards'
-                        ? 'bg-teal-700 text-white shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
+                        ? 'bg-[#24CFA4] text-[#042A21] font-extrabold'
+                        : 'text-emerald-200/80 hover:text-white'
                     }`}
                   >
                     <LayoutGrid className="w-3 h-3" />
@@ -1314,8 +1314,8 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                     onClick={() => setMedViewMode('table')}
                     className={`px-2.5 py-1 text-xs font-semibold rounded-lg flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
                       medViewMode === 'table'
-                        ? 'bg-teal-700 text-white shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
+                        ? 'bg-[#24CFA4] text-[#042A21] font-extrabold'
+                        : 'text-emerald-200/80 hover:text-white'
                     }`}
                   >
                     <List className="w-3 h-3" />
@@ -1325,7 +1325,7 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
               </div>
 
               {/* Single-Line Horizontal Scrolling Dosage Form Pills */}
-              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar whitespace-nowrap bg-slate-100 p-1 rounded-xl border border-slate-200/70">
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar whitespace-nowrap bg-[#0A1915] p-1 rounded-xl border border-emerald-800/50">
                 {[
                   { value: 'ALL', label: 'সকল ফর্ম' },
                   { value: 'Tablet', label: 'Tab' },
@@ -1351,8 +1351,8 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                     }}
                     className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                       selectedDosageForm === f.value
-                        ? 'bg-white text-teal-800 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
+                        ? 'bg-[#24CFA4] text-[#042A21] font-extrabold'
+                        : 'text-emerald-200/85 hover:text-white hover:bg-[#153D32]'
                     }`}
                   >
                     {f.label}
@@ -1363,17 +1363,17 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
 
             {/* Active Filter Banner if filtered by Company or Generic */}
             {(selectedCompany !== 'ALL' || selectedGeneric !== 'ALL' || selectedLetter !== 'ALL') && (
-              <div className="px-5 py-2 bg-teal-50/70 border-b border-teal-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div className="text-teal-900">
+              <div className="px-5 py-2 bg-[#153D32] border-b border-emerald-700/60 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="text-[#45EBBE]">
                   সক্রিয় ফিল্টার:{' '}
                   {selectedCompany !== 'ALL' && (
-                    <strong className="mr-2">কোম্পানি: {selectedCompany}</strong>
+                    <strong className="mr-2 text-white">কোম্পানি: {selectedCompany}</strong>
                   )}
                   {selectedGeneric !== 'ALL' && (
-                    <strong className="mr-2">জেনেরিক: {selectedGeneric}</strong>
+                    <strong className="mr-2 text-white">জেনেরিক: {selectedGeneric}</strong>
                   )}
                   {selectedLetter !== 'ALL' && (
-                    <strong className="mr-2">অক্ষর: {selectedLetter}</strong>
+                    <strong className="mr-2 text-white">অক্ষর: {selectedLetter}</strong>
                   )}
                 </div>
                 <button
@@ -1384,7 +1384,7 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                     setSelectedLetter('ALL');
                     setCurrentPage(1);
                   }}
-                  className="text-teal-800 font-semibold hover:underline cursor-pointer"
+                  className="text-[#45EBBE] font-semibold hover:underline cursor-pointer"
                 >
                   ফিল্টার মুছে সব ২১,০০০+ ঔষধ দেখুন ✕
                 </button>
@@ -1392,9 +1392,9 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
             )}
 
             {medViewMode === 'cards' ? (
-              <div className="p-4 space-y-3.5 max-h-[680px] overflow-y-auto bg-slate-50/50">
+              <div className="p-3 sm:p-4 space-y-3 max-h-[680px] overflow-y-auto bg-[#0B1F1A]">
                 {paginatedMedicines.length === 0 ? (
-                  <div className="py-12 px-4 text-center text-slate-500 bg-white rounded-lg border border-slate-200">
+                  <div className="py-12 px-4 text-center text-emerald-300/70 bg-[#112620] rounded-xl border border-emerald-800/50">
                     আপনার অনুসন্ধানের সাথে মিলে এমন কোনো ঔষধ পাওয়া যায়নি। অন্য নাম বা জেনেরিক দিয়ে চেষ্টা করুন।
                   </div>
                 ) : (
@@ -1402,8 +1402,8 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                     <div
                       key={med.id}
                       onClick={() => setActiveMedicineId(med.id)}
-                      className={`cursor-pointer transition-all ${
-                        activeMedicine?.id === med.id ? 'ring-2 ring-teal-600 rounded-xl' : ''
+                      className={`cursor-pointer transition-all rounded-2xl ${
+                        activeMedicine?.id === med.id ? 'ring-2 ring-[#24CFA4]' : ''
                       }`}
                     >
                       <MedExMedicineCard
@@ -1448,8 +1448,8 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
             ) : (
               <div className="overflow-x-auto max-h-[680px] overflow-y-auto">
               <table className="w-full text-left border-collapse">
-                <thead className="bg-slate-50 border-b border-slate-200 sticky top-0 z-10">
-                  <tr className="text-xs font-semibold text-slate-600">
+                <thead className="bg-[#0A1915] border-b border-emerald-800/50 sticky top-0 z-10">
+                  <tr className="text-xs font-semibold text-emerald-300/80">
                     <th className="py-2.5 px-4">ব্র্যান্ড ও উপলব্ধ ডোজ</th>
                     <th className="py-2.5 px-3">জেনেরিক নাম</th>
                     <th className="py-2.5 px-3">প্রস্তুতকারক কোম্পানি</th>
@@ -1459,10 +1459,10 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                     <th className="py-2.5 px-4 text-right">মূল্য পরিবর্তন / মেমো</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200 text-sm">
+                <tbody className="divide-y divide-emerald-800/40 text-sm">
                   {paginatedMedicines.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="py-12 px-4 text-center text-slate-500">
+                      <td colSpan={7} className="py-12 px-4 text-center text-emerald-300/70">
                         আপনার অনুসন্ধানের সাথে মিলে এমন কোনো ঔষধ পাওয়া যায়নি। অন্য নাম বা জেনেরিক দিয়ে চেষ্টা করুন।
                       </td>
                     </tr>
@@ -1493,13 +1493,13 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                           onClick={() => setActiveMedicineId(med.id)}
                           className={`cursor-pointer transition-colors ${
                             isSelected
-                              ? 'bg-teal-50/70 font-medium'
-                              : 'hover:bg-slate-50'
+                              ? 'bg-[#153D32] font-medium'
+                              : 'hover:bg-[#0E241E]'
                           }`}
                         >
                           <td className="py-3 px-4">
                             <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="font-bold text-slate-900">
+                              <span className="font-bold text-white">
                                 {med.brandName}
                               </span>
                               {/* Cart Action Buttons right beside product name */}
@@ -1510,9 +1510,9 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                                     handleAddPos(med, med.unitsPerStrip || 10);
                                   }}
                                   title="বিক্রয় কার্ট / Sell Cart-এ যোগ করুন"
-                                  className="px-2 py-0.5 text-[11px] font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded inline-flex items-center gap-1 transition-all cursor-pointer shadow-2xs hover:shadow-xs active:scale-95"
+                                  className="px-2 py-0.5 text-[11px] font-bold text-[#042A21] bg-[#24CFA4] hover:bg-[#1EC097] rounded inline-flex items-center gap-1 transition-all cursor-pointer active:scale-95 whitespace-nowrap"
                                 >
-                                  <ShoppingCart className="w-3 h-3 text-emerald-700" />
+                                  <ShoppingCart className="w-3 h-3" />
                                   <span>বিক্রয়</span>
                                 </button>
                                 {onAddToPurchaseCart && (
@@ -1524,57 +1524,57 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                                       setTimeout(() => setAddedFeedbackId(null), 1200);
                                     }}
                                     title="ক্রয় কার্ট / Purchase Cart-এ যোগ করুন"
-                                    className="px-2 py-0.5 text-[11px] font-bold text-indigo-800 bg-indigo-50 hover:bg-indigo-100 border border-indigo-300 rounded inline-flex items-center gap-1 transition-all cursor-pointer shadow-2xs hover:shadow-xs active:scale-95"
+                                    className="px-2 py-0.5 text-[11px] font-bold text-sky-200 bg-sky-950/70 hover:bg-sky-900/80 border border-sky-700/60 rounded inline-flex items-center gap-1 transition-all cursor-pointer active:scale-95 whitespace-nowrap"
                                   >
-                                    <Package className="w-3 h-3 text-indigo-700" />
+                                    <Package className="w-3 h-3 text-sky-300" />
                                     <span>ক্রয়</span>
                                   </button>
                                 )}
                               </div>
-                              <span className="px-1.5 py-0.5 text-[11px] font-mono font-bold bg-teal-50 text-teal-800 border border-teal-200 rounded">
+                              <span className="px-1.5 py-0.5 text-[11px] font-mono font-bold bg-[#0E241E] text-[#45EBBE] border border-emerald-700/60 rounded">
                                 {getShortDosageForm(med.dosageForm)} · {med.strength}
                               </span>
                               {med.hasPriceOverride && (
-                                <span className="px-1.5 py-0.5 text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200 rounded">
+                                <span className="px-1.5 py-0.5 text-[10px] font-semibold bg-amber-950/60 text-amber-300 border border-amber-700/60 rounded">
                                   মূল্য আপডেটকৃত
                                 </span>
                               )}
                             </div>
-                            <div className="text-xs text-slate-500 mt-0.5">
+                            <div className="text-xs text-emerald-300/70 mt-0.5">
                               {med.dosageForm} · {med.packSize}
                             </div>
-                            <div className="text-xs text-teal-700 mt-0.5">
+                            <div className="text-xs text-[#45EBBE] mt-0.5">
                               উপলব্ধ ডোজ: {genericDosages}
                             </div>
                           </td>
 
-                          <td className="py-3 px-3 text-slate-700">
+                          <td className="py-3 px-3 text-emerald-100">
                             <div className="font-medium text-xs sm:text-sm">
                               {med.genericName}
                             </div>
-                            <div className="text-xs text-slate-500 truncate max-w-[160px]">
+                            <div className="text-xs text-emerald-300/65 truncate max-w-[160px]">
                               {med.indication}
                             </div>
                           </td>
 
-                          <td className="py-3 px-3 text-xs text-slate-600">
+                          <td className="py-3 px-3 text-xs text-emerald-200/80">
                             {med.companyName}
                           </td>
 
-                          <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-700">
-                            <div className="font-semibold text-indigo-800">
+                          <td className="py-3 px-3 text-right font-mono tabular-nums text-emerald-100">
+                            <div className="font-semibold text-sky-300">
                               ৳{purchasePriceVal.toFixed(2)}
                             </div>
-                            <div className="text-[10px] font-normal text-slate-400">
+                            <div className="text-[10px] font-normal text-emerald-300/60">
                               প্রতি {getUnitLabelForForm(med.dosageForm)} ক্রয়
                             </div>
                           </td>
 
-                          <td className="py-3 px-3 text-right font-mono tabular-nums font-semibold text-slate-900">
-                            <div className="text-teal-900 font-bold">
+                          <td className="py-3 px-3 text-right font-mono tabular-nums font-semibold text-white">
+                            <div className="text-[#45EBBE] font-bold">
                               ৳{med.unitPrice.toFixed(2)}
                             </div>
-                            <div className="text-[10px] font-normal text-slate-500">
+                            <div className="text-[10px] font-normal text-emerald-300/70">
                               পাতা: ৳{med.stripPrice.toFixed(2)}
                             </div>
                           </td>
@@ -1582,15 +1582,15 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                           <td className="py-3 px-3 text-right font-mono tabular-nums text-xs">
                             {stockQty > 0 ? (
                               <div>
-                                <div className="text-emerald-700 font-semibold">
+                                <div className="text-[#45EBBE] font-semibold">
                                   {stockQty} {getUnitLabelForForm(med.dosageForm)}
                                 </div>
-                                <div className="text-[11px] font-bold text-teal-800">
+                                <div className="text-[11px] font-bold text-white">
                                   বিক্রয়: ৳{(stockQty * med.unitPrice).toLocaleString('en-BD', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                 </div>
                               </div>
                             ) : (
-                              <span className="text-slate-400">স্টকে নেই</span>
+                              <span className="text-emerald-300/50">স্টকে নেই</span>
                             )}
                           </td>
 
@@ -1607,10 +1607,10 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                                     ? 'মূল্য নিরীক্ষণ চালু আছে (বাতিল করতে ক্লিক করুন)'
                                     : 'এই ঔষধের দাম ট্র্যাক করুন'
                                 }
-                                className={`p-1.5 rounded transition-colors cursor-pointer ${
+                                className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
                                   isWatched
-                                    ? 'bg-amber-100 text-amber-800'
-                                    : 'text-slate-400 hover:text-slate-700 hover:bg-slate-100'
+                                    ? 'bg-amber-950/70 text-amber-300 border border-amber-700/60'
+                                    : 'text-emerald-300/60 hover:text-white hover:bg-[#153D32]'
                                 }`}
                               >
                                 {isWatched ? (
@@ -1624,14 +1624,14 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                                 type="button"
                                 onClick={() => openEditMedicineModal(med)}
                                 title="ক্রয় মূল্য ও বিক্রয় মূল্য পরিবর্তন করুন"
-                                className="px-2 py-1 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-teal-50 hover:text-teal-800 border border-slate-200 rounded transition-colors flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                                className="px-2 py-1 text-xs font-medium text-emerald-100 bg-[#0E241E] hover:bg-[#153D32] border border-emerald-800/60 rounded-lg transition-colors flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
                               >
                                 <Edit3 className="w-3 h-3" />
                                 <span>মূল্য পরিবর্তন</span>
                               </button>
 
                               {confirmDeleteId === `tbl::${med.id}` ? (
-                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-red-50 border border-red-200 rounded text-[11px]">
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-rose-950/70 border border-rose-700/60 rounded-lg text-[11px]">
                                   <button
                                     type="button"
                                     onClick={() => {
@@ -1639,14 +1639,14 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                                       setMedexLiveResults((prev) => prev.filter((item) => item.id !== med.id));
                                       setConfirmDeleteId(null);
                                     }}
-                                    className="px-1.5 py-0.5 bg-red-600 text-white font-bold rounded cursor-pointer"
+                                    className="px-1.5 py-0.5 bg-rose-600 text-white font-bold rounded cursor-pointer"
                                   >
                                     ডিলিট
                                   </button>
                                   <button
                                     type="button"
                                     onClick={() => setConfirmDeleteId(null)}
-                                    className="px-1 text-slate-600 hover:text-slate-900 cursor-pointer"
+                                    className="px-1 text-emerald-200 hover:text-white cursor-pointer"
                                   >
                                     ✕
                                   </button>
@@ -1656,7 +1656,7 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                                   type="button"
                                   onClick={() => setConfirmDeleteId(`tbl::${med.id}`)}
                                   title="এই ঔষধটি ডিলিট করুন"
-                                  className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded transition-colors cursor-pointer"
+                                  className="p-1.5 text-emerald-300/60 hover:text-rose-400 hover:bg-rose-950/60 rounded-lg transition-colors cursor-pointer"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
                                 </button>
@@ -1666,9 +1666,9 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                                 type="button"
                                 onClick={() => handleAddPos(med, med.unitsPerStrip || 10)}
                                 title="বিক্রয় কার্ট (POS)-এ যোগ করুন"
-                                className="px-2 py-1 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1 shadow-2xs"
+                                className="px-2 py-1 text-xs font-bold text-[#042A21] bg-[#24CFA4] hover:bg-[#1EC097] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1"
                               >
-                                <ShoppingCart className="w-3 h-3 text-emerald-700" />
+                                <ShoppingCart className="w-3 h-3" />
                                 <span>{addedFeedbackId === med.id ? 'যুক্ত ✓' : '+বিক্রয়'}</span>
                               </button>
 
@@ -1681,9 +1681,9 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                                     setTimeout(() => setAddedFeedbackId(null), 1200);
                                   }}
                                   title="ক্রয় কার্ট (Purchase)-এ যোগ করুন"
-                                  className="px-2 py-1 text-xs font-semibold text-indigo-800 bg-indigo-50 hover:bg-indigo-100 border border-indigo-300 rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1 shadow-2xs"
+                                  className="px-2 py-1 text-xs font-semibold text-sky-200 bg-sky-950/70 hover:bg-sky-900/80 border border-sky-700/60 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1"
                                 >
-                                  <Package className="w-3 h-3 text-indigo-700" />
+                                  <Package className="w-3 h-3 text-sky-300" />
                                   <span>+ক্রয়</span>
                                 </button>
                               )}
@@ -1699,8 +1699,8 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
             )}
 
             {/* Pagination Footer for 21,000+ Medicines */}
-            <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3 text-xs">
-              <div className="text-slate-600 font-mono">
+            <div className="px-5 py-3 bg-[#0E241E] border-t border-emerald-800/50 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="text-emerald-200/80 font-mono tabular-nums">
                 দেখানো হচ্ছে: {filteredMedicines.length === 0 ? 0 : (safeMedPage - 1) * PAGE_SIZE + 1}–
                 {Math.min(safeMedPage * PAGE_SIZE, filteredMedicines.length)} (মোট{' '}
                 {filteredMedicines.length.toLocaleString()}টি ঔষধ)
@@ -1711,7 +1711,7 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                   type="button"
                   disabled={safeMedPage <= 1}
                   onClick={() => setCurrentPage(1)}
-                  className="px-2 py-1 bg-white border border-slate-200 rounded hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+                  className="px-2 py-1 bg-[#0A1915] border border-emerald-800/60 text-emerald-100 rounded-lg hover:bg-[#153D32] disabled:opacity-40 cursor-pointer"
                 >
                   প্রথম
                 </button>
@@ -1719,18 +1719,18 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                   type="button"
                   disabled={safeMedPage <= 1}
                   onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                  className="px-2.5 py-1 bg-white border border-slate-200 rounded hover:bg-slate-100 disabled:opacity-40 flex items-center gap-1 cursor-pointer"
+                  className="px-2.5 py-1 bg-[#0A1915] border border-emerald-800/60 text-emerald-100 rounded-lg hover:bg-[#153D32] disabled:opacity-40 flex items-center gap-1 cursor-pointer"
                 >
                   <ChevronLeft className="w-3.5 h-3.5" /> পূর্ববর্তী
                 </button>
-                <span className="px-2.5 py-1 font-mono font-semibold text-slate-800">
+                <span className="px-2.5 py-1 font-mono tabular-nums font-semibold text-white">
                   পৃষ্ঠা {safeMedPage} / {totalMedicinePages}
                 </span>
                 <button
                   type="button"
                   disabled={safeMedPage >= totalMedicinePages}
                   onClick={() => setCurrentPage((p) => Math.min(totalMedicinePages, p + 1))}
-                  className="px-2.5 py-1 bg-white border border-slate-200 rounded hover:bg-slate-100 disabled:opacity-40 flex items-center gap-1 cursor-pointer"
+                  className="px-2.5 py-1 bg-[#0A1915] border border-emerald-800/60 text-emerald-100 rounded-lg hover:bg-[#153D32] disabled:opacity-40 flex items-center gap-1 cursor-pointer"
                 >
                   পরবর্তী <ChevronRight className="w-3.5 h-3.5" />
                 </button>
@@ -1743,9 +1743,9 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
             {activeMedicine ? (
               <>
                 <div className="space-y-1.5">
-                  <div className="text-xs font-bold text-teal-900 flex items-center justify-between px-1">
+                  <div className="text-xs font-bold text-[#45EBBE] flex items-center justify-between px-1">
                     <span>নির্বাচিত ঔষধের অফিসিয়াল MedEx ভিউ:</span>
-                    <span className="text-[11px] font-medium text-slate-500 font-mono">
+                    <span className="text-[11px] font-medium text-emerald-300/75 font-mono">
                       {activeMedicine.companyName}
                     </span>
                   </div>
@@ -1784,38 +1784,38 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                   />
                 </div>
 
-                <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+                <div className="bg-[#112620] border border-emerald-800/50 rounded-2xl overflow-hidden">
                 {/* Active Medicine Header Card */}
-                <div className="p-5 border-b border-slate-200 bg-slate-50/60">
+                <div className="p-4 sm:p-5 border-b border-emerald-800/50 bg-[#0E241E]">
                   <div className="flex items-start justify-between gap-3">
                     <div>
-                      <div className="text-xs font-medium text-teal-700">
+                      <div className="text-xs font-medium text-[#45EBBE]">
                         নির্বাচিত ঔষধের বিস্তারিত তথ্য ও ক্রয়-বিক্রয় মূল্যের তুলনা
                       </div>
-                      <h2 className="text-lg font-bold text-slate-900 mt-0.5">
+                      <h2 className="text-lg font-bold text-white mt-0.5">
                         {activeMedicine.brandName} ({activeMedicine.strength})
                       </h2>
-                      <p className="text-xs text-slate-600 mt-0.5">
-                        জেনেরিক: <strong className="text-slate-900">{activeMedicine.genericName}</strong> · প্রস্তুতকারক:{' '}
-                        <strong className="text-slate-800">{activeMedicine.companyName}</strong>
+                      <p className="text-xs text-emerald-200/80 mt-0.5">
+                        জেনেরিক: <strong className="text-white">{activeMedicine.genericName}</strong> · প্রস্তুতকারক:{' '}
+                        <strong className="text-emerald-100">{activeMedicine.companyName}</strong>
                       </p>
                     </div>
-                    <div className="text-right font-mono tabular-nums shrink-0 bg-white border border-slate-200 rounded-md px-3 py-2">
-                      <div className="text-xs text-indigo-800 font-semibold">
+                    <div className="text-right font-mono tabular-nums shrink-0 bg-[#0A1915] border border-emerald-800/60 rounded-xl px-3 py-2">
+                      <div className="text-xs text-sky-300 font-semibold">
                         ক্রয় মূল্য: ৳{getMedPurchasePrice(activeMedicine).toFixed(2)}
                       </div>
-                      <div className="text-base font-bold text-teal-900 mt-0.5">
+                      <div className="text-base font-bold text-[#45EBBE] mt-0.5">
                         বিক্রয় (MRP): ৳{activeMedicine.unitPrice.toFixed(2)}
                       </div>
-                      <div className="text-[11px] text-slate-500">
+                      <div className="text-[11px] text-emerald-300/70">
                         পাতা বিক্রয়: ৳{activeMedicine.stripPrice.toFixed(2)}
                       </div>
                     </div>
                   </div>
 
-                  <div className="mt-3 pt-3 border-t border-slate-200/80 text-xs text-slate-600 space-y-1">
+                  <div className="mt-3 pt-3 border-t border-emerald-800/40 text-xs text-emerald-200/80 space-y-1">
                     <div>
-                      <span className="font-semibold text-slate-700">উপলব্ধ ডোজ (Available Dosages):</span>{' '}
+                      <span className="font-semibold text-emerald-100">উপলব্ধ ডোজ (Available Dosages):</span>{' '}
                       {activeMedicine.availableDosages ||
                         Array.from(
                           dosagesByGeneric.get(activeMedicine.genericName.toLowerCase()) || [
@@ -1824,31 +1824,31 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                         ).join(', ')}
                     </div>
                     <div>
-                      <span className="font-semibold text-slate-700">প্যাক সাইজ ও রেজিস্ট্রেশন:</span>{' '}
+                      <span className="font-semibold text-emerald-100">প্যাক সাইজ ও রেজিস্ট্রেশন:</span>{' '}
                       {activeMedicine.packSize} · DAR No: {activeMedicine.darNo}
                     </div>
                     <div>
-                      <span className="font-semibold text-slate-700">কাজ ও নির্দেশনা:</span>{' '}
+                      <span className="font-semibold text-emerald-100">কাজ ও নির্দেশনা:</span>{' '}
                       {activeMedicine.indication}
                     </div>
                     <div>
-                      <span className="font-semibold text-slate-700">থেরাপিউটিক ক্লাস:</span>{' '}
+                      <span className="font-semibold text-emerald-100">থেরাপিউটিক ক্লাস:</span>{' '}
                       {activeMedicine.therapeuticClass}
                     </div>
                   </div>
 
-                  {/* Explicit Saved Variants Switcher (e.g., Seclo 20, Seclo 40, Seclo MUPS 20) */}
+                  {/* Explicit Saved Variants Switcher */}
                   {activeMedicine.variants && activeMedicine.variants.length > 0 && (
-                    <div className="mt-3 pt-3 border-t border-slate-200/80">
+                    <div className="mt-3 pt-3 border-t border-emerald-800/40">
                       <div className="flex items-center justify-between gap-2 mb-1.5">
-                        <div className="text-[11px] font-bold text-emerald-900 flex items-center gap-1">
-                          <Layers className="w-3.5 h-3.5 text-emerald-700" />
+                        <div className="text-[11px] font-bold text-[#45EBBE] flex items-center gap-1">
+                          <Layers className="w-3.5 h-3.5 text-[#45EBBE]" />
                           <span>সংরক্ষিত ভ্যারিয়েন্টসমূহ ({activeMedicine.variants.length}টি আলাদা নাম):</span>
                         </div>
                         <button
                           type="button"
                           onClick={() => openAddVariantModal(activeMedicine)}
-                          className="text-[10px] font-bold text-teal-800 hover:underline cursor-pointer"
+                          className="text-[10px] font-bold text-[#45EBBE] hover:underline cursor-pointer"
                         >
                           + ভ্যারিয়েন্ট ম্যানেজ/যুক্ত করুন
                         </button>
@@ -1862,10 +1862,10 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                           return (
                             <div
                               key={v.id}
-                              className={`inline-flex items-center rounded border overflow-hidden transition-all ${
+                              className={`inline-flex items-center rounded-lg border overflow-hidden transition-all ${
                                 isCurr
-                                  ? 'bg-emerald-700 text-white border-emerald-700 font-bold shadow-xs'
-                                  : 'bg-emerald-50/60 text-emerald-950 border-emerald-300'
+                                  ? 'bg-[#24CFA4] text-[#042A21] border-[#24CFA4] font-extrabold'
+                                  : 'bg-[#0A1915] text-emerald-100 border-emerald-700/60'
                               }`}
                             >
                               <button
@@ -1874,30 +1874,30 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                                 className="px-2.5 py-1 text-xs cursor-pointer flex items-center gap-1.5 hover:opacity-90"
                               >
                                 <span className="font-bold">{v.variantName}</span>
-                                <span className={`text-[10px] ${isCurr ? 'text-emerald-100' : 'text-slate-500'}`}>
+                                <span className={`text-[10px] ${isCurr ? 'text-[#042A21]/80' : 'text-emerald-300/75'}`}>
                                   ({v.dosageForm} · {v.strength})
                                 </span>
-                                <span className={`font-mono font-bold ${isCurr ? 'text-white' : 'text-emerald-700'}`}>
+                                <span className={`font-mono tabular-nums font-bold ${isCurr ? 'text-[#042A21]' : 'text-[#45EBBE]'}`}>
                                   — ক্রয় ৳{Number(v.purchasePrice || v.unitPrice * 0.88).toFixed(2)} | বিক্রয় ৳{Number(v.unitPrice).toFixed(2)}
                                 </span>
                               </button>
                               {onDeleteMedicineVariant && (
                                 isConfirming ? (
-                                  <span className="inline-flex items-center gap-1 px-1.5 py-1 bg-red-50 text-red-900 border-l border-red-200 text-[10px]">
+                                  <span className="inline-flex items-center gap-1 px-1.5 py-1 bg-rose-950/80 text-rose-100 border-l border-rose-700/60 text-[10px]">
                                     <button
                                       type="button"
                                       onClick={() => {
                                         void onDeleteMedicineVariant(activeMedicine, v.id, 'explicit', v.sourceMedicineId);
                                         setConfirmDeleteDetailVarKey(null);
                                       }}
-                                      className="px-1.5 py-0.5 bg-red-600 text-white font-bold rounded cursor-pointer"
+                                      className="px-1.5 py-0.5 bg-rose-600 text-white font-bold rounded cursor-pointer"
                                     >
                                       ডিলিট
                                     </button>
                                     <button
                                       type="button"
                                       onClick={() => setConfirmDeleteDetailVarKey(null)}
-                                      className="px-1 text-slate-600 hover:text-slate-900 cursor-pointer"
+                                      className="px-1 text-emerald-200 hover:text-white cursor-pointer"
                                     >
                                       ✕
                                     </button>
@@ -1908,8 +1908,8 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                                     onClick={() => setConfirmDeleteDetailVarKey(delKey)}
                                     className={`px-1.5 py-1 border-l transition-colors cursor-pointer ${
                                       isCurr
-                                        ? 'border-emerald-500 text-emerald-100 hover:bg-red-600 hover:text-white'
-                                        : 'border-emerald-200 text-red-500 hover:bg-red-50 hover:text-red-700'
+                                        ? 'border-[#042A21]/20 text-[#042A21] hover:bg-rose-600 hover:text-white'
+                                        : 'border-emerald-800/60 text-rose-400 hover:bg-rose-950/60 hover:text-rose-200'
                                     }`}
                                     title={`${v.variantName} ভ্যারিয়েন্ট ডিলিট করুন`}
                                   >
@@ -1924,15 +1924,15 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                     </div>
                   )}
 
-                  {/* Quick Switcher for Specific Brand Family Variants (e.g., Napa Tab, Syrup, Drops, Extend, Extra, Napadol, Supp) */}
+                  {/* Quick Switcher for Specific Brand Family Variants */}
                   {activeBrandFormStrengthVariants.length > 0 && (
-                    <div className="mt-3 pt-3 border-t border-slate-200/80">
+                    <div className="mt-3 pt-3 border-t border-emerald-800/40">
                       <div className="flex items-center justify-between gap-2 mb-1.5">
-                        <div className="text-[11px] font-bold text-teal-900">
+                        <div className="text-[11px] font-bold text-[#45EBBE]">
                           {activeMedicine.brandName}-এর উপলব্ধ সকল প্রকারভেদ ও মাত্রা ({activeBrandFormStrengthVariants.length}টি ধরন):
                         </div>
-                        <span className="text-[10px] text-teal-700 font-medium">
-                          ক্লিক করে দেখুন অথবা × চাপ দিয়ে ডিলিট করুন
+                        <span className="text-[10px] text-emerald-300/75 font-medium">
+                          ক্লিক করে দেখুন অথবা ডিলিট করুন
                         </span>
                       </div>
                       <div className="flex flex-wrap gap-1.5">
@@ -1943,10 +1943,10 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                           return (
                             <div
                               key={v.id}
-                              className={`inline-flex items-center rounded border overflow-hidden transition-all ${
+                              className={`inline-flex items-center rounded-lg border overflow-hidden transition-all ${
                                 isCurr
-                                  ? 'bg-teal-700 text-white border-teal-700 font-bold shadow-xs'
-                                  : 'bg-white text-slate-700 border-slate-300'
+                                  ? 'bg-[#24CFA4] text-[#042A21] border-[#24CFA4] font-extrabold'
+                                  : 'bg-[#0A1915] text-emerald-100 border-emerald-800/60'
                               }`}
                             >
                               <button
@@ -1956,15 +1956,15 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                               >
                                 <span>{formatBrandVariantLabel(v, activeMedicine.brandName)}</span>
                                 <span
-                                  className={`font-mono font-bold ${
-                                    isCurr ? 'text-teal-100' : 'text-teal-700'
+                                  className={`font-mono tabular-nums font-bold ${
+                                    isCurr ? 'text-[#042A21]' : 'text-[#45EBBE]'
                                   }`}
                                 >
                                   — ক্রয় ৳{getMedPurchasePrice(v).toFixed(2)} | বিক্রয় ৳{v.unitPrice.toFixed(2)}
                                 </span>
                               </button>
                               {isConfirming ? (
-                                <span className="inline-flex items-center gap-1 px-1.5 py-1 bg-red-50 text-red-900 border-l border-red-200 text-[10px]">
+                                <span className="inline-flex items-center gap-1 px-1.5 py-1 bg-rose-950/80 text-rose-100 border-l border-rose-700/60 text-[10px]">
                                   <button
                                     type="button"
                                     onClick={() => {
@@ -1976,14 +1976,14 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                                         if (nextVar) setActiveMedicineId(nextVar.id);
                                       }
                                     }}
-                                    className="px-1.5 py-0.5 bg-red-600 text-white font-bold rounded cursor-pointer"
+                                    className="px-1.5 py-0.5 bg-rose-600 text-white font-bold rounded cursor-pointer"
                                   >
                                     ডিলিট
                                   </button>
                                   <button
                                     type="button"
                                     onClick={() => setConfirmDeleteDetailVarKey(null)}
-                                    className="px-1 text-slate-600 hover:text-slate-900 cursor-pointer"
+                                    className="px-1 text-emerald-200 hover:text-white cursor-pointer"
                                   >
                                     ✕
                                   </button>
@@ -1994,8 +1994,8 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                                   onClick={() => setConfirmDeleteDetailVarKey(delKey)}
                                   className={`px-1.5 py-1 border-l transition-colors cursor-pointer ${
                                     isCurr
-                                      ? 'border-teal-500 text-teal-100 hover:bg-red-600 hover:text-white'
-                                      : 'border-slate-200 text-red-400 hover:bg-red-50 hover:text-red-700'
+                                      ? 'border-[#042A21]/20 text-[#042A21] hover:bg-rose-600 hover:text-white'
+                                      : 'border-emerald-800/60 text-rose-400 hover:bg-rose-950/60 hover:text-rose-200'
                                   }`}
                                   title={`${v.brandName} ${v.strength} ভ্যারিয়েন্টটি ডিলিট করুন`}
                                 >
@@ -2010,11 +2010,11 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                   )}
 
                   {/* Action buttons on selected medicine */}
-                  <div className="flex flex-wrap items-center gap-2 mt-3 pt-3 border-t border-slate-200">
+                  <div className="flex flex-wrap items-center gap-2 mt-3 pt-3 border-t border-emerald-800/40">
                     <button
                       type="button"
                       onClick={() => openEditMedicineModal(activeMedicine)}
-                      className="px-3 py-1.5 text-xs font-semibold bg-teal-700 hover:bg-teal-800 text-white rounded-md flex items-center gap-1.5 cursor-pointer"
+                      className="px-3 py-1.5 text-xs font-extrabold bg-[#24CFA4] hover:bg-[#1EC097] text-[#042A21] rounded-xl flex items-center gap-1.5 cursor-pointer"
                     >
                       <Edit3 className="w-3.5 h-3.5" />
                       ক্রয় ও বিক্রয় মূল্য পরিবর্তন করুন
@@ -2023,11 +2023,11 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                     <button
                       type="button"
                       onClick={() => onTogglePriceWatch(activeMedicine)}
-                      className={`px-3 py-1.5 text-xs font-semibold rounded-md flex items-center gap-1.5 cursor-pointer ${
+                      className={`px-3 py-1.5 text-xs font-semibold rounded-xl flex items-center gap-1.5 cursor-pointer ${
                         watchedIds.has(activeMedicine.id) ||
                         watchedIds.has(activeMedicine.brandName.toLowerCase())
-                          ? 'bg-amber-100 text-amber-800'
-                          : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
+                          ? 'bg-amber-950/70 border border-amber-700/60 text-amber-300'
+                          : 'bg-[#0A1915] border border-emerald-800/60 text-emerald-100 hover:bg-[#153D32]'
                       }`}
                     >
                       <BellRing className="w-3.5 h-3.5" />
@@ -2038,8 +2038,8 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                     </button>
 
                     {confirmDeleteId === `det::${activeMedicine.id}` ? (
-                      <div className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-red-50 border border-red-200 rounded-md text-xs">
-                        <span className="font-semibold text-red-800">সত্যিই ডিলিট করবেন?</span>
+                      <div className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-rose-950/60 border border-rose-700/60 rounded-xl text-xs">
+                        <span className="font-semibold text-rose-200">সত্যিই ডিলিট করবেন?</span>
                         <button
                           type="button"
                           onClick={() => {
@@ -2050,14 +2050,14 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                             const nextMed = filteredMedicines.find((m) => m.id !== targetId);
                             if (nextMed) setActiveMedicineId(nextMed.id);
                           }}
-                          className="px-2 py-0.5 bg-red-600 hover:bg-red-700 text-white font-bold rounded cursor-pointer"
+                          className="px-2 py-0.5 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded cursor-pointer"
                         >
                           হ্যাঁ, ডিলিট
                         </button>
                         <button
                           type="button"
                           onClick={() => setConfirmDeleteId(null)}
-                          className="px-2 py-0.5 bg-white border border-slate-300 text-slate-700 rounded cursor-pointer"
+                          className="px-2 py-0.5 bg-[#0A1915] border border-emerald-800/60 text-emerald-200 rounded cursor-pointer"
                         >
                           বাতিল
                         </button>
@@ -2066,7 +2066,7 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                       <button
                         type="button"
                         onClick={() => setConfirmDeleteId(`det::${activeMedicine.id}`)}
-                        className="px-3 py-1.5 text-xs font-semibold bg-white border border-red-200 hover:bg-red-50 text-red-600 rounded-md flex items-center gap-1.5 cursor-pointer"
+                        className="px-3 py-1.5 text-xs font-semibold bg-rose-950/50 border border-rose-700/60 hover:bg-rose-900/60 text-rose-300 rounded-xl flex items-center gap-1.5 cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                         এই ঔষধটি ডিলিট করুন
@@ -2075,22 +2075,22 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                   </div>
 
                   {/* Price Spread Summary inside this Generic Group */}
-                  <div className="grid grid-cols-3 gap-3 mt-4 pt-3 border-t border-slate-200">
+                  <div className="grid grid-cols-3 gap-3 mt-4 pt-3 border-t border-emerald-800/40">
                     <div>
-                      <div className="text-xs text-slate-500">একই গ্রুপের বিকল্প</div>
-                      <div className="text-sm font-bold font-mono tabular-nums text-slate-900 mt-0.5">
+                      <div className="text-xs text-emerald-300/70">একই গ্রুপের বিকল্প</div>
+                      <div className="text-sm font-bold font-mono tabular-nums text-white mt-0.5">
                         {genericSubstitutes.length}টি ব্র্যান্ড
                       </div>
                     </div>
                     <div>
-                      <div className="text-xs text-slate-500">সর্বনিম্ন দর (পিস)</div>
-                      <div className="text-sm font-bold font-mono tabular-nums text-emerald-700 mt-0.5">
+                      <div className="text-xs text-emerald-300/70">সর্বনিম্ন দর (পিস)</div>
+                      <div className="text-sm font-bold font-mono tabular-nums text-[#45EBBE] mt-0.5">
                         ৳{lowestPriceInGroup.toFixed(2)}
                       </div>
                     </div>
                     <div>
-                      <div className="text-xs text-slate-500">সর্বোচ্চ দর (পিস)</div>
-                      <div className="text-sm font-bold font-mono tabular-nums text-slate-900 mt-0.5">
+                      <div className="text-xs text-emerald-300/70">সর্বোচ্চ দর (পিস)</div>
+                      <div className="text-sm font-bold font-mono tabular-nums text-white mt-0.5">
                         ৳{highestPriceInGroup.toFixed(2)}
                       </div>
                     </div>
@@ -2098,16 +2098,16 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                 </div>
 
                 {/* Comparison Table of All Brands in Same Generic + Strength */}
-                <div className="px-5 py-3 border-b border-slate-200 flex items-center justify-between">
+                <div className="px-5 py-3 border-b border-emerald-800/50 bg-[#0A1915] flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <ArrowRightLeft className="w-4 h-4 text-teal-700" />
-                    <h3 className="text-xs font-semibold text-slate-900">
+                    <ArrowRightLeft className="w-4 h-4 text-[#45EBBE]" />
+                    <h3 className="text-xs font-semibold text-white">
                       একই জেনেরিক গ্রুপের ({activeMedicine.genericName} {activeMedicine.strength}) অন্য কোম্পানির ঔষধের দাম যাচাই ও তুলনা
                     </h3>
                   </div>
                 </div>
 
-                <div className="divide-y divide-slate-200 max-h-[440px] overflow-y-auto">
+                <div className="divide-y divide-emerald-800/40 max-h-[440px] overflow-y-auto">
                   {genericSubstitutes.map((sub, idx) => {
                     const isCurrent = sub.id === activeMedicine.id;
                     const isCheapest =
@@ -2130,33 +2130,33 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                       <div
                         key={sub.id}
                         className={`p-4 transition-colors ${
-                          isCurrent ? 'bg-teal-50/50' : 'hover:bg-slate-50'
+                          isCurrent ? 'bg-[#153D32]/60' : 'hover:bg-[#0E241E]'
                         }`}
                       >
                         <div className="flex items-start justify-between gap-3">
                           <div>
                             <div className="flex items-center gap-2">
-                              <span className="text-xs font-mono tabular-nums text-slate-400">
+                              <span className="text-xs font-mono tabular-nums text-emerald-400/60">
                                 {String(idx + 1).padStart(2, '0')}.
                               </span>
-                              <span className="font-semibold text-slate-900 text-sm">
+                              <span className="font-semibold text-white text-sm">
                                 {sub.brandName}
                               </span>
-                              <span className="text-xs text-slate-500">
+                              <span className="text-xs text-emerald-300/75">
                                 {sub.strength} · {sub.dosageForm}
                               </span>
                             </div>
-                            <div className="text-xs text-slate-600 mt-0.5 pl-6">
+                            <div className="text-xs text-emerald-200/80 mt-0.5 pl-6">
                               {sub.companyName}
                             </div>
-                            <div className="text-xs text-slate-500 mt-1 pl-6 flex flex-wrap items-center gap-2">
+                            <div className="text-xs text-emerald-300/70 mt-1 pl-6 flex flex-wrap items-center gap-2">
                               <span>
                                 দোকানে স্টক:{' '}
                                 <strong
                                   className={
                                     stockQty > 0
-                                      ? 'text-emerald-700 font-mono tabular-nums'
-                                      : 'text-slate-400'
+                                      ? 'text-[#45EBBE] font-mono tabular-nums'
+                                      : 'text-emerald-300/50'
                                   }
                                 >
                                   {stockQty > 0
@@ -2171,11 +2171,11 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                               </span>
                               <span>·</span>
                               {isCheapest ? (
-                                <span className="text-emerald-700 font-semibold">
+                                <span className="text-[#45EBBE] font-semibold">
                                   সবচেয়ে সাশ্রয়ী বিকল্প ({savingsPct}% কম দাম)
                                 </span>
                               ) : savingsPct > 0 ? (
-                                <span className="text-teal-700">
+                                <span className="text-emerald-200">
                                   সর্বোচ্চ দর থেকে {savingsPct}% সাশ্রয়ী
                                 </span>
                               ) : (
@@ -2185,20 +2185,20 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                           </div>
 
                           <div className="text-right shrink-0">
-                            <div className="font-mono tabular-nums text-xs font-semibold text-indigo-800">
+                            <div className="font-mono tabular-nums text-xs font-semibold text-sky-300">
                               ক্রয়: ৳{subPurchasePrice.toFixed(2)} / পিস
                             </div>
-                            <div className="font-mono tabular-nums text-sm font-bold text-slate-900">
+                            <div className="font-mono tabular-nums text-sm font-bold text-white">
                               বিক্রয়: ৳{sub.unitPrice.toFixed(2)} / পিস
                             </div>
-                            <div className="font-mono tabular-nums text-xs text-slate-500">
+                            <div className="font-mono tabular-nums text-xs text-emerald-300/70">
                               পাতা ({sub.unitsPerStrip}টি): ৳{sub.stripPrice.toFixed(2)}
                             </div>
                             <div className="flex items-center justify-end gap-1.5 mt-2">
                               <button
                                 type="button"
                                 onClick={() => openEditMedicineModal(sub)}
-                                className="px-2 py-1 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded transition-colors cursor-pointer"
+                                className="px-2 py-1 text-xs font-medium text-emerald-100 bg-[#0E241E] hover:bg-[#153D32] border border-emerald-800/60 rounded-lg transition-colors cursor-pointer"
                                 title="ক্রয় মূল্য ও বিক্রয় মূল্য পরিবর্তন করুন"
                               >
                                 মূল্য পরিবর্তন
@@ -2206,7 +2206,7 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                               <button
                                 type="button"
                                 onClick={() => onQuickAddInventory(sub)}
-                                className="px-2 py-1 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded transition-colors flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                                className="px-2 py-1 text-xs font-medium text-[#45EBBE] bg-[#153D32] hover:bg-[#1B4E40] border border-emerald-700/60 rounded-lg transition-colors flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
                                 title="ইনভেন্টরি স্টকে যুক্ত করুন"
                               >
                                 <PackagePlus className="w-3.5 h-3.5" />
@@ -2215,7 +2215,7 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                               <button
                                 type="button"
                                 onClick={() => handleAddPos(sub, 10)}
-                                className="px-2.5 py-1 text-xs font-medium text-white bg-teal-700 hover:bg-teal-800 rounded transition-colors flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                                className="px-2.5 py-1 text-xs font-extrabold text-[#042A21] bg-[#24CFA4] hover:bg-[#1EC097] rounded-lg transition-colors flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
                               >
                                 {addedFeedbackId === sub.id ? (
                                   <>
@@ -2236,8 +2236,8 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                 </div>
 
                 {otherStrengthBrands.length > 0 && (
-                  <div className="p-4 bg-slate-50 border-t border-slate-200">
-                    <div className="text-xs font-semibold text-slate-700 mb-2">
+                  <div className="p-4 bg-[#0E241E] border-t border-emerald-800/50">
+                    <div className="text-xs font-semibold text-emerald-100 mb-2">
                       একই জেনেরিকের অন্যান্য উপলব্ধ ডোজ (Available Dosages):
                     </div>
                     <div className="flex flex-wrap gap-2">
@@ -2246,7 +2246,7 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                           key={ob.id}
                           type="button"
                           onClick={() => setActiveMedicineId(ob.id)}
-                          className="px-2.5 py-1 text-xs bg-white border border-slate-200 hover:border-teal-600 rounded text-slate-700 font-medium transition-colors cursor-pointer"
+                          className="px-2.5 py-1 text-xs bg-[#0A1915] border border-emerald-800/60 hover:border-[#24CFA4] rounded-lg text-emerald-100 font-medium transition-colors cursor-pointer font-mono tabular-nums"
                         >
                           {ob.brandName} {ob.strength} — ৳{ob.unitPrice.toFixed(2)}
                         </button>
@@ -2263,10 +2263,10 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
 
       {/* Modal to Add or Edit Medicine & Change Purchase/Selling Price */}
       {showMedModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-lg max-w-xl w-full p-6 shadow-xl max-h-[92vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
-              <h3 className="text-base font-bold text-slate-900">
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-[#112620] border border-emerald-800/60 rounded-2xl max-w-xl w-full p-5 sm:p-6 shadow-2xl max-h-[92vh] overflow-y-auto">
+            <div className="flex items-center justify-between pb-3 border-b border-emerald-800/50">
+              <h3 className="text-base font-bold text-white">
                 {editingMed
                   ? `${editingMed.brandName} (${editingMed.strength})-এর ক্রয় মূল্য ও বিক্রয় মূল্য পরিবর্তন করুন`
                   : 'নতুন ওষুধ ও ক্রয়-বিক্রয় মূল্য তালিকা যুক্ত করুন'}
@@ -2274,18 +2274,18 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
               <button
                 type="button"
                 onClick={() => setShowMedModal(false)}
-                className="text-xs font-medium text-slate-500 hover:text-slate-900 cursor-pointer"
+                className="text-xs font-medium text-emerald-300/75 hover:text-white cursor-pointer"
               >
                 বন্ধ করুন ✕
               </button>
             </div>
 
             {editingMed && (
-              <div className="mt-3 p-2.5 bg-teal-50 border border-teal-200 rounded text-xs text-teal-950 space-y-1">
+              <div className="mt-3 p-3 bg-[#0E241E] border border-emerald-700/60 rounded-xl text-xs text-emerald-100 space-y-1">
                 <div>
-                  <strong>মূল ডাটাবেস প্রোডাক্ট সুরক্ষা:</strong> ডাটাবেসে থাকা মূল প্রোডাক্ট ডিলিট করা যাবে না, তবে এর <strong>ক্রয় মূল্য (Purchase Price)</strong> এবং <strong>বিক্রয় মূল্য (Selling Price / MRP)</strong> যেকোনো সময় পরিবর্তন করে সংরক্ষণ করা যাবে।
+                  <strong className="text-[#45EBBE]">মূল ডাটাবেস প্রোডাক্ট সুরক্ষা:</strong> ডাটাবেসে থাকা মূল প্রোডাক্ট ডিলিট করা যাবে না, তবে এর <strong>ক্রয় মূল্য (Purchase Price)</strong> এবং <strong>বিক্রয় মূল্য (Selling Price / MRP)</strong> যেকোনো সময় পরিবর্তন করে সংরক্ষণ করা যাবে।
                 </div>
-                <div className="font-mono text-[11px] text-teal-800">
+                <div className="font-mono tabular-nums text-[11px] text-[#45EBBE]">
                   বর্তমান ক্রয় মূল্য: <strong>৳{getMedPurchasePrice(editingMed).toFixed(2)}</strong> · বর্তমান বিক্রয় মূল্য: <strong>৳{editingMed.unitPrice.toFixed(2)}</strong>
                 </div>
               </div>
@@ -2296,7 +2296,7 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                 {/* Brand Name Searchable & Selectable */}
                 <div className="relative">
                   <div className="flex items-center justify-between mb-1">
-                    <label className="text-xs font-medium text-slate-700">
+                    <label className="text-xs font-medium text-emerald-200">
                       ব্র্যান্ডের নাম (Medicine Name) *
                     </label>
                     <button
@@ -2306,7 +2306,7 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                         setShowModalGenericList(false);
                         setShowModalCompanyList(false);
                       }}
-                      className="text-[11px] font-semibold text-teal-700 hover:underline flex items-center gap-0.5 cursor-pointer"
+                      className="text-[11px] font-semibold text-[#45EBBE] hover:underline flex items-center gap-0.5 cursor-pointer"
                     >
                       লিস্ট দেখুন <ChevronDown className="w-3 h-3" />
                     </button>
@@ -2326,18 +2326,18 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                         setShowModalBrandList(true);
                       }}
                       placeholder="ঔষধের নাম সার্চ বা সিলেক্ট করুন..."
-                      className="w-full pl-3 pr-8 py-2 text-sm border border-slate-200 rounded-md"
+                      className="w-full pl-3 pr-8 py-2 text-sm text-white bg-[#0A1915] border border-emerald-800/60 rounded-lg focus:border-[#24CFA4] focus:outline-none placeholder-emerald-300/40"
                     />
                     <button
                       type="button"
                       onClick={() => setShowModalBrandList((v) => !v)}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-emerald-300/60 hover:text-white cursor-pointer"
                     >
                       <ChevronDown className="w-4 h-4" />
                     </button>
                   </div>
                   {showModalBrandList && (
-                    <div className="absolute z-30 left-0 right-0 mt-1 bg-white border border-slate-300 rounded-md shadow-lg max-h-48 overflow-y-auto divide-y divide-slate-100">
+                    <div className="absolute z-30 left-0 right-0 mt-1 bg-[#0A1915] border border-emerald-700/60 rounded-lg shadow-2xl max-h-48 overflow-y-auto divide-y divide-emerald-800/40">
                       {modalBrandMatches.map((m) => (
                         <button
                           key={m.id}
@@ -2358,15 +2358,15 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                             setModalVariants(Array.isArray(m.variants) ? m.variants.map((vr) => ({ ...vr })) : []);
                             setShowModalBrandList(false);
                           }}
-                          className="w-full text-left px-3 py-1.5 text-xs hover:bg-teal-50 flex items-center justify-between cursor-pointer"
+                          className="w-full text-left px-3 py-1.5 text-xs hover:bg-[#153D32] flex items-center justify-between cursor-pointer"
                         >
                           <div>
-                            <div className="font-bold text-slate-900">
-                              {m.brandName} <span className="font-normal text-slate-500">{m.strength}</span>
+                            <div className="font-bold text-white">
+                              {m.brandName} <span className="font-normal text-emerald-300/75">{m.strength}</span>
                             </div>
-                            <div className="text-[11px] text-slate-500">{m.genericName} · {m.companyName}</div>
+                            <div className="text-[11px] text-emerald-300/70">{m.genericName} · {m.companyName}</div>
                           </div>
-                          <span className="font-mono text-teal-700 font-semibold">
+                          <span className="font-mono tabular-nums text-[#45EBBE] font-semibold">
                             ক্রয় ৳{getMedPurchasePrice(m).toFixed(2)} | বিক্রয় ৳{m.unitPrice.toFixed(2)}
                           </span>
                         </button>
@@ -2378,7 +2378,7 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                 {/* Generic Name Searchable & Selectable */}
                 <div className="relative">
                   <div className="flex items-center justify-between mb-1">
-                    <label className="text-xs font-medium text-slate-700">
+                    <label className="text-xs font-medium text-emerald-200">
                       জেনেরিক নাম (Generic Name) *
                     </label>
                     <button
@@ -2388,7 +2388,7 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                         setShowModalBrandList(false);
                         setShowModalCompanyList(false);
                       }}
-                      className="text-[11px] font-semibold text-teal-700 hover:underline flex items-center gap-0.5 cursor-pointer"
+                      className="text-[11px] font-semibold text-[#45EBBE] hover:underline flex items-center gap-0.5 cursor-pointer"
                     >
                       লিস্ট দেখুন <ChevronDown className="w-3 h-3" />
                     </button>
@@ -2408,18 +2408,18 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                         setShowModalGenericList(true);
                       }}
                       placeholder="জেনেরিক নাম সার্চ বা সিলেক্ট করুন..."
-                      className="w-full pl-3 pr-8 py-2 text-sm border border-slate-200 rounded-md"
+                      className="w-full pl-3 pr-8 py-2 text-sm text-white bg-[#0A1915] border border-emerald-800/60 rounded-lg focus:border-[#24CFA4] focus:outline-none placeholder-emerald-300/40"
                     />
                     <button
                       type="button"
                       onClick={() => setShowModalGenericList((v) => !v)}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-emerald-300/60 hover:text-white cursor-pointer"
                     >
                       <ChevronDown className="w-4 h-4" />
                     </button>
                   </div>
                   {showModalGenericList && (
-                    <div className="absolute z-30 left-0 right-0 mt-1 bg-white border border-slate-300 rounded-md shadow-lg max-h-48 overflow-y-auto divide-y divide-slate-100">
+                    <div className="absolute z-30 left-0 right-0 mt-1 bg-[#0A1915] border border-emerald-700/60 rounded-lg shadow-2xl max-h-48 overflow-y-auto divide-y divide-emerald-800/40">
                       {modalGenericMatches.map((g) => (
                         <button
                           key={g.id}
@@ -2430,10 +2430,10 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                             setMedIndication(g.indication);
                             setShowModalGenericList(false);
                           }}
-                          className="w-full text-left px-3 py-1.5 text-xs hover:bg-teal-50 cursor-pointer"
+                          className="w-full text-left px-3 py-1.5 text-xs hover:bg-[#153D32] cursor-pointer"
                         >
-                          <div className="font-semibold text-slate-900">{g.genericName}</div>
-                          <div className="text-[11px] text-slate-500">{g.therapeuticClass}</div>
+                          <div className="font-semibold text-white">{g.genericName}</div>
+                          <div className="text-[11px] text-emerald-300/70">{g.therapeuticClass}</div>
                         </button>
                       ))}
                     </div>
@@ -2445,7 +2445,7 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                 {/* Company Name Searchable & Selectable */}
                 <div className="relative">
                   <div className="flex items-center justify-between mb-1">
-                    <label className="text-xs font-medium text-slate-700">
+                    <label className="text-xs font-medium text-emerald-200">
                       প্রস্তুতকারক কোম্পানি (Company Name) *
                     </label>
                     <button
@@ -2455,7 +2455,7 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                         setShowModalBrandList(false);
                         setShowModalGenericList(false);
                       }}
-                      className="text-[11px] font-semibold text-teal-700 hover:underline flex items-center gap-0.5 cursor-pointer"
+                      className="text-[11px] font-semibold text-[#45EBBE] hover:underline flex items-center gap-0.5 cursor-pointer"
                     >
                       ২৫০+ কোম্পানি লিস্ট <ChevronDown className="w-3 h-3" />
                     </button>
@@ -2475,18 +2475,18 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                         setShowModalCompanyList(true);
                       }}
                       placeholder="কোম্পানির নাম সার্চ বা সিলেক্ট করুন..."
-                      className="w-full pl-3 pr-8 py-2 text-sm border border-slate-200 rounded-md"
+                      className="w-full pl-3 pr-8 py-2 text-sm text-white bg-[#0A1915] border border-emerald-800/60 rounded-lg focus:border-[#24CFA4] focus:outline-none placeholder-emerald-300/40"
                     />
                     <button
                       type="button"
                       onClick={() => setShowModalCompanyList((v) => !v)}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-emerald-300/60 hover:text-white cursor-pointer"
                     >
                       <ChevronDown className="w-4 h-4" />
                     </button>
                   </div>
                   {showModalCompanyList && (
-                    <div className="absolute z-30 left-0 right-0 mt-1 bg-white border border-slate-300 rounded-md shadow-lg max-h-52 overflow-y-auto divide-y divide-slate-100">
+                    <div className="absolute z-30 left-0 right-0 mt-1 bg-[#0A1915] border border-emerald-700/60 rounded-lg shadow-2xl max-h-52 overflow-y-auto divide-y divide-emerald-800/40">
                       {modalCompanyMatches.map((c) => (
                         <button
                           key={c}
@@ -2495,19 +2495,19 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                             setMedCompany(c);
                             setShowModalCompanyList(false);
                           }}
-                          className={`w-full text-left px-3 py-1.5 text-xs hover:bg-teal-50 flex items-center justify-between cursor-pointer ${
-                            medCompany === c ? 'bg-teal-50 font-bold text-teal-900' : 'text-slate-800'
+                          className={`w-full text-left px-3 py-1.5 text-xs hover:bg-[#153D32] flex items-center justify-between cursor-pointer ${
+                            medCompany === c ? 'bg-[#153D32] font-bold text-[#45EBBE]' : 'text-emerald-100'
                           }`}
                         >
                           <span>{c}</span>
-                          {medCompany === c && <Check className="w-3.5 h-3.5 text-teal-700 shrink-0" />}
+                          {medCompany === c && <Check className="w-3.5 h-3.5 text-[#45EBBE] shrink-0" />}
                         </button>
                       ))}
                     </div>
                   )}
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                  <label className="block text-xs font-medium text-emerald-200 mb-1">
                     উপলব্ধ ডোজ / মাত্রা (mg / ml) *
                   </label>
                   <input
@@ -2516,15 +2516,15 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                     value={medStrength}
                     onChange={(e) => handleModalStrengthChange(e.target.value)}
                     placeholder="যেমন: 500 mg / 60 ml / 250 mg"
-                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-md"
+                    className="w-full px-3 py-2 text-sm text-white bg-[#0A1915] border border-emerald-800/60 rounded-lg focus:border-[#24CFA4] focus:outline-none"
                   />
                 </div>
               </div>
 
               {/* Medicine-Specific Variants or Fallback Strength Chips in Modal */}
               {modalBrandVariants.length > 0 ? (
-                <div className="p-2.5 bg-teal-50/60 border border-teal-200 rounded-md space-y-1.5">
-                  <div className="text-[11px] font-semibold text-teal-900">
+                <div className="p-2.5 bg-[#0E241E] border border-emerald-800/50 rounded-xl space-y-1.5">
+                  <div className="text-[11px] font-semibold text-[#45EBBE]">
                     {medBrand}-এর উপলব্ধ প্রকারভেদ ({modalBrandVariants.length}টি) — সিলেক্ট করলে সঠিক ফর্ম, মাত্রা ও ক্রয়-বিক্রয় দাম বসে যাবে:
                   </div>
                   <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto pr-1">
@@ -2551,10 +2551,10 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                             setMedClass(v.therapeuticClass);
                             setMedIndication(v.indication);
                           }}
-                          className={`px-2 py-1 text-[11px] rounded border transition-colors cursor-pointer ${
+                          className={`px-2 py-1 text-[11px] rounded-lg border transition-colors cursor-pointer font-mono tabular-nums ${
                             active
-                              ? 'bg-teal-700 text-white border-teal-700 font-bold'
-                              : 'bg-white text-slate-700 border-slate-200 hover:border-teal-500'
+                              ? 'bg-[#24CFA4] text-[#042A21] border-[#24CFA4] font-extrabold'
+                              : 'bg-[#0A1915] text-emerald-100 border-emerald-800/60 hover:border-[#24CFA4]'
                           }`}
                         >
                           {formatBrandVariantLabel(v, medBrand)} (ক্রয় ৳{getMedPurchasePrice(v).toFixed(2)} | বিক্রয় ৳{v.unitPrice.toFixed(2)})
@@ -2564,8 +2564,8 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                   </div>
                 </div>
               ) : (
-                <div className="p-2.5 bg-teal-50/60 border border-teal-200 rounded-md space-y-1.5">
-                  <div className="text-[11px] font-semibold text-teal-900">
+                <div className="p-2.5 bg-[#0E241E] border border-emerald-800/50 rounded-xl space-y-1.5">
+                  <div className="text-[11px] font-semibold text-[#45EBBE]">
                     {modalFormMeta.shortCode} এর মাত্রা (mg / ml) সিলেক্ট করলে সে অনুপাতে দাম অটো-সেট হবে:
                   </div>
                   <div className="flex flex-wrap gap-1">
@@ -2584,10 +2584,10 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                           key={sOpt}
                           type="button"
                           onClick={() => handleModalStrengthChange(sOpt)}
-                          className={`px-2 py-0.5 text-[11px] font-mono rounded border transition-colors cursor-pointer ${
+                          className={`px-2 py-0.5 text-[11px] font-mono rounded-lg border transition-colors cursor-pointer ${
                             active
-                              ? 'bg-teal-700 text-white border-teal-700 font-bold'
-                              : 'bg-white text-slate-700 border-slate-200 hover:border-teal-500'
+                              ? 'bg-[#24CFA4] text-[#042A21] border-[#24CFA4] font-extrabold'
+                              : 'bg-[#0A1915] text-emerald-100 border-emerald-800/60 hover:border-[#24CFA4]'
                           }`}
                         >
                           {sOpt} (৳{pCalc.unitPrice.toFixed(2)})
@@ -2600,7 +2600,7 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                  <label className="block text-xs font-medium text-emerald-200 mb-1">
                     ওষুধের ধরন / ফর্ম *
                   </label>
                   <select
@@ -2623,7 +2623,7 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                         handleModalFormChange(nextForm);
                       }
                     }}
-                    className="w-full px-2.5 py-2 text-sm border border-slate-200 rounded-md bg-white"
+                    className="w-full px-2.5 py-2 text-sm text-white border border-emerald-800/60 rounded-lg bg-[#0A1915] focus:border-[#24CFA4] focus:outline-none"
                   >
                     {modalBrandVariants.length > 0 ? (
                       <>
@@ -2655,22 +2655,22 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                  <label className="block text-xs font-medium text-emerald-200 mb-1">
                     প্যাক সাইজ (Pack Size)
                   </label>
                   <input
                     type="text"
                     value={medPackSize}
                     onChange={(e) => setMedPackSize(e.target.value)}
-                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-md"
+                    className="w-full px-3 py-2 text-sm text-white bg-[#0A1915] border border-emerald-800/60 rounded-lg focus:border-[#24CFA4] focus:outline-none"
                   />
                 </div>
               </div>
 
               {/* Purchase Price & Selling Price Editing Box */}
-              <div className="p-3 bg-slate-50 border border-slate-200 rounded-md space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-slate-900">
+              <div className="p-3.5 bg-[#0E241E] border border-emerald-800/50 rounded-xl space-y-2.5">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="text-xs font-bold text-white">
                     প্রোডাক্টের ক্রয় মূল্য এবং বিক্রয় মূল্য (পরিবর্তনযোগ্য)
                   </span>
                   <button
@@ -2681,7 +2681,7 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                         setMedPurchasePrice((sell * 0.88).toFixed(2));
                       }
                     }}
-                    className="text-[11px] font-semibold text-indigo-700 hover:underline cursor-pointer"
+                    className="text-[11px] font-semibold text-sky-300 hover:underline cursor-pointer"
                   >
                     বিক্রয় মূল্যের ৮৮% অটো-ক্রয়মূল্য বসাও
                   </button>
@@ -2689,7 +2689,7 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
-                    <label className="block text-xs font-semibold text-indigo-900 mb-1">
+                    <label className="block text-xs font-semibold text-sky-300 mb-1">
                       প্রতি {getUnitLabelForForm(medForm)} ক্রয় মূল্য (৳) *
                     </label>
                     <input
@@ -2699,11 +2699,11 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                       required
                       value={medPurchasePrice}
                       onChange={(e) => setMedPurchasePrice(e.target.value)}
-                      className="w-full px-3 py-2 text-sm font-mono font-bold text-indigo-900 bg-white border border-indigo-300 rounded-md focus:border-indigo-600 focus:outline-none"
+                      className="w-full px-3 py-2 text-sm font-mono tabular-nums font-bold text-sky-200 bg-[#0A1915] border border-sky-700/60 rounded-lg focus:border-sky-400 focus:outline-none"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-teal-900 mb-1">
+                    <label className="block text-xs font-semibold text-[#45EBBE] mb-1">
                       প্রতি {getUnitLabelForForm(medForm)} বিক্রয় মূল্য (৳) *
                     </label>
                     <input
@@ -2719,11 +2719,11 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                           setMedStripPrice(formatCleanMoney(val * modalFormMeta.defaultUnitsPerStrip));
                         }
                       }}
-                      className="w-full px-3 py-2 text-sm font-mono font-bold text-teal-900 bg-white border border-teal-300 rounded-md focus:border-teal-600 focus:outline-none"
+                      className="w-full px-3 py-2 text-sm font-mono tabular-nums font-bold text-[#45EBBE] bg-[#0A1915] border border-emerald-700/60 rounded-lg focus:border-[#24CFA4] focus:outline-none"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                    <label className="block text-xs font-medium text-emerald-200 mb-1">
                       প্রতি {modalFormMeta.packLabelBn} বিক্রয় মূল্য (৳) *
                     </label>
                     <input
@@ -2733,21 +2733,21 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                       required
                       value={medStripPrice}
                       onChange={(e) => setMedStripPrice(e.target.value)}
-                      className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-md"
+                      className="w-full px-3 py-2 text-sm font-mono tabular-nums text-white bg-[#0A1915] border border-emerald-800/60 rounded-lg focus:border-[#24CFA4] focus:outline-none"
                     />
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between text-xs font-mono pt-1 text-slate-700">
+                <div className="flex flex-wrap items-center justify-between text-xs font-mono tabular-nums pt-1 text-emerald-200/80">
                   <span>
-                    ক্রয় মূল্য: <strong className="text-indigo-800">৳{(parseFloat(medPurchasePrice) || 0).toFixed(2)}</strong>
+                    ক্রয় মূল্য: <strong className="text-sky-300">৳{(parseFloat(medPurchasePrice) || 0).toFixed(2)}</strong>
                   </span>
                   <span>
-                    বিক্রয় মূল্য: <strong className="text-teal-800">৳{(parseFloat(medUnitPrice) || 0).toFixed(2)}</strong>
+                    বিক্রয় মূল্য: <strong className="text-[#45EBBE]">৳{(parseFloat(medUnitPrice) || 0).toFixed(2)}</strong>
                   </span>
                   <span>
                     প্রতি এককে লাভ:{' '}
-                    <strong className="text-emerald-700">
+                    <strong className="text-[#45EBBE]">
                       ৳{Math.max(0, (parseFloat(medUnitPrice) || 0) - (parseFloat(medPurchasePrice) || 0)).toFixed(2)}
                     </strong>
                   </span>
@@ -2755,33 +2755,33 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
+                <label className="block text-xs font-medium text-emerald-200 mb-1">
                   ব্যবহার ও নির্দেশনা (Indication)
                 </label>
                 <input
                   type="text"
                   value={medIndication}
                   onChange={(e) => setMedIndication(e.target.value)}
-                  className="w-full px-3 py-2 text-sm border border-slate-200 rounded-md"
+                  className="w-full px-3 py-2 text-sm text-white bg-[#0A1915] border border-emerald-800/60 rounded-lg focus:border-[#24CFA4] focus:outline-none"
                 />
               </div>
 
-              {/* Variants Management Section: Attach DB medicines OR add custom variants under single parent name */}
-              <div className="p-3.5 bg-emerald-50/60 border border-emerald-200 rounded-lg space-y-3">
+              {/* Variants Management Section */}
+              <div className="p-3.5 bg-[#0E241E] border border-emerald-700/60 rounded-xl space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <div className="text-xs font-bold text-emerald-950 flex items-center gap-1.5">
-                      <Layers className="w-4 h-4 text-emerald-700" />
+                    <div className="text-xs font-bold text-[#45EBBE] flex items-center gap-1.5">
+                      <Layers className="w-4 h-4 text-[#45EBBE]" />
                       <span>ভ্যারিয়েন্ট ব্যবস্থাপনা (ডাটাবেসে &quot;{medBrand || 'মূল নাম'}&quot; নামে সংরক্ষণ হবে)</span>
                     </div>
-                    <p className="text-[11px] text-emerald-800 mt-0.5">
+                    <p className="text-[11px] text-emerald-300/75 mt-0.5">
                       এখানে যুক্ত প্রতিটি ভ্যারিয়েন্ট (যেমন: {medBrand || 'Seclo'} 20, {medBrand || 'Seclo'} 40, {medBrand || 'Seclo'} MUPS 20) ইনভয়েসে সার্চ করলে আলাদা নামে দেখাবে।
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={handleAddCustomVariantRow}
-                    className="px-2.5 py-1 text-[11px] font-bold text-emerald-900 bg-white hover:bg-emerald-100 border border-emerald-300 rounded-md flex items-center gap-1 cursor-pointer shadow-2xs"
+                    className="px-2.5 py-1 text-[11px] font-bold text-[#45EBBE] bg-[#153D32] hover:bg-[#1B4E40] border border-emerald-700/60 rounded-lg flex items-center gap-1 cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>কাস্টম ভ্যারিয়েন্ট যোগ করুন</span>
@@ -2789,24 +2789,24 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                 </div>
 
                 {/* Attach existing medicine from database as a variant */}
-                <div className="bg-white p-2.5 rounded-md border border-emerald-200/80 space-y-2">
-                  <label className="block text-[11px] font-bold text-slate-800">
+                <div className="bg-[#0A1915] p-2.5 rounded-lg border border-emerald-800/60 space-y-2">
+                  <label className="block text-[11px] font-bold text-emerald-100">
                     ডাটাবেস এ থাকা অন্য ঔষধ ভ্যারিয়েন্ট হিসেবে যুক্ত করুন (যেমন: Seclo 40, Seclo MUPS 20):
                   </label>
                   <div className="relative">
-                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <Search className="w-3.5 h-3.5 text-emerald-400/60 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
                       type="text"
                       value={variantDbSearch}
                       onChange={(e) => setVariantDbSearch(e.target.value)}
                       placeholder="ডাটাবেস থেকে ঔষধ সার্চ করুন (নাম, মাত্রা বা জেনেরিক)..."
-                      className="w-full pl-8 pr-7 py-1.5 text-xs border border-slate-300 rounded focus:border-emerald-600 focus:outline-none"
+                      className="w-full pl-8 pr-7 py-1.5 text-xs text-white bg-[#112620] border border-emerald-800/60 rounded-lg focus:border-[#24CFA4] focus:outline-none placeholder-emerald-300/40"
                     />
                     {variantDbSearch && (
                       <button
                         type="button"
                         onClick={() => setVariantDbSearch('')}
-                        className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                        className="absolute right-2 top-1/2 -translate-y-1/2 text-emerald-300/60 hover:text-white cursor-pointer"
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
@@ -2814,7 +2814,7 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                   </div>
 
                   {variantDbMatches.length > 0 && (
-                    <div className="max-h-40 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded">
+                    <div className="max-h-40 overflow-y-auto divide-y divide-emerald-800/40 border border-emerald-800/50 rounded-lg">
                       {variantDbMatches.map((dbMed) => {
                         const suggestedVarName = buildDefaultVariantName(dbMed);
                         const alreadyAdded = modalVariants.some(
@@ -2825,16 +2825,16 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                         return (
                           <div
                             key={dbMed.id}
-                            className="px-2.5 py-1.5 flex items-center justify-between gap-2 text-xs hover:bg-emerald-50/50"
+                            className="px-2.5 py-1.5 flex items-center justify-between gap-2 text-xs hover:bg-[#153D32]/60"
                           >
                             <div className="min-w-0">
-                              <div className="font-bold text-slate-900 truncate">
+                              <div className="font-bold text-white truncate">
                                 {suggestedVarName}{' '}
-                                <span className="font-normal text-slate-500">
+                                <span className="font-normal text-emerald-300/75">
                                   ({dbMed.dosageForm} · {dbMed.strength})
                                 </span>
                               </div>
-                              <div className="text-[10px] text-slate-500 truncate">
+                              <div className="text-[10px] text-emerald-300/70 truncate font-mono tabular-nums">
                                 {dbMed.genericName} · {dbMed.companyName} · ক্রয় ৳{getMedPurchasePrice(dbMed).toFixed(2)} | বিক্রয় ৳{dbMed.unitPrice.toFixed(2)}
                               </div>
                             </div>
@@ -2842,10 +2842,10 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                               type="button"
                               disabled={alreadyAdded}
                               onClick={() => handleAttachDbMedicineAsVariant(dbMed)}
-                              className={`px-2 py-1 text-[11px] font-bold rounded shrink-0 cursor-pointer ${
+                              className={`px-2 py-1 text-[11px] font-bold rounded-lg shrink-0 cursor-pointer ${
                                 alreadyAdded
-                                  ? 'bg-emerald-100 text-emerald-800 border border-emerald-200 cursor-default'
-                                  : 'bg-emerald-700 hover:bg-emerald-800 text-white'
+                                  ? 'bg-[#153D32] text-[#45EBBE] border border-emerald-700/60 cursor-default'
+                                  : 'bg-[#24CFA4] hover:bg-[#1EC097] text-[#042A21]'
                               }`}
                             >
                               {alreadyAdded ? 'যুক্ত আছে ✓' : '+ যুক্ত করুন'}
@@ -2860,17 +2860,17 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                 {/* Editable List of Attached / Custom Variants */}
                 {modalVariants.length > 0 && (
                   <div className="space-y-2">
-                    <div className="text-[11px] font-bold text-emerald-900">
+                    <div className="text-[11px] font-bold text-[#45EBBE]">
                       সংরক্ষিত ভ্যারিয়েন্ট তালিকা ({modalVariants.length}টি — ইনভয়েসে এই নামগুলোতে সার্চ হবে):
                     </div>
                     <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
                       {modalVariants.map((v, idx) => (
                         <div
                           key={v.id}
-                          className="p-2.5 bg-white border border-emerald-200 rounded-md space-y-2 text-xs"
+                          className="p-2.5 bg-[#0A1915] border border-emerald-800/60 rounded-lg space-y-2 text-xs"
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-[11px] font-bold text-emerald-800">
+                            <span className="text-[11px] font-bold text-[#45EBBE]">
                               ভ্যারিয়েন্ট #{idx + 1}
                               {v.sourceMedicineId ? ' (ডাটাবেস থেকে যুক্ত)' : ' (কাস্টম)'}
                             </span>
@@ -2879,7 +2879,7 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                               onClick={() =>
                                 setModalVariants((prev) => prev.filter((item) => item.id !== v.id))
                               }
-                              className="text-[11px] text-red-600 hover:underline flex items-center gap-0.5 cursor-pointer"
+                              className="text-[11px] text-rose-400 hover:underline flex items-center gap-0.5 cursor-pointer"
                             >
                               <Trash2 className="w-3 h-3" /> মুছুন
                             </button>
@@ -2887,7 +2887,7 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
 
                           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                             <div>
-                              <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
+                              <label className="block text-[10px] font-semibold text-emerald-300/75 mb-0.5">
                                 ভ্যারিয়েন্ট নাম (ইনভয়েস সার্চ নাম) *
                               </label>
                               <input
@@ -2902,11 +2902,11 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                                   );
                                 }}
                                 placeholder="যেমন: Seclo 20 / Seclo MUPS 20"
-                                className="w-full px-2 py-1 text-xs font-bold text-slate-900 border border-slate-300 rounded"
+                                className="w-full px-2 py-1 text-xs font-bold text-white bg-[#112620] border border-emerald-800/60 rounded"
                               />
                             </div>
                             <div>
-                              <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
+                              <label className="block text-[10px] font-semibold text-emerald-300/75 mb-0.5">
                                 ধরণ (Form)
                               </label>
                               <select
@@ -2919,7 +2919,7 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                                     )
                                   );
                                 }}
-                                className="w-full px-2 py-1 text-xs border border-slate-300 rounded bg-white"
+                                className="w-full px-2 py-1 text-xs text-white border border-emerald-800/60 rounded bg-[#112620]"
                               >
                                 {DOSAGE_FORM_OPTIONS.map((o) => (
                                   <option key={o.value} value={o.value}>
@@ -2929,7 +2929,7 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                               </select>
                             </div>
                             <div>
-                              <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
+                              <label className="block text-[10px] font-semibold text-emerald-300/75 mb-0.5">
                                 মাত্রা (Strength)
                               </label>
                               <input
@@ -2944,14 +2944,14 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                                   );
                                 }}
                                 placeholder="20 mg / 40 mg"
-                                className="w-full px-2 py-1 text-xs border border-slate-300 rounded"
+                                className="w-full px-2 py-1 text-xs text-white bg-[#112620] border border-emerald-800/60 rounded"
                               />
                             </div>
                           </div>
 
                           <div className="grid grid-cols-3 gap-2">
                             <div>
-                              <label className="block text-[10px] font-semibold text-indigo-800 mb-0.5">
+                              <label className="block text-[10px] font-semibold text-sky-300 mb-0.5">
                                 ক্রয় মূল্য (৳)
                               </label>
                               <input
@@ -2966,11 +2966,11 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                                     )
                                   );
                                 }}
-                                className="w-full px-2 py-1 text-xs font-mono font-bold text-indigo-900 border border-indigo-200 rounded"
+                                className="w-full px-2 py-1 text-xs font-mono tabular-nums font-bold text-sky-200 bg-[#112620] border border-sky-700/60 rounded"
                               />
                             </div>
                             <div>
-                              <label className="block text-[10px] font-semibold text-teal-800 mb-0.5">
+                              <label className="block text-[10px] font-semibold text-[#45EBBE] mb-0.5">
                                 বিক্রয় মূল্য (৳)
                               </label>
                               <input
@@ -2991,11 +2991,11 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                                     )
                                   );
                                 }}
-                                className="w-full px-2 py-1 text-xs font-mono font-bold text-teal-900 border border-teal-200 rounded"
+                                className="w-full px-2 py-1 text-xs font-mono tabular-nums font-bold text-[#45EBBE] bg-[#112620] border border-emerald-700/60 rounded"
                               />
                             </div>
                             <div>
-                              <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
+                              <label className="block text-[10px] font-semibold text-emerald-300/75 mb-0.5">
                                 পাতা দর (৳)
                               </label>
                               <input
@@ -3010,7 +3010,7 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                                     )
                                   );
                                 }}
-                                className="w-full px-2 py-1 text-xs font-mono border border-slate-200 rounded"
+                                className="w-full px-2 py-1 text-xs font-mono tabular-nums text-white bg-[#112620] border border-emerald-800/60 rounded"
                               />
                             </div>
                           </div>
@@ -3021,18 +3021,18 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                 )}
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-emerald-800/50">
                 <button
                   type="button"
                   onClick={() => setShowMedModal(false)}
-                  className="px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-md cursor-pointer"
+                  className="px-4 py-2 text-xs font-semibold text-emerald-100 bg-[#0E241E] hover:bg-[#153D32] border border-emerald-800/60 rounded-xl cursor-pointer"
                 >
                   বাতিল
                 </button>
                 <button
                   type="submit"
                   disabled={submittingMed}
-                  className="px-4 py-2 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-md cursor-pointer disabled:opacity-50"
+                  className="px-4 py-2 text-xs font-extrabold text-[#042A21] bg-[#24CFA4] hover:bg-[#1EC097] rounded-xl cursor-pointer disabled:opacity-50"
                 >
                   {submittingMed ? 'সংরক্ষণ হচ্ছে...' : 'তথ্য ও ভ্যারিয়েন্ট সংরক্ষণ করুন'}
                 </button>
