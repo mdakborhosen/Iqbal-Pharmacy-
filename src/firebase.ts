@@ -20,24 +20,60 @@ import {
   serverTimestamp,
   setDoc,
 } from 'firebase/firestore';
-import firebaseConfig from '../firebase-applet-config.json';
 import { clearInMemoryAuthToken, getAuthHeaders, loginViaServerApi } from './utils/persistentStorage';
+
+interface FirebaseAppletConfig {
+  apiKey?: string;
+  authDomain?: string;
+  projectId?: string;
+  storageBucket?: string;
+  messagingSenderId?: string;
+  appId?: string;
+  measurementId?: string;
+  firestoreDatabaseId?: string;
+}
+
+const localConfigModules = import.meta.glob<{ default: FirebaseAppletConfig }>(
+  '../firebase-applet-config.json',
+  { eager: true }
+);
+const localFileConfig = localConfigModules['../firebase-applet-config.json']?.default;
+
+const firebaseConfig: FirebaseAppletConfig = {
+  apiKey: localFileConfig?.apiKey || import.meta.env.VITE_FIREBASE_API_KEY || '',
+  authDomain: localFileConfig?.authDomain || import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || '',
+  projectId: localFileConfig?.projectId || import.meta.env.VITE_FIREBASE_PROJECT_ID || '',
+  storageBucket: localFileConfig?.storageBucket || import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || '',
+  messagingSenderId:
+    localFileConfig?.messagingSenderId || import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || '',
+  appId: localFileConfig?.appId || import.meta.env.VITE_FIREBASE_APP_ID || '',
+  measurementId: localFileConfig?.measurementId || import.meta.env.VITE_FIREBASE_MEASUREMENT_ID || '',
+  firestoreDatabaseId:
+    localFileConfig?.firestoreDatabaseId || import.meta.env.VITE_FIREBASE_DATABASE_ID || undefined,
+};
 
 const app = initializeApp(firebaseConfig);
 
 function initDb() {
+  const dbId = firebaseConfig.firestoreDatabaseId;
   try {
-    return initializeFirestore(
-      app,
-      {
-        localCache: persistentLocalCache({
-          tabManager: persistentMultipleTabManager(),
-        }),
-      },
-      firebaseConfig.firestoreDatabaseId
-    );
+    return dbId
+      ? initializeFirestore(
+          app,
+          {
+            localCache: persistentLocalCache({
+              tabManager: persistentMultipleTabManager(),
+            }),
+          },
+          dbId
+        )
+      : initializeFirestore(app, {
+          localCache: persistentLocalCache({
+            tabManager: persistentMultipleTabManager(),
+          }),
+        });
   } catch {
-    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+    return dbId ? getFirestore(app, dbId) : getFirestore(app);
   }
 }
 
