@@ -29,7 +29,7 @@ import {
   Package
 } from 'lucide-react';
 import { doc, onSnapshot } from 'firebase/firestore';
-import { db } from '../firebase';
+import { db, isFirebaseConfigured } from '../firebase';
 import { Transaction, ShopProfile, ShopNotice } from '../types';
 import { parseTransactionItemsDetailed } from '../data/bdMedicines';
 import { InvoiceVerificationModal } from './InvoiceVerificationModal';
@@ -402,6 +402,7 @@ export const PublicHealthcarePortal: React.FC<PublicHealthcarePortalProps> = ({
   const [liveNotice, setLiveNotice] = useState<ShopNotice | null>(() => shopProfile?.notice || null);
 
   useEffect(() => {
+    if (!isFirebaseConfigured) return;
     try {
       const unsub = onSnapshot(
         doc(db, 'shop_notices', 'live_announcement'),

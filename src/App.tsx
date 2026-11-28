@@ -125,6 +125,7 @@ import {
   fireAndRaceFirestoreWrite,
   fireAndRaceFirestoreWrites,
   handleFirestoreError,
+  isFirebaseConfigured,
   loadSavedShopCloudSession,
   LOGGED_OUT_FLAG_KEY,
   logOutUser,
@@ -2081,6 +2082,21 @@ export default function App() {
 
   // Auth listener + ShopCloudSession synchronization
   useEffect(() => {
+    if (!isFirebaseConfigured) {
+      const isExplicitlyLoggedOut =
+        typeof window !== 'undefined' &&
+        (localStorage.getItem(LOGGED_OUT_FLAG_KEY) === '1' ||
+          sessionStorage.getItem(EXPLICIT_LOGOUT_KEY) === '1');
+      if (isExplicitlyLoggedOut) {
+        setUser(null);
+        setCloudSession(null);
+      } else {
+        const saved = loadSavedShopCloudSession();
+        setCloudSession(saved || null);
+      }
+      setAuthReady(true);
+      return;
+    }
     const unsub = onAuthStateChanged(auth, async (currUser) => {
       const isExplicitlyLoggedOut =
         typeof window !== 'undefined' &&
@@ -2148,7 +2164,7 @@ export default function App() {
       typeof window !== 'undefined' &&
       (localStorage.getItem(LOGGED_OUT_FLAG_KEY) === '1' ||
         sessionStorage.getItem(EXPLICIT_LOGOUT_KEY) === '1');
-    if (!authReady || user || !cloudSession || isExplicitlyLoggedOut) return;
+    if (!isFirebaseConfigured || !authReady || user || !cloudSession || isExplicitlyLoggedOut) return;
     if (autoSignInAttemptedRef.current) return;
     autoSignInAttemptedRef.current = true;
     signInAnonymously(auth).catch(() => {});
@@ -2158,7 +2174,7 @@ export default function App() {
 
   // Shared Pharmacy Real-Time Firestore Listeners (attached strictly while authenticated with Firebase Auth to an isolated shopId)
   useEffect(() => {
-    if (!authReady || !user || user.isAnonymous || !isCloudLoggedIn || effectiveShopId === 'shop_guest') return;
+    if (!isFirebaseConfigured || !authReady || !user || user.isAnonymous || !isCloudLoggedIn || effectiveShopId === 'shop_guest') return;
     const effectiveOwnerId = user.uid;
     const cleanedCloudKeys = new Set<string>();
 
@@ -3253,7 +3269,7 @@ export default function App() {
     const targetShopId = options?.shopIdOverride || effectiveShopId;
     const targetOwnerUid = user && !user.isAnonymous ? user.uid : effectiveCloudUid;
     try {
-      const canQueryFirestore = Boolean(user && !user.isAnonymous);
+      const canQueryFirestore = Boolean(isFirebaseConfigured && user && !user.isAnonymous);
       const [invSnap, txSnap, custSnap, staffSnap, customMedSnap, supplierSnap, shopDocSnap] = canQueryFirestore
         ? await Promise.all([
             withAsyncTimeout(getDocs(query(collection(db, 'inventory'), where('shopId', '==', targetShopId), where('ownerId', '==', targetOwnerUid))), 4000, null),
@@ -3692,11 +3708,13 @@ export default function App() {
             cleanIdent.toLowerCase(),
           ].filter(Boolean) as string[];
 
-          const keySnaps = await Promise.all(
-            searchDocKeys.map((key) =>
-              withAsyncTimeout(getDoc(doc(db, 'registered_users', key)), 2000, null)
-            )
-          );
+          const keySnaps = isFirebaseConfigured
+            ? await Promise.all(
+                searchDocKeys.map((key) =>
+                  withAsyncTimeout(getDoc(doc(db, 'registered_users', key)), 2000, null)
+                )
+              )
+            : [];
           for (const snap of keySnaps) {
             if (snap && snap.exists()) {
               matchedCloudUser = snap.data() as Record<string, unknown>;
@@ -3708,7 +3726,7 @@ export default function App() {
         const candidateEmail =
           (matchedCloudUser?.email as string | undefined) ||
           (cleanIdent.includes('@') ? cleanIdent.toLowerCase() : null);
-        if (candidateEmail) {
+        if (isFirebaseConfigured && candidateEmail) {
           try {
             const cred = await withAsyncTimeout(
               signInWithEmailAndPassword(auth, candidateEmail, cleanPass),
@@ -3766,7 +3784,9 @@ export default function App() {
         try {
           const [remoteRegs, fsRegsSnap] = await Promise.all([
             fetchServerShopRegistrations().catch(() => []),
-            withAsyncTimeout(getDocs(collection(db, 'shop_registrations')), 2000, null),
+            isFirebaseConfigured
+              ? withAsyncTimeout(getDocs(collection(db, 'shop_registrations')), 2000, null)
+              : Promise.resolve(null),
           ]);
           const fsRegs: ShopRegistration[] = fsRegsSnap
             ? fsRegsSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ShopRegistration, 'id'>) }))

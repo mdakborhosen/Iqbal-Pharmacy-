@@ -31,6 +31,7 @@ import {
   db,
   fireAndRaceFirestoreWrite,
   fireAndRaceFirestoreWrites,
+  isFirebaseConfigured,
   OperationType,
 } from '../firebase';
 import {
@@ -172,6 +173,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   // Sync notice with Firestore live announcement document
   useEffect(() => {
+    if (!isFirebaseConfigured) return;
     try {
       const unsub = onSnapshot(
         doc(db, 'shop_notices', 'live_announcement'),

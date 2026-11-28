@@ -8,6 +8,8 @@ coverage/
 !.env.example
 pharmacy-persistent-db.json
 .pharmacy-persistent-db.backup.json
+.pharmacy-snapshots.json
 *.backup.json
+*.tmp
 firebase-applet-config.json
 firebase-applet-config.*.json

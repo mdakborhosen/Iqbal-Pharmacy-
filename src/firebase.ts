@@ -52,10 +52,23 @@ const firebaseConfig: FirebaseAppletConfig = {
     localFileConfig?.firestoreDatabaseId || import.meta.env.VITE_FIREBASE_DATABASE_ID || undefined,
 };
 
-const app = initializeApp(firebaseConfig);
+export const isFirebaseConfigured = Boolean(
+  firebaseConfig.apiKey && firebaseConfig.projectId
+);
+
+const effectiveSdkConfig: FirebaseAppletConfig = isFirebaseConfigured
+  ? firebaseConfig
+  : {
+      apiKey: 'offline-local-mode',
+      authDomain: 'localhost',
+      projectId: 'offline-local-mode',
+      appId: '1:000000000000:web:0000000000000000000000',
+    };
+
+const app = initializeApp(effectiveSdkConfig);
 
 function initDb() {
-  const dbId = firebaseConfig.firestoreDatabaseId;
+  const dbId = isFirebaseConfigured ? firebaseConfig.firestoreDatabaseId : undefined;
   try {
     return dbId
       ? initializeFirestore(
@@ -232,6 +245,10 @@ export function fireAndRaceFirestoreWrite(
   path: string | null,
   timeoutMs = 1200
 ): Promise<void> {
+  if (!isFirebaseConfigured) {
+    writePromise.catch(() => {});
+    return Promise.resolve();
+  }
   const effectiveMs =
     typeof navigator !== 'undefined' && navigator.onLine === false
       ? 50
@@ -255,6 +272,10 @@ export function fireAndRaceFirestoreWrites(
   timeoutMs = 1200
 ): Promise<void> {
   if (writes.length === 0) return Promise.resolve();
+  if (!isFirebaseConfigured) {
+    writes.forEach((w) => w.promise.catch(() => {}));
+    return Promise.resolve();
+  }
   const effectiveMs =
     typeof navigator !== 'undefined' && navigator.onLine === false
       ? 50
@@ -293,6 +314,7 @@ function fetchAuthWithTimeout(url: string, options: RequestInit = {}, timeoutMs 
 }
 
 async function testConnection() {
+  if (!isFirebaseConfigured) return;
   try {
     await withAsyncTimeout(getDocFromServer(doc(db, 'test', 'connection')), 3000, null);
   } catch (error) {
@@ -344,7 +366,7 @@ export async function signInShopCloudAccount(params?: {
     operatorRole = u.operatorRole || (u.role === 'owner' || u.roleTitle === 'owner' ? 'owner' : 'staff');
     staffId = u.staffId || u.id || staffId;
     resolvedShopId = u.shopId || '';
-  } else {
+  } else if (isFirebaseConfigured) {
     // 2. Fallback to Firebase Auth email/password verification if backend server was unreachable
     try {
       if (auth.currentUser && auth.currentUser.email !== cleanEmail) {
@@ -367,10 +389,12 @@ export async function signInShopCloudAccount(params?: {
       }
       throw new Error('সার্ভারে লগইন যাচাই করা যায়নি। সঠিক তথ্য দিয়ে পুনরায় চেষ্টা করুন।');
     }
+  } else {
+    throw new Error('সার্ভারে লগইন যাচাই করা যায়নি। সঠিক তথ্য দিয়ে পুনরায় চেষ্টা করুন।');
   }
 
   // Ensure Firebase client has an active connection if needed for Firestore sync
-  if (!auth.currentUser) {
+  if (isFirebaseConfigured && !auth.currentUser) {
     await withAsyncTimeout(signInAnonymously(auth), 1500, null);
   }
 
@@ -443,7 +467,7 @@ export async function registerNewShopOwnerAccount(params: {
     ? `shop_owner_${bd11}`
     : `shop_owner_${safeEmailKey.slice(0, 32)}`;
 
-  if (cleanPhoneDigits) {
+  if (isFirebaseConfigured && cleanPhoneDigits) {
     const snap = await withAsyncTimeout(
       getDoc(doc(db, 'registered_users', `user_phone_${cleanPhoneDigits}`)),
       1200,
@@ -460,7 +484,7 @@ export async function registerNewShopOwnerAccount(params: {
     new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), ms));
 
   let firebaseUid = existingOwnerId;
-  if (!firebaseUid) {
+  if (!firebaseUid && isFirebaseConfigured) {
     try {
       const cred = await Promise.race([
         createUserWithEmailAndPassword(auth, cleanEmail, cleanPassword),
@@ -525,53 +549,55 @@ export async function registerNewShopOwnerAccount(params: {
   }
 
   // Persist sanitized user & staff profile metadata (NO plaintext password) to Firestore
-  try {
-    const userDocData = {
-      ownerId: finalOwnerUid,
-      shopId: targetShopId,
-      staffId: finalStaffId,
-      email: cleanEmail,
-      phone,
-      ownerName: displayName,
-      name: displayName,
-      shopName,
-      hasPassword: true,
-      role: 'owner',
-      roleTitle: 'owner',
-      status: isMasterAccount ? 'approved' : 'pending_approval',
-      isApproved: isMasterAccount,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-      updatedAtMs: Date.now(),
-    };
+  if (isFirebaseConfigured) {
+    try {
+      const userDocData = {
+        ownerId: finalOwnerUid,
+        shopId: targetShopId,
+        staffId: finalStaffId,
+        email: cleanEmail,
+        phone,
+        ownerName: displayName,
+        name: displayName,
+        shopName,
+        hasPassword: true,
+        role: 'owner',
+        roleTitle: 'owner',
+        status: isMasterAccount ? 'approved' : 'pending_approval',
+        isApproved: isMasterAccount,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+        updatedAtMs: Date.now(),
+      };
 
-    const staffDocData = {
-      id: finalStaffId,
-      shopId: targetShopId,
-      ownerId: finalOwnerUid,
-      name: isMasterAccount ? 'Owner' : displayName,
-      roleTitle: 'owner',
-      isMandatoryOwner: true,
-      phone,
-      email: cleanEmail,
-      hasPassword: true,
-      shift: 'সারাদিন (মূল তত্ত্বাবধান)',
-      counterName: 'কাউন্টার ১ (Owner)',
-      active: true,
-      updatedAtMs: Date.now(),
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    };
+      const staffDocData = {
+        id: finalStaffId,
+        shopId: targetShopId,
+        ownerId: finalOwnerUid,
+        name: isMasterAccount ? 'Owner' : displayName,
+        roleTitle: 'owner',
+        isMandatoryOwner: true,
+        phone,
+        email: cleanEmail,
+        hasPassword: true,
+        shift: 'সারাদিন (মূল তত্ত্বাবধান)',
+        counterName: 'কাউন্টার ১ (Owner)',
+        active: true,
+        updatedAtMs: Date.now(),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
 
-    const writePromises: Promise<any>[] = [];
-    if (cleanPhoneDigits) {
-      writePromises.push(setDoc(doc(db, 'registered_users', `user_phone_${cleanPhoneDigits}`), userDocData, { merge: true }));
+      const writePromises: Promise<any>[] = [];
+      if (cleanPhoneDigits) {
+        writePromises.push(setDoc(doc(db, 'registered_users', `user_phone_${cleanPhoneDigits}`), userDocData, { merge: true }));
+      }
+      writePromises.push(setDoc(doc(db, 'registered_users', `user_email_${safeEmailKey}`), userDocData, { merge: true }));
+      writePromises.push(setDoc(doc(db, 'staff', scopedStaffDocId), staffDocData, { merge: true }));
+      await withAsyncTimeout(Promise.allSettled(writePromises), 1000, null);
+    } catch (cloudErr) {
+      console.warn('Failed to save sanitized metadata to Firestore:', cloudErr);
     }
-    writePromises.push(setDoc(doc(db, 'registered_users', `user_email_${safeEmailKey}`), userDocData, { merge: true }));
-    writePromises.push(setDoc(doc(db, 'staff', scopedStaffDocId), staffDocData, { merge: true }));
-    await withAsyncTimeout(Promise.allSettled(writePromises), 1000, null);
-  } catch (cloudErr) {
-    console.warn('Failed to save sanitized metadata to Firestore:', cloudErr);
   }
 
   const session: ShopCloudSession = {
@@ -588,13 +614,16 @@ export async function registerNewShopOwnerAccount(params: {
 
   if (params.autoSaveSession !== false) {
     saveShopCloudSession(session);
-  } else {
+  } else if (isFirebaseConfigured) {
     await withAsyncTimeout(signOut(auth), 1000, undefined).catch(() => {});
   }
   return session;
 }
 
 export async function signInWithGoogle(): Promise<ShopCloudSession> {
+  if (!isFirebaseConfigured) {
+    throw new Error('Firebase কনফিগারেশন পাওয়া যায়নি। অনুগ্রহ করে মোবাইল নম্বর/ইমেইল ও পাসওয়ার্ড দিয়ে লগইন করুন।');
+  }
   try {
     const res = await signInWithPopup(auth, googleProvider);
     const email = (res.user.email || '').toLowerCase();
@@ -629,7 +658,9 @@ export async function logOutUser() {
   } catch {
     // ignore
   }
-  await withAsyncTimeout(signOut(auth), 1500, undefined);
+  if (isFirebaseConfigured) {
+    await withAsyncTimeout(signOut(auth), 1500, undefined);
+  }
 }
 
 export function sanitizeString(val: string, maxLen: number, fallback = 'N/A'): string {

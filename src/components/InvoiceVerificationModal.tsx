@@ -27,7 +27,7 @@ import {
 import { Transaction } from '../types';
 import { parseTransactionItemsDetailed, formatCleanMoney } from '../data/bdMedicines';
 import { collection, doc, getDoc, getDocs, query, where } from 'firebase/firestore';
-import { db, withAsyncTimeout } from '../firebase';
+import { db, isFirebaseConfigured, withAsyncTimeout } from '../firebase';
 import { fetchServerPharmacyState } from '../utils/persistentStorage';
 
 interface InvoiceVerificationModalProps {
@@ -143,25 +143,26 @@ export const InvoiceVerificationModal: React.FC<InvoiceVerificationModalProps> =
 
       let allFound: Transaction[] = [...localMatches];
 
-      // 2. Query Firestore in parallel with strict timeout if online
-      try {
-        const invQ = query(collection(db, 'transactions'), where('invoiceNo', '==', q));
-        const patQueryPromise =
-          q.startsWith('PAT-') || q.startsWith('pat-') || q.length > 2
-            ? withAsyncTimeout(
-                getDocs(query(collection(db, 'transactions'), where('partyId', '==', q))),
-                3000,
-                null
-              ).catch(() => null)
-            : Promise.resolve(null);
+      // 2. Query Firestore in parallel with strict timeout if online & configured
+      if (isFirebaseConfigured) {
+        try {
+          const invQ = query(collection(db, 'transactions'), where('invoiceNo', '==', q));
+          const patQueryPromise =
+            q.startsWith('PAT-') || q.startsWith('pat-') || q.length > 2
+              ? withAsyncTimeout(
+                  getDocs(query(collection(db, 'transactions'), where('partyId', '==', q))),
+                  3000,
+                  null
+                ).catch(() => null)
+              : Promise.resolve(null);
 
-        const [invSnap, pubDoc, patSnap] = await Promise.all([
-          withAsyncTimeout(getDocs(invQ), 3000, null).catch(() => null),
-          withAsyncTimeout(getDoc(doc(db, 'public_invoices', q.replace(/\//g, '_'))), 3000, null).catch(
-            () => null
-          ),
-          patQueryPromise,
-        ]);
+          const [invSnap, pubDoc, patSnap] = await Promise.all([
+            withAsyncTimeout(getDocs(invQ), 3000, null).catch(() => null),
+            withAsyncTimeout(getDoc(doc(db, 'public_invoices', q.replace(/\//g, '_'))), 3000, null).catch(
+              () => null
+            ),
+            patQueryPromise,
+          ]);
 
         if (invSnap) {
           invSnap.forEach((d) => {
@@ -187,8 +188,9 @@ export const InvoiceVerificationModal: React.FC<InvoiceVerificationModalProps> =
             }
           });
         }
-      } catch (firestoreErr) {
-        console.warn('Firestore invoice search fallback:', firestoreErr);
+        } catch (firestoreErr) {
+          console.warn('Firestore invoice search fallback:', firestoreErr);
+        }
       }
 
       // 3. Fallback to universal backend server state so public verification works on any mobile device
