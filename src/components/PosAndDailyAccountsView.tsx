@@ -1,4 +1,4 @@
-import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import {
   Activity,
@@ -366,18 +366,20 @@ const InvoiceVerificationQrCode: React.FC<{
       });
   }, [invoice, isDense, showPrice]);
 
-  if (!qrUrl) return null;
-
   const displayTotal = invoice.grandTotal ?? invoice.amount ?? 0;
 
   return (
     <div className="flex flex-col items-center justify-center text-center">
       <div className="p-0.5 bg-white border border-slate-300 rounded shadow-2xs">
-        <img
-          src={qrUrl}
-          alt={`QR Verification for ${invoice.invoiceNo}`}
-          className={isDense ? 'w-14 h-14' : 'w-16 h-16'}
-        />
+        {qrUrl ? (
+          <img
+            src={qrUrl}
+            alt={`QR Verification for ${invoice.invoiceNo}`}
+            className={isDense ? 'w-14 h-14' : 'w-16 h-16'}
+          />
+        ) : (
+          <div className={`${isDense ? 'w-14 h-14' : 'w-16 h-16'} bg-slate-100 rounded-xs`} />
+        )}
       </div>
       <div className={`font-mono font-bold text-slate-800 mt-0.5 ${isDense ? 'text-[7.5px]' : 'text-[8.5px]'}`}>
         {showPrice ? 'পেমেন্ট ও বিল যাচাই QR' : 'চালান ও ডেলিভারি যাচাই QR'}
@@ -629,6 +631,15 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
   const [visibleTxCount, setVisibleTxCount] = useState<number>(40);
   const [previewInvoice, setPreviewInvoice] = useState<Transaction | null>(null);
   const [invoicePrintWithPrice, setInvoicePrintWithPrice] = useState<boolean>(true);
+  const a4ViewportRef = useRef<HTMLDivElement | null>(null);
+  const a4SheetRef = useRef<HTMLDivElement | null>(null);
+  const a4InnerRef = useRef<HTMLDivElement | null>(null);
+  const [screenPreviewScale, setScreenPreviewScale] = useState<number>(1);
+  const [a4Fit, setA4Fit] = useState<{ scale: number; widthPx: number; heightPx: number }>({
+    scale: 1,
+    widthPx: 793.7,
+    heightPx: 1120.6,
+  });
 
   useEffect(() => {
     if (preselectedCustomerId) {
@@ -639,10 +650,97 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
   }, [preselectedCustomerId, onClearPreselectedCustomer]);
 
   useEffect(() => {
+    if (previewInvoice) {
+      setInvoicePrintFormat('a4');
+    }
     if (previewInvoice?.selectedSeal) {
       setActiveInvoiceSeal(previewInvoice.selectedSeal);
     }
   }, [previewInvoice]);
+
+  useLayoutEffect(() => {
+    if (!previewInvoice || invoicePrintFormat !== 'a4') return;
+
+    // 210mm x 296.5mm at standard 96 CSS px/inch
+    const A4_W_PX = 793.7;
+    const A4_H_PX = 1120.6;
+
+    const recomputeLayout = () => {
+      const vp = a4ViewportRef.current;
+      if (vp) {
+        const availW = vp.clientWidth;
+        const nextScreenScale = availW > 0 && availW < A4_W_PX ? Math.max(0.25, availW / A4_W_PX) : 1;
+        setScreenPreviewScale((prev) => (Math.abs(prev - nextScreenScale) > 0.005 ? nextScreenScale : prev));
+      }
+
+      const inner = a4InnerRef.current;
+      if (!inner) return;
+
+      // Step 1: Measure natural unscaled height at exact 210mm width
+      inner.style.transform = 'none';
+      inner.style.transformOrigin = 'top left';
+      inner.style.width = `${A4_W_PX}px`;
+      inner.style.minHeight = `${A4_H_PX}px`;
+      inner.style.height = 'auto';
+
+      const naturalH = inner.scrollHeight;
+      let nextScale = 1;
+      let nextW = A4_W_PX;
+      let nextH = A4_H_PX;
+
+      if (naturalH > A4_H_PX + 1) {
+        const s1 = Math.max(0.2, (A4_H_PX - 2) / naturalH);
+        inner.style.width = `${(A4_W_PX / s1).toFixed(2)}px`;
+        inner.style.minHeight = '0px';
+        inner.style.height = 'auto';
+        const widenedH1 = inner.scrollHeight;
+        let s2 = Math.min(1, Math.max(0.2, (A4_H_PX - 2) / widenedH1));
+
+        if (Math.abs(s2 - s1) > 0.008) {
+          inner.style.width = `${(A4_W_PX / s2).toFixed(2)}px`;
+          const widenedH2 = inner.scrollHeight;
+          s2 = Math.min(1, Math.max(0.2, (A4_H_PX - 2) / widenedH2));
+        }
+
+        nextScale = s2;
+        nextW = Number((A4_W_PX / s2).toFixed(2));
+        nextH = Number((A4_H_PX / s2).toFixed(2));
+      }
+
+      inner.style.width = `${nextW}px`;
+      inner.style.minHeight = `${nextH}px`;
+      inner.style.height = `${nextH}px`;
+      inner.style.transform = nextScale < 0.999 ? `scale(${nextScale})` : 'none';
+      inner.style.transformOrigin = 'top left';
+
+      setA4Fit((prev) =>
+        Math.abs(prev.scale - nextScale) > 0.002 ||
+        Math.abs(prev.widthPx - nextW) > 0.5 ||
+        Math.abs(prev.heightPx - nextH) > 0.5
+          ? { scale: nextScale, widthPx: nextW, heightPx: nextH }
+          : prev
+      );
+    };
+
+    recomputeLayout();
+    const rafId = requestAnimationFrame(recomputeLayout);
+    const timerId = window.setTimeout(recomputeLayout, 140);
+    window.addEventListener('resize', recomputeLayout);
+    window.addEventListener('beforeprint', recomputeLayout);
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.clearTimeout(timerId);
+      window.removeEventListener('resize', recomputeLayout);
+      window.removeEventListener('beforeprint', recomputeLayout);
+    };
+  }, [
+    previewInvoice,
+    invoicePrintFormat,
+    invoicePrintWithPrice,
+    activeInvoiceSeal,
+    shopProfile.customInvoiceSettings,
+  ]);
 
   // Edit Due Payment Modal states (only used for due_payment entries; sale & purchase invoices use the full New-Invoice Builder)
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
@@ -2939,63 +3037,156 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
       {previewInvoice && (
         <div
           id="printable-invoice-modal"
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-start justify-center p-2 sm:p-4 md:p-6 overflow-y-auto"
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex flex-col items-center p-2 sm:p-4 md:p-6 overflow-y-auto"
         >
+          {/* Top Control Toolbar (strictly outside #printable-invoice-receipt so A4 height matches 100%) */}
+          <div className="w-full max-w-[210mm] mb-2.5 p-2.5 bg-slate-100 text-slate-900 border border-slate-300 rounded-xl flex flex-wrap items-center justify-between gap-2 no-print shadow-lg shrink-0">
+            <div className="flex flex-wrap items-center gap-2">
+              {previewInvoice.txType !== 'sale' && (
+                <div className="inline-flex rounded-md border border-slate-300 p-0.5 bg-white shadow-2xs text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setInvoicePrintFormat('a4')}
+                    className={`px-2 py-1 rounded font-bold cursor-pointer ${
+                      invoicePrintFormat === 'a4'
+                        ? 'bg-teal-800 text-white'
+                        : 'text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    A4 পেপার
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setInvoicePrintFormat('thermal_58')}
+                    className={`px-2 py-1 rounded font-bold cursor-pointer ${
+                      invoicePrintFormat === 'thermal_58'
+                        ? 'bg-teal-800 text-white'
+                        : 'text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    58mm থার্মাল
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setInvoicePrintFormat('thermal_80')}
+                    className={`px-2 py-1 rounded font-bold cursor-pointer ${
+                      invoicePrintFormat === 'thermal_80'
+                        ? 'bg-teal-800 text-white'
+                        : 'text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    80mm থার্মাল
+                  </button>
+                </div>
+              )}
+
+              {previewInvoice.txType === 'sale' && (
+                <span className="px-2.5 py-1 rounded-md bg-teal-800 text-white text-xs font-extrabold tracking-tight">
+                  📄 A4 সিঙ্গেল-পেজ বিক্রয় ইনভয়েস (১ পেজ অটো-ফিট)
+                </span>
+              )}
+
+              {(previewInvoice.txType === 'sale' || previewInvoice.txType === 'sales_return') && (
+                <div className="inline-flex rounded-md border border-slate-300 p-0.5 bg-white shadow-2xs">
+                  <button
+                    type="button"
+                    onClick={() => setInvoicePrintWithPrice(true)}
+                    className={`px-2.5 py-1 text-xs font-bold rounded cursor-pointer transition-colors ${
+                      invoicePrintWithPrice
+                        ? 'bg-teal-700 text-white shadow-xs'
+                        : 'text-slate-700 hover:text-slate-900'
+                    }`}
+                  >
+                    ✓ দাম সহ মেমো
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setInvoicePrintWithPrice(false)}
+                    className={`px-2.5 py-1 text-xs font-bold rounded cursor-pointer transition-colors ${
+                      !invoicePrintWithPrice
+                        ? 'bg-amber-600 text-white shadow-xs'
+                        : 'text-slate-700 hover:text-slate-900'
+                    }`}
+                  >
+                    ✓ দাম ছাড়া মেমো
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {(previewInvoice.txType === 'sale' || previewInvoice.txType === 'sales_return') && (
+              <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                <span className="font-bold text-slate-700">সিল / শাখা:</span>
+                <div className="inline-flex rounded-md border border-slate-300 p-0.5 bg-white shadow-2xs">
+                  <button
+                    type="button"
+                    onClick={() => setActiveInvoiceSeal('iqbal_pharmacy')}
+                    className={`px-2 py-0.5 text-xs font-bold rounded cursor-pointer transition-colors ${
+                      activeInvoiceSeal === 'iqbal_pharmacy'
+                        ? 'bg-teal-700 text-white shadow-xs'
+                        : 'text-slate-700 hover:text-slate-900'
+                    }`}
+                  >
+                    🏢 ১. ইকবাল ফার্মেসী
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveInvoiceSeal('dental_care_1')}
+                    className={`px-2 py-0.5 text-xs font-bold rounded cursor-pointer transition-colors ${
+                      activeInvoiceSeal === 'dental_care_1'
+                        ? 'bg-blue-800 text-white shadow-xs'
+                        : 'text-slate-700 hover:text-slate-900'
+                    }`}
+                  >
+                    🦷 ২. ডেন্টাল কেয়ার-১
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveInvoiceSeal('dental_care_2')}
+                    className={`px-2 py-0.5 text-xs font-bold rounded cursor-pointer transition-colors ${
+                      activeInvoiceSeal === 'dental_care_2'
+                        ? 'bg-indigo-800 text-white shadow-xs'
+                        : 'text-slate-700 hover:text-slate-900'
+                    }`}
+                  >
+                    🦷 ৩. ডেন্টাল কেয়ার-২
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setInvoicePrintFormat('a4');
+                  setTimeout(() => window.print(), 60);
+                }}
+                className="px-3.5 py-1 text-xs font-bold text-white bg-teal-700 hover:bg-teal-800 rounded-md flex items-center gap-1.5 cursor-pointer shadow-xs"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>A4 প্রিন্ট করুন</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPreviewInvoice(null)}
+                className="px-3 py-1 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-200 border border-slate-300 rounded-md cursor-pointer"
+              >
+                বন্ধ
+              </button>
+            </div>
+          </div>
+
           {invoicePrintFormat !== 'a4' ? (
             <div
               id="printable-invoice-receipt"
+              data-print-format={invoicePrintFormat}
               className={`bg-white border border-slate-300 rounded-lg shadow-2xl my-2 text-slate-900 font-mono print:border-none print:shadow-none print:my-0 mx-auto ${
                 invoicePrintFormat === 'thermal_58'
                   ? 'w-full max-w-[230px] p-2.5 text-[10px]'
                   : 'w-full max-w-[310px] p-3 text-[11px]'
               }`}
             >
-              <div className="flex flex-wrap items-center justify-between gap-1 mb-2 pb-2 border-b border-dashed border-slate-300 no-print font-sans">
-                <div className="inline-flex rounded border border-slate-300 bg-slate-100 p-0.5 text-[10px]">
-                  <button
-                    type="button"
-                    onClick={() => setInvoicePrintFormat('a4')}
-                    className="px-1.5 py-0.5 rounded font-bold text-slate-700 hover:bg-white cursor-pointer"
-                  >
-                    A4
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setInvoicePrintFormat('thermal_58')}
-                    className={`px-1.5 py-0.5 rounded font-bold cursor-pointer ${
-                      invoicePrintFormat === 'thermal_58' ? 'bg-teal-700 text-white' : 'text-slate-700'
-                    }`}
-                  >
-                    58mm
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setInvoicePrintFormat('thermal_80')}
-                    className={`px-1.5 py-0.5 rounded font-bold cursor-pointer ${
-                      invoicePrintFormat === 'thermal_80' ? 'bg-teal-700 text-white' : 'text-slate-700'
-                    }`}
-                  >
-                    80mm
-                  </button>
-                </div>
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => window.print()}
-                    className="px-2 py-0.5 bg-teal-700 text-white font-bold text-[10px] rounded cursor-pointer"
-                  >
-                    প্রিন্ট
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPreviewInvoice(null)}
-                    className="px-1.5 py-0.5 bg-slate-200 text-slate-800 font-bold text-[10px] rounded cursor-pointer"
-                  >
-                    ✕
-                  </button>
-                </div>
-              </div>
-
               <div className="text-center border-b border-dashed border-slate-400 pb-1.5 mb-1.5 space-y-0.5">
                 <div className="font-black text-xs uppercase tracking-tight">
                   {shopProfile.customInvoiceSettings?.invoiceTitle || shopProfile.shopName || 'ইকবাল ফার্মেসী'}
@@ -3086,675 +3277,212 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
               </div>
             </div>
           ) : (
-          <div
-            id="printable-invoice-receipt"
-            className={`bg-white border border-slate-300 rounded-lg w-full max-w-[210mm] shadow-2xl my-2 text-slate-900 font-sans print:border-none print:shadow-none print:p-0 print:my-0 print:max-w-none print:w-full print:max-h-[287mm] flex flex-col justify-between overflow-hidden ${
-              parsedPreviewItems.length >= 14
-                ? 'p-3 sm:p-4 text-[9.5px]'
-                : parsedPreviewItems.length >= 9
-                ? 'p-3.5 sm:p-5 text-[10px]'
-                : parsedPreviewItems.length >= 5
-                ? 'p-4 sm:p-6 text-[11px]'
-                : 'p-6 sm:p-8 text-xs'
-            }`}
-          >
-            {(() => {
-              const previewItemCount = parsedPreviewItems.length;
-              const isMicro = previewItemCount >= 14;
-              const isUltraCompact = previewItemCount >= 9 && previewItemCount < 14;
-              const isCompact = previewItemCount >= 5 && previewItemCount < 9;
-              const isDense = isMicro || isUltraCompact || isCompact;
+            <div ref={a4ViewportRef} className="w-full max-w-[210mm] flex justify-center shrink-0">
+              <div
+                className="a4-screen-scale-box shadow-2xl rounded-sm overflow-hidden bg-white print:shadow-none print:rounded-none"
+                style={{
+                  width: `${Math.round(793.7 * screenPreviewScale)}px`,
+                  height: `${Math.round(1120.6 * screenPreviewScale)}px`,
+                }}
+              >
+                <div
+                  id="printable-invoice-receipt"
+                  ref={a4SheetRef}
+                  data-print-format="a4"
+                  className="bg-white text-slate-900 font-sans relative overflow-hidden"
+                  style={{
+                    width: '210mm',
+                    height: '296.5mm',
+                    transform: screenPreviewScale < 0.999 ? `scale(${screenPreviewScale})` : 'none',
+                    transformOrigin: 'top left',
+                  }}
+                >
+                  {(() => {
+                    const previewItemCount = parsedPreviewItems.length;
+                    const isSplitTwoCol = previewInvoice.txType !== 'purchase' && previewItemCount >= 20;
+                    const isSparse = previewItemCount <= 5;
+                    const isMicro = previewItemCount >= 14;
+                    const isUltraCompact = previewItemCount >= 9 && previewItemCount < 14;
+                    const isCompact = previewItemCount >= 6 && previewItemCount < 9;
+                    const isDense = isMicro || isUltraCompact || isCompact;
 
-              const customSettings = shopProfile.customInvoiceSettings;
-              const activeBranch = shopProfile.branches?.find((b) => b.id === shopProfile.activeBranchId) || shopProfile.branches?.[0];
-              const defaultTitle = customSettings?.invoiceTitle || activeBranch?.name || shopProfile.shopName || 'ইকবাল ফার্মেসী';
-              const defaultLocation = customSettings?.address || activeBranch?.address || shopProfile.address || 'নতুনহাট, চন্দ্রগঞ্জ, লক্ষ্মীপুর';
+                    const customSettings = shopProfile.customInvoiceSettings;
+                    const activeBranch = shopProfile.branches?.find((b) => b.id === shopProfile.activeBranchId) || shopProfile.branches?.[0];
+                    const defaultTitle = customSettings?.invoiceTitle || activeBranch?.name || shopProfile.shopName || 'ইকবাল ফার্মেসী';
+                    const defaultLocation = customSettings?.address || activeBranch?.address || shopProfile.address || 'নতুনহাট, চন্দ্রগঞ্জ, লক্ষ্মীপুর';
 
-              const currentSeal = activeInvoiceSeal || previewInvoice.selectedSeal || 'iqbal_pharmacy';
-              const sealMap: Record<string, { title: string; location: string }> = {
-                iqbal_pharmacy: {
-                  title: defaultTitle,
-                  location: defaultLocation,
-                },
-                dental_care_1: {
-                  title: 'ইকবাল ডেন্টাল কেয়ার-১',
-                  location: 'নতুনহাট, চন্দ্রগঞ্জ, লক্ষ্মীপুর',
-                },
-                dental_care_2: {
-                  title: 'ইকবাল ডেন্টাল কেয়ার-২ (ওদারহাট ডেন্টাল কেয়ার)',
-                  location: 'উদয় সাধুরহাট,পশ্চিম বাজার, পানা মিয়া স্কুল গেইট (ইউনিয়ন পরিষদ রোড), সদর,নোয়াখালী।',
-                },
-              };
-              if (shopProfile.branches) {
-                for (const b of shopProfile.branches) {
-                  sealMap[b.id] = { title: b.name, location: b.address || defaultLocation };
-                }
-              }
-              const sealConfig = sealMap[currentSeal] || { title: defaultTitle, location: defaultLocation };
-              const sealDimensions = isMicro ? 'w-18 h-18' : isUltraCompact ? 'w-20 h-20' : isCompact ? 'w-22 h-22' : 'w-26 h-26';
+                    const currentSeal = activeInvoiceSeal || previewInvoice.selectedSeal || 'iqbal_pharmacy';
+                    const sealMap: Record<string, { title: string; location: string }> = {
+                      iqbal_pharmacy: {
+                        title: defaultTitle,
+                        location: defaultLocation,
+                      },
+                      dental_care_1: {
+                        title: 'ইকবাল ডেন্টাল কেয়ার-১',
+                        location: 'নতুনহাট, চন্দ্রগঞ্জ, লক্ষ্মীপুর',
+                      },
+                      dental_care_2: {
+                        title: 'ইকবাল ডেন্টাল কেয়ার-২ (ওদারহাট ডেন্টাল কেয়ার)',
+                        location: 'উদয় সাধুরহাট,পশ্চিম বাজার, পানা মিয়া স্কুল গেইট (ইউনিয়ন পরিষদ রোড), সদর,নোয়াখালী।',
+                      },
+                    };
+                    if (shopProfile.branches) {
+                      for (const b of shopProfile.branches) {
+                        sealMap[b.id] = { title: b.name, location: b.address || defaultLocation };
+                      }
+                    }
+                    const sealConfig = sealMap[currentSeal] || { title: defaultTitle, location: defaultLocation };
+                    const sealDimensions = isMicro ? 'w-16 h-16' : isUltraCompact ? 'w-18 h-18' : isCompact ? 'w-20 h-20' : 'w-22 h-22';
+                    const showInvoicePrice = previewInvoice.txType !== 'sale' || invoicePrintWithPrice;
 
-              return (
-                <div>
-                  {/* Top Control Toolbar (no-print) */}
-                  <div className="mb-3 p-2.5 bg-slate-100 border border-slate-300 rounded-lg flex flex-wrap items-center justify-between gap-2 no-print shadow-xs">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <div className="inline-flex rounded-md border border-slate-300 p-0.5 bg-white shadow-2xs text-xs">
-                        <button
-                          type="button"
-                          onClick={() => setInvoicePrintFormat('a4')}
-                          className="px-2 py-1 rounded font-bold bg-teal-800 text-white cursor-pointer"
-                        >
-                          A4 পেপার
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setInvoicePrintFormat('thermal_58')}
-                          className="px-2 py-1 rounded font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
-                        >
-                          58mm থার্মাল
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setInvoicePrintFormat('thermal_80')}
-                          className="px-2 py-1 rounded font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
-                        >
-                          80mm থার্মাল
-                        </button>
-                      </div>
-
-                      {(previewInvoice.txType === 'sale' || previewInvoice.txType === 'sales_return') && (
-                        <div className="inline-flex rounded-md border border-slate-300 p-0.5 bg-white shadow-2xs">
-                          <button
-                            type="button"
-                            onClick={() => setInvoicePrintWithPrice(true)}
-                            className={`px-2.5 py-1 text-xs font-bold rounded cursor-pointer transition-colors ${
-                              invoicePrintWithPrice
-                                ? 'bg-teal-700 text-white shadow-xs'
-                                : 'text-slate-700 hover:text-slate-900'
-                            }`}
-                          >
-                            ✓ দাম সহ মেমো
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setInvoicePrintWithPrice(false)}
-                            className={`px-2.5 py-1 text-xs font-bold rounded cursor-pointer transition-colors ${
-                              !invoicePrintWithPrice
-                                ? 'bg-amber-600 text-white shadow-xs'
-                                : 'text-slate-700 hover:text-slate-900'
-                            }`}
-                          >
-                            ✓ দাম ছাড়া মেমো
-                          </button>
-                        </div>
-                      )}
-                    </div>
-
-                    {(previewInvoice.txType === 'sale' || previewInvoice.txType === 'sales_return') && (
-                      <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                        <span className="font-bold text-slate-700">সিল / শাখা:</span>
-                        <div className="inline-flex rounded-md border border-slate-300 p-0.5 bg-white shadow-2xs">
-                          <button
-                            type="button"
-                            onClick={() => setActiveInvoiceSeal('iqbal_pharmacy')}
-                            className={`px-2 py-0.5 text-xs font-bold rounded cursor-pointer transition-colors ${
-                              activeInvoiceSeal === 'iqbal_pharmacy'
-                                ? 'bg-teal-700 text-white shadow-xs'
-                                : 'text-slate-700 hover:text-slate-900'
-                            }`}
-                          >
-                            🏢 ১. ইকবাল ফার্মেসী
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setActiveInvoiceSeal('dental_care_1')}
-                            className={`px-2 py-0.5 text-xs font-bold rounded cursor-pointer transition-colors ${
-                              activeInvoiceSeal === 'dental_care_1'
-                                ? 'bg-blue-800 text-white shadow-xs'
-                                : 'text-slate-700 hover:text-slate-900'
-                            }`}
-                          >
-                            🦷 ২. ইকবাল ডেন্টাল কেয়ার-১
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setActiveInvoiceSeal('dental_care_2')}
-                            className={`px-2 py-0.5 text-xs font-bold rounded cursor-pointer transition-colors ${
-                              activeInvoiceSeal === 'dental_care_2'
-                                ? 'bg-indigo-800 text-white shadow-xs'
-                                : 'text-slate-700 hover:text-slate-900'
-                            }`}
-                          >
-                            🦷 ৩. ইকবাল ডেন্টাল কেয়ার-২
-                          </button>
-                        </div>
-                      </div>
-                    )}
-
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => window.print()}
-                        className="px-3.5 py-1 text-xs font-bold text-white bg-teal-700 hover:bg-teal-800 rounded-md flex items-center gap-1.5 cursor-pointer shadow-xs"
-                      >
-                        <Printer className="w-3.5 h-3.5" />
-                        <span>A4 প্রিন্ট করুন</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setPreviewInvoice(null)}
-                        className="px-3 py-1 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-200 border border-slate-300 rounded-md cursor-pointer"
-                      >
-                        বন্ধ
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Header Row: Purchase B2B Header OR Doctor Qualifications (Sale) */}
-                  {/* Header Row: Purchase B2B Header OR Pharmacy/Clinic Header */}
-                  {previewInvoice.txType === 'purchase' ? (
-                    <div className={`border-b-2 border-indigo-900 ${isDense ? 'pb-2 mb-2' : 'pb-3 mb-3'}`}>
-                      <div className="flex flex-col sm:flex-row sm:items-stretch justify-between gap-3 bg-white">
-                        {/* Left: Pharmacy B2B Header */}
-                        <div className="text-left space-y-0.5 sm:max-w-[55%] flex items-start gap-3">
-                          {customSettings?.logoImageDataUrl && (
-                            <img
-                              src={customSettings.logoImageDataUrl}
-                              alt="Shop Logo"
-                              className="w-14 h-14 object-contain rounded border border-indigo-200 bg-white p-0.5 shrink-0"
-                            />
-                          )}
-                          <div>
-                            <div className="flex items-center gap-1.5 mb-0.5">
-                              <span className="px-1.5 py-0.5 text-[9.5px] font-extrabold uppercase bg-indigo-900 text-white rounded tracking-wider">
-                                ক্রয় চালান / B2B INVOICE
-                              </span>
-                              <span className="text-[10px] font-bold text-indigo-700 font-mono">
-                                স্টক বৃদ্ধি ভাউচার
-                              </span>
-                            </div>
-                            <h3 className={`font-black text-indigo-950 tracking-tight ${isDense ? 'text-lg sm:text-xl' : 'text-2xl'}`}>
-                              {customSettings?.invoiceTitle || activeBranch?.name || shopProfile.shopName || 'ইকবাল ফার্মেসী (IQBAL PHARMACY)'}
-                            </h3>
-                            <div className={`font-semibold text-slate-800 leading-snug space-y-0.5 ${isDense ? 'text-[9.5px]' : 'text-[11px]'}`}>
-                              <div className="font-bold text-indigo-900">
-                                {customSettings?.tagline || 'ঔষধ ও সার্জিক্যাল পণ্য ক্রয় ও স্টক ইনভয়েস (Stock-In Receipt)'}
-                              </div>
-                              <div className="text-slate-700 font-medium">
-                                ড্রাগ লাইসেন্স নং: <strong className="font-mono text-slate-900">{customSettings?.licenseNo || activeBranch?.drugLicenseNo || shopProfile.licenseNo || 'DGDA-12904 / নোয়াখালী-লক্ষ্মীপুর'}</strong>
-                              </div>
-                              <div className="text-slate-600">
-                                ঠিকানা: {customSettings?.address || activeBranch?.address || shopProfile.address || 'নতুনহাট, চন্দ্রগঞ্জ, লক্ষ্মীপুর'} · মোবাইল: {customSettings?.phone || activeBranch?.phone || shopProfile.phone || '01812-358839, 01315645076'}
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Right: Supplier & Challan Badge Box */}
-                        <div className={`bg-gradient-to-br from-indigo-900 to-slate-900 text-white rounded-md flex-1 space-y-1.5 shadow-xs ${isDense ? 'p-2 text-[10px]' : 'p-2.5 sm:p-3 text-xs'}`}>
-                          <div className="flex items-center justify-between border-b border-indigo-700/60 pb-1">
-                            <span className="font-bold text-amber-300 flex items-center gap-1">
-                              🏢 কোম্পানি ডিপো / সরবরাহকারী মেমো
-                            </span>
-                            <span className="font-mono text-[10px] bg-indigo-800 text-indigo-100 px-1.5 py-0.2 rounded font-bold">
-                              B2B BILL
-                            </span>
-                          </div>
-                          <div className="space-y-1 text-[10.5px] leading-tight">
-                            <div className="flex justify-between items-center">
-                              <span className="text-slate-300">সরবরাহকারী কোম্পানি:</span>
-                              <span className="font-bold text-amber-200 truncate max-w-[180px]">
-                                {previewInvoice.partyName || 'ফার্মা কোম্পানি ডিপো'}
-                              </span>
-                            </div>
-                            <div className="flex justify-between items-center">
-                              <span className="text-slate-300">চালান / ইনভয়েস নং:</span>
-                              <span className="font-mono font-bold text-white">
-                                {previewInvoice.invoiceNo}
-                              </span>
-                            </div>
-                            <div className="flex justify-between items-center">
-                              <span className="text-slate-300">তারিখ ও সময়:</span>
-                              <span className="font-mono text-slate-200">
-                                {previewInvoice.dateStr || getTodayDateStr()}
-                              </span>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className={isDense ? 'mb-0' : 'mb-0'}>
-                      {/* Top Thin Teal Accent Rule */}
-                      <div className="h-1.5 bg-gradient-to-r from-[#1b6b57] via-[#2a6d70] to-[#1b6b57] rounded-t" />
-                      <div className="flex flex-col sm:flex-row sm:items-stretch justify-between gap-3 bg-white pt-2 pb-2.5">
-                        {/* Left Doctor / Shop Info (Crimson/Maroon Accent) */}
-                        <div className="text-left space-y-0.5 sm:w-[44%] flex items-start gap-2.5">
-                          {customSettings?.logoImageDataUrl && (
-                            <img
-                              src={customSettings.logoImageDataUrl}
-                              alt="Shop Logo"
-                              className="w-12 h-12 object-contain rounded border border-teal-200 bg-white p-0.5 shrink-0"
-                            />
-                          )}
-                          <div className="flex-1">
-                            <div className="border-t-2 border-[#2a6d70] pt-1">
-                              <h3 className={`font-black text-[#8b1538] tracking-tight leading-tight ${isDense ? 'text-base sm:text-lg' : 'text-xl'}`}>
-                                {customSettings?.invoiceTitle || (currentSeal === 'iqbal_pharmacy' ? 'ডেন্টিস্ট: ইকবাল মাহমুদ' : 'ডেন্টিস্ট: ইকবাল মাহমুদ')}
-                              </h3>
-                            </div>
-                            <div className={`font-semibold text-slate-800 leading-snug space-y-0.5 ${isDense ? 'text-[9.5px]' : 'text-[10.5px]'}`}>
-                              <div className="font-bold text-slate-900">
-                                {customSettings?.tagline || 'ডি.এম.টি.ডি (ডেন্টাল) · এস.ডি.এম.এস (ঢাকা) · এস.ডি.এস.পি (ঢাকা)'}
-                              </div>
-                              <div className="text-[#1b6b57] font-extrabold">
-                                ফার্মাসিস্ট: {sealConfig.title}
-                              </div>
-                              <div className="text-slate-800 font-semibold">
-                                ওরাল এন্ড ডেন্টাল টেকনোলজিষ্ট
-                              </div>
-                              <div className={`font-mono font-black text-[#8b1538] ${isDense ? 'text-[10px]' : 'text-[11px] pt-0.5'}`}>
-                                মোবাইল: {customSettings?.phone || activeBranch?.phone || shopProfile.phone || '01812-358839, 01315645076'}
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Right Chambers Box (Dark Teal #2a6d70 2-Col Box) */}
-                        <div className={`bg-[#2a6d70] text-white rounded-md flex-1 space-y-1 shadow-xs ${isDense ? 'p-2 text-[10px]' : 'p-2.5 text-xs'}`}>
-                          <div className="text-center font-extrabold text-xs text-teal-100 border-b border-teal-400/40 pb-0.5">
-                            চেম্বার:
-                          </div>
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[10px] leading-tight">
-                            {/* Chamber 2 */}
-                            <div className="border-b sm:border-b-0 sm:border-r border-teal-400/40 pb-1 sm:pb-0 sm:pr-2">
-                              <div className="font-bold text-white text-[11px]">ইকবাল ডেন্টাল কেয়ার-২</div>
-                              <div className="text-[9.5px] text-teal-100">(ওদারহাট ডেন্টাল কেয়ার)</div>
-                              <div className="mt-0.5 text-teal-50/90 text-[9px] leading-snug">
-                                উদয় সাধুরহাট, পশ্চিম বাজার, পানা মিয়া স্কুল গেইট (ইউনিয়ন পরিষদ রোড), সদর, নোয়াখালী।
-                              </div>
-                            </div>
-
-                            {/* Chamber 1 */}
-                            <div className="sm:pl-1">
-                              <div className="font-bold text-white text-[11px]">ইকবাল ডেন্টাল কেয়ার-১</div>
-                              <div className="mt-0.5 text-teal-50/90 text-[9.5px] leading-snug">
-                                নতুনহাট, চন্দ্রগঞ্জ, লক্ষ্মীপুর।
-                              </div>
-                              <div className="mt-1 text-[9px] text-teal-100 border-t border-teal-400/40 pt-0.5">
-                                {sealConfig.location}
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Patient & Customer & Invoice Meta Details (4-Card Grid) */}
-                  {previewInvoice.txType === 'purchase' ? (
-                    <div className={`bg-indigo-50/80 border border-indigo-200 rounded-lg ${isDense ? 'p-1.5 mb-1.5' : 'p-2.5 mb-2.5'}`}>
-                      <div className={`grid grid-cols-2 sm:grid-cols-4 gap-2 ${isDense ? 'text-[10px]' : 'text-xs'}`}>
-                        <div className="space-y-0.5">
-                          <span className="text-slate-500 text-[9.5px] block font-semibold">
-                            সরবরাহকারী কোম্পানি (Supplier Company):
-                          </span>
-                          <span className="font-bold text-indigo-950 block truncate text-xs sm:text-[13px]">
-                            {previewInvoice.partyName || 'কোম্পানি ডিপো'}
-                          </span>
-                          <span className="text-slate-600 text-[9.5px] block font-mono">
-                            ফোন: {previewInvoice.partyPhone || 'N/A'}
-                          </span>
-                        </div>
-
-                        <div className="space-y-0.5">
-                          <span className="text-slate-500 text-[9.5px] block font-semibold">
-                            ইনভয়েস ধরন (Transaction Type):
-                          </span>
-                          <span className="font-bold text-slate-900 block text-xs sm:text-[13px]">
-                            প্রডাক্ট ক্রয় ও স্টক ইন
-                          </span>
-                          <span className="text-emerald-700 font-bold text-[9.5px] block">
-                            ✅ সেন্ট্রাল স্টকে যুক্ত
-                          </span>
-                        </div>
-
-                        <div className="space-y-0.5">
-                          <span className="text-slate-500 text-[9.5px] block font-semibold">
-                            চালান নং ও তারিখ (Challan / Invoice No):
-                          </span>
-                          <span className="font-mono font-bold text-slate-900 block text-xs sm:text-[13px]">
-                            {previewInvoice.invoiceNo}
-                          </span>
-                          <span className="text-slate-500 text-[9.5px] block font-mono">
-                            তারিখ: {previewInvoice.dateStr || getTodayDateStr()}
-                          </span>
-                        </div>
-
-                        <div className="space-y-0.5">
-                          <span className="text-slate-500 text-[9.5px] block font-semibold">
-                            মালামাল গ্রহণকারী ও পেমেন্ট (Received By):
-                          </span>
-                          <span className="font-semibold text-slate-800 block text-[11px]">
-                            অপারেটর: {previewInvoice.staffRole === 'owner' ? 'Owner / Pharmacist' : previewInvoice.staffName || 'Staff'}
-                          </span>
-                          <span className="font-mono font-bold text-emerald-800 block text-[11px]">
-                            {previewInvoice.paymentMethod.toUpperCase()} ·{' '}
-                            <span
-                              className={
-                                previewInvoice.dueAmount > 0
-                                  ? 'text-red-600'
-                                  : previewInvoice.reconciledIntoInvoiceNo
-                                  ? 'text-indigo-700 font-sans'
-                                  : 'text-emerald-700'
-                              }
-                            >
-                              {previewInvoice.dueAmount > 0
-                                ? 'কোম্পানি বাকি (DUE)'
-                                : previewInvoice.reconciledIntoInvoiceNo
-                                ? `সমন্বয় করা হয়েছে ${previewInvoice.reconciledIntoInvoiceNo} নাম্বার ইনভয়েস এ (Due বাদ)`
-                                : 'পরিশোধিত (PAID)'}
-                            </span>
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className={`bg-[#f4c6de] border-y border-[#df9ec0] px-3 py-1.5 mb-0 text-slate-900 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 ${isDense ? 'text-[10.5px]' : 'text-xs'}`}>
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
-                        <span>
-                          <strong className="italic">Name:</strong>{' '}
-                          <span className="font-bold">{previewInvoice.partyName || 'সাধারণ ক্রেতা'}</span>
-                          {previewInvoice.partyPhone && (
-                            <span className="ml-1 font-mono text-[10px] text-slate-700">({previewInvoice.partyPhone})</span>
-                          )}
-                        </span>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-x-3.5 gap-y-0.5">
-                        <span>
-                          <strong className="italic">Age:</strong>{' '}
-                          <span className="font-semibold">{previewInvoice.patientAge ? `${previewInvoice.patientAge}` : '—'}</span>
-                        </span>
-                        <span>
-                          <strong className="italic">Sex:</strong>{' '}
-                          <span className="font-semibold">
-                            {previewInvoice.patientSex === 'Female'
-                              ? 'Female'
-                              : previewInvoice.patientSex === 'Other'
-                              ? 'Other'
-                              : 'Male'}
-                          </span>
-                        </span>
-                        <span>
-                          <strong className="italic">Date:</strong>{' '}
-                          <span className="font-mono font-bold">{previewInvoice.dateStr || getTodayDateStr()}</span>
-                        </span>
-                        <span className="font-mono text-[10px] px-1.5 py-0.2 bg-white/85 rounded border border-[#d082aa] font-bold">
-                          {previewInvoice.invoiceNo}
-                        </span>
-                        <span
-                          className={`font-mono text-[10px] px-1.5 py-0.2 rounded font-bold ${
-                            previewInvoice.txType === 'sales_return'
-                              ? 'bg-rose-700 text-white'
-                              : previewInvoice.txType === 'sale' && !invoicePrintWithPrice
-                              ? 'bg-amber-700 text-white'
-                              : previewInvoice.dueAmount > 0
-                              ? 'bg-rose-600 text-white'
-                              : previewInvoice.reconciledIntoInvoiceNo
-                              ? 'bg-indigo-700 text-white'
-                              : 'bg-[#1b6b57] text-white'
+                    const renderSaleTableSlice = (
+                      itemsSlice: typeof parsedPreviewItems,
+                      startIdx: number,
+                      twoColMode: boolean
+                    ) => (
+                      <div className="border border-slate-300 rounded overflow-hidden bg-white">
+                        <table
+                          className={`w-full text-left border-collapse font-mono ${
+                            twoColMode
+                              ? 'text-[9px] leading-tight'
+                              : isMicro
+                              ? 'text-[9.5px] leading-tight'
+                              : isUltraCompact
+                              ? 'text-[10px] leading-tight'
+                              : isCompact
+                              ? 'text-[11px]'
+                              : 'text-xs'
                           }`}
                         >
-                          {previewInvoice.txType === 'sales_return'
-                            ? 'CREDIT NOTE'
-                            : previewInvoice.txType === 'sale' && !invoicePrintWithPrice
-                            ? 'Rx PAD'
-                            : previewInvoice.dueAmount > 0
-                            ? 'DUE'
-                            : previewInvoice.reconciledIntoInvoiceNo
-                            ? 'সমন্বিত'
-                            : 'PAID'}
-                        </span>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Two-Column Body: Pale-Yellow Clinical Sidebar on Left, Ice-Blue Rx / Items Table on Right */}
-                  <div className={`flex flex-row items-stretch ${previewInvoice.txType === 'purchase' ? 'gap-2.5 mb-2' : 'border-b border-slate-300'}`}>
-                    {/* Left Column: Clinical Findings & Vitals (Pale-Yellow #eef0aa matching reference pad) */}
-                    {(previewInvoice.txType === 'sale' || previewInvoice.txType === 'sales_return') && (
-                      <div className={`w-[26%] shrink-0 border-r-2 border-slate-500 bg-[#eef0aa] p-2.5 flex flex-col justify-between text-slate-900 ${isDense ? 'text-[9px]' : 'text-[10.5px]'}`}>
-                        <div>
-                          {currentSeal === 'iqbal_pharmacy' ? (
-                            <div className="space-y-1">
-                              <div className="font-extrabold text-[#1b6b57] border-b border-amber-700/20 pb-0.5 mb-1 text-[10px]">
-                                ফার্মেসী ভাইটালস:
-                              </div>
-                              {[
-                                'রক্তচাপ (BP)',
-                                'ডায়াবেটিস (RBS)',
-                                'তাপমাত্রা (Temp)',
-                                'ওজন (Weight)',
-                                'নাড়ির গতি (Pulse)',
-                                'প্রধান লক্ষণ (Symptoms)',
-                                'প্রাথমিক পরামর্শ (Advice)',
-                              ].map((key) => {
-                                const val = previewInvoice.dentalClinical?.[key];
-                                const hasVal = Boolean(val && val.trim().length > 0);
-                                return (
-                                  <div key={key} className="border-b border-amber-700/15 pb-0.5 leading-tight">
-                                    <div className="font-bold text-slate-900 flex items-center justify-between text-[9px] sm:text-[9.5px]">
-                                      <span>{key}:</span>
-                                      {hasVal && <span className="text-[#1b6b57] text-[8px] font-bold">✓</span>}
-                                    </div>
-                                    {hasVal && (
-                                      <div className="text-[9px] text-teal-950 font-mono font-semibold break-words">
-                                        {val}
-                                      </div>
-                                    )}
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          ) : (
-                            <div className="space-y-1">
-                              {[
-                                'Pereocoronaties',
-                                'Pulpitis',
-                                'Calculus',
-                                'Gingivitis',
-                                'Caries',
-                                'Scaling',
-                                'Filling',
-                                'RCT',
-                                'Cap',
-                                'Bridge',
-                                'EXT',
-                                'Others',
-                              ].map((key) => {
-                                const val = previewInvoice.dentalClinical?.[key];
-                                const hasVal = Boolean(val && val.trim().length > 0);
-                                return (
-                                  <div key={key} className="border-b border-amber-700/15 pb-0.5 leading-tight">
-                                    <div className="font-bold text-slate-900 flex items-center justify-between text-[9.5px]">
-                                      <span>{key}:</span>
-                                      {hasVal && <span className="text-[#1b6b57] text-[8px] font-bold">✓</span>}
-                                    </div>
-                                    {hasVal && (
-                                      <div className="text-[8.5px] text-teal-950 font-mono font-semibold break-words">
-                                        {val}
-                                      </div>
-                                    )}
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          )}
-                        </div>
-
-                        <div className="pt-4 mt-2 border-t border-amber-700/20">
-                          <div className="font-bold text-slate-900 text-[10px]">Inv.</div>
-                          {(previewInvoice.dentalClinical?.['Inv.'] ||
-                            previewInvoice.dentalClinical?.['পরীক্ষা-নিরীক্ষা (Inv.)']) && (
-                            <div className="text-[9px] font-mono text-teal-950 font-semibold break-words">
-                              {previewInvoice.dentalClinical?.['Inv.'] ||
-                                previewInvoice.dentalClinical?.['পরীক্ষা-নিরীক্ষা (Inv.)']}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Right Column: Ice-Blue Rx & Items Table */}
-                    <div className={`flex-1 min-w-0 ${previewInvoice.txType === 'purchase' ? '' : 'bg-[#eef4f8] p-2.5 sm:p-3.5'}`}>
-                      <div className="flex items-center justify-between text-xs font-bold text-slate-800 mb-1.5">
-                        {previewInvoice.txType === 'purchase' ? (
-                          <span>ক্রয়কৃত ওষুধের বিবরণ ও প্যাক হিসাব:</span>
-                        ) : (
-                          <>
-                            <span className="text-2xl font-serif font-black italic text-slate-900 underline decoration-2 leading-none">
-                              R<sub>x</sub>
-                            </span>
-                            <span className="text-[10.5px] font-semibold text-slate-700">
-                              {previewInvoice.txType === 'sales_return'
-                                ? 'সেলস রিটার্ন / ক্রেডিট নোট'
-                                : !invoicePrintWithPrice
-                                ? 'ব্যবস্থাপত্র / ডেলিভারি চালান (দাম ছাড়া)'
-                                : `বিক্রয় মেমো · অপারেটর: ${previewInvoice.staffRole === 'owner' ? 'Owner' : previewInvoice.staffName || 'Staff'}`}
-                            </span>
-                          </>
-                        )}
-                      </div>
-
-                      {parsedPreviewItems.length > 0 ? (
-                        <div className="border border-slate-300 rounded overflow-hidden">
-                          <table className={`w-full text-left border-collapse font-mono ${
-                            isMicro ? 'text-[9.5px] leading-tight' : isUltraCompact ? 'text-[10px] leading-tight' : isCompact ? 'text-[11px]' : 'text-xs'
-                          }`}>
-                            <thead
-                              className={
-                                previewInvoice.txType === 'purchase'
-                                  ? 'bg-indigo-100/70 border-b-2 border-slate-300 text-indigo-950 font-sans'
-                                  : previewInvoice.txType === 'sale' && !invoicePrintWithPrice
-                                  ? 'bg-amber-100/70 border-b-2 border-slate-300 text-amber-950 font-sans'
-                                  : 'bg-teal-100/70 border-b-2 border-slate-300 text-teal-950 font-sans'
-                              }
-                            >
-                              <tr>
-                                <th className={`text-center w-8 ${isDense ? 'py-1 px-1' : 'py-1.5 px-2'}`}>ক্র.নং</th>
-                                <th className={` ${isDense ? 'py-1 px-1.5' : 'py-1.5 px-2.5'}`}>
-                                  {previewInvoice.txType === 'purchase'
-                                    ? 'ওষুধের বিবরণ ও প্যাক হিসাব'
-                                    : 'ওষুধের বিবরণ ও নির্দেশনা'}
+                          <thead
+                            className={
+                              previewInvoice.txType === 'sale' && !invoicePrintWithPrice
+                                ? 'bg-amber-100/80 border-b-2 border-slate-300 text-amber-950 font-sans'
+                                : 'bg-teal-100/80 border-b-2 border-slate-300 text-teal-950 font-sans'
+                            }
+                          >
+                            <tr>
+                              <th className={`text-center ${twoColMode ? 'w-5 py-0.5 px-0.5' : `w-8 ${isDense ? 'py-1 px-1' : 'py-1.5 px-2'}`}`}>
+                                #
+                              </th>
+                              <th className={twoColMode ? 'py-0.5 px-1' : isDense ? 'py-1 px-1.5' : 'py-1.5 px-2.5'}>
+                                ওষুধ ও নির্দেশনা
+                              </th>
+                              {!twoColMode && (
+                                <th className={`text-center w-24 ${isDense ? 'py-1 px-1' : 'py-1.5 px-1.5'}`}>
+                                  ডোজ ও নিয়ম
                                 </th>
-                                {previewInvoice.txType !== 'purchase' && (
-                                  <th className={`text-center w-22 sm:w-24 ${isDense ? 'py-1 px-1' : 'py-1.5 px-1.5'}`}>ডোজ ও নিয়ম</th>
-                                )}
-                                {(previewInvoice.txType !== 'sale' || invoicePrintWithPrice) && (
-                                  <th className={`text-center w-18 sm:w-20 ${isDense ? 'py-1 px-1' : 'py-1.5 px-1.5'}`}>
-                                    {previewInvoice.txType === 'purchase' ? 'ক্রয় দর (৳)' : 'একক দর (৳)'}
-                                  </th>
-                                )}
-                                <th className={`text-center w-14 sm:w-16 ${isDense ? 'py-1 px-1' : 'py-1.5 px-1.5'}`}>
-                                  {previewInvoice.txType === 'purchase' ? 'পরিমাণ ও বোনাস' : 'পরিমাণ'}
+                              )}
+                              {showInvoicePrice && (
+                                <th className={`text-center ${twoColMode ? 'w-11 py-0.5 px-0.5' : `w-20 ${isDense ? 'py-1 px-1' : 'py-1.5 px-1.5'}`}`}>
+                                  {twoColMode ? 'দর' : 'একক দর (৳)'}
                                 </th>
-                                {(previewInvoice.txType !== 'sale' || invoicePrintWithPrice) && (
-                                  <th className={`text-right w-20 sm:w-24 ${isDense ? 'py-1 px-1.5' : 'py-1.5 px-2'}`}>
-                                    {previewInvoice.txType === 'purchase' ? 'মোট ক্রয় (৳)' : 'মোট টাকা (৳)'}
-                                  </th>
-                                )}
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-200 bg-white">
-                              {parsedPreviewItems.map((pItem, idx) => {
-                                const isDueRow =
-                                  pItem.formPrefix === 'due' ||
-                                  isDueEntryItem({
-                                    brandName: pItem.cleanName || pItem.brandAndStrength,
-                                    formPrefix: pItem.formPrefix,
-                                  });
-                                return (
-                                <tr key={idx} className={idx % 2 === 1 ? 'bg-slate-50/50' : 'bg-white'}>
-                                  <td className={`text-center font-bold text-slate-600 ${isDense ? 'py-0.5 px-1' : 'py-1.5 px-1.5'}`}>
-                                    {idx + 1}
+                              )}
+                              <th className={`text-center ${twoColMode ? 'w-9 py-0.5 px-0.5' : `w-16 ${isDense ? 'py-1 px-1' : 'py-1.5 px-1.5'}`}`}>
+                                {twoColMode ? 'পরি.' : 'পরিমাণ'}
+                              </th>
+                              {showInvoicePrice && (
+                                <th className={`text-right ${twoColMode ? 'w-12 py-0.5 px-1' : `w-24 ${isDense ? 'py-1 px-1.5' : 'py-1.5 px-2'}`}`}>
+                                  {twoColMode ? 'মোট' : 'মোট টাকা (৳)'}
+                                </th>
+                              )}
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-200 bg-white">
+                            {itemsSlice.map((pItem, localIdx) => {
+                              const absIdx = startIdx + localIdx;
+                              const isDueRow =
+                                pItem.formPrefix === 'due' ||
+                                isDueEntryItem({
+                                  brandName: pItem.cleanName || pItem.brandAndStrength,
+                                  formPrefix: pItem.formPrefix,
+                                });
+                              const doseText = pItem.dosageInstruction
+                                ? pItem.dosageInstruction
+                                : pItem.rawLine.includes('{')
+                                ? pItem.rawLine.split('{')[1]?.replace('}', '')
+                                : '';
+                              return (
+                                <tr key={absIdx} className={absIdx % 2 === 1 ? 'bg-slate-50/70' : 'bg-white'}>
+                                  <td
+                                    className={`text-center font-bold text-slate-600 ${
+                                      twoColMode
+                                        ? 'py-0.5 px-0.5'
+                                        : isSparse
+                                        ? 'py-2 px-1.5'
+                                        : isDense
+                                        ? 'py-0.5 px-1'
+                                        : 'py-1.5 px-1.5'
+                                    }`}
+                                  >
+                                    {absIdx + 1}
                                   </td>
-                                  <td className={`text-slate-900 ${isDense ? 'py-0.5 px-1.5' : 'py-1.5 px-2.5'}`}>
+                                  <td
+                                    className={`text-slate-900 ${
+                                      twoColMode
+                                        ? 'py-0.5 px-1'
+                                        : isSparse
+                                        ? 'py-2 px-2.5'
+                                        : isDense
+                                        ? 'py-0.5 px-1.5'
+                                        : 'py-1.5 px-2.5'
+                                    }`}
+                                  >
                                     {isDueRow ? (
-                                      <div className={`font-bold text-slate-900 font-sans ${isDense ? 'text-[10px]' : 'text-xs'}`}>
+                                      <div className={`font-bold text-slate-900 font-sans ${twoColMode ? 'text-[9px]' : isDense ? 'text-[10px]' : 'text-xs'}`}>
                                         {pItem.cleanName || 'Due'}
-                                      </div>
-                                    ) : previewInvoice.txType === 'purchase' ? (
-                                      <div>
-                                        <div className={`font-bold text-slate-900 font-sans ${isDense ? 'text-[10px]' : 'text-xs'}`}>
-                                          {pItem.formPrefix ? `${pItem.formPrefix.toUpperCase()}. ` : ''}
-                                          {pItem.cleanName || pItem.brandAndStrength}
-                                        </div>
-                                        {pItem.packDetail && (
-                                          <div className="text-[9px] font-mono text-indigo-800 font-semibold mt-0.5">
-                                            প্যাক হিসাব: {pItem.packDetail}
-                                          </div>
-                                        )}
                                       </div>
                                     ) : (
                                       <div>
-                                        <div className={`font-bold text-slate-900 font-sans ${isDense ? 'text-[10px]' : 'text-xs sm:text-[13px]'}`}>
-                                          {pItem.formPrefix ? `${pItem.formPrefix.charAt(0).toUpperCase() + pItem.formPrefix.slice(1)}. ` : ''}
+                                        <div
+                                          className={`font-bold text-slate-900 font-sans leading-tight ${
+                                            twoColMode ? 'text-[9px]' : isDense ? 'text-[10px]' : 'text-[13px]'
+                                          }`}
+                                        >
+                                          {pItem.formPrefix
+                                            ? `${pItem.formPrefix.charAt(0).toUpperCase() + pItem.formPrefix.slice(1)}. `
+                                            : ''}
                                           {pItem.cleanName || pItem.brandAndStrength}
+                                          {twoColMode && doseText && (
+                                            <span className="ml-1 inline-block font-mono font-bold text-red-600 bg-rose-50 border border-rose-200 rounded px-1 text-[8px]">
+                                              {doseText}
+                                            </span>
+                                          )}
                                         </div>
                                         {pItem.tailText && !pItem.dosageInstruction && (
-                                          <div className="text-[9px] text-slate-500 font-sans">
+                                          <div className="text-[8.5px] text-slate-500 font-sans leading-tight">
                                             {pItem.tailText}
                                           </div>
                                         )}
                                       </div>
                                     )}
                                   </td>
-                                  {previewInvoice.txType !== 'purchase' && (
-                                    <td className={`text-center ${isDense ? 'py-0.5 px-1' : 'py-1.5 px-1'}`}>
-                                      {isDueRow ? null : pItem.dosageInstruction ? (
-                                        <span className={`inline-block font-mono font-bold text-red-600 bg-rose-50 border border-rose-200 rounded ${
-                                          isDense ? 'px-1 py-0 text-[9px]' : 'px-1.5 py-0.5 text-[10px]'
-                                        }`}>
-                                          {pItem.dosageInstruction}
-                                        </span>
-                                      ) : pItem.rawLine.includes('{') ? (
-                                        <span className={`inline-block font-mono font-bold text-red-600 bg-rose-50 border border-rose-200 rounded ${
-                                          isDense ? 'px-1 py-0 text-[9px]' : 'px-1.5 py-0.5 text-[10px]'
-                                        }`}>
-                                          {pItem.rawLine.split('{')[1]?.replace('}', '')}
+                                  {!twoColMode && (
+                                    <td className={`text-center ${isSparse ? 'py-2 px-1' : isDense ? 'py-0.5 px-1' : 'py-1.5 px-1'}`}>
+                                      {isDueRow ? null : doseText ? (
+                                        <span
+                                          className={`inline-block font-mono font-bold text-red-600 bg-rose-50 border border-rose-200 rounded ${
+                                            isDense ? 'px-1 py-0 text-[9px]' : 'px-1.5 py-0.5 text-[10px]'
+                                          }`}
+                                        >
+                                          {doseText}
                                         </span>
                                       ) : (
                                         <span className="text-slate-400 font-sans text-[9.5px]">নিয়মিত</span>
                                       )}
                                     </td>
                                   )}
-                                  {(previewInvoice.txType !== 'sale' || invoicePrintWithPrice) && (
-                                    <td className={`text-center text-slate-700 ${isDense ? 'py-0.5 px-1' : 'py-1.5 px-1'}`}>
-                                      {isDueRow ? null : previewInvoice.txType === 'purchase' ? (
-                                        <div>
-                                          {(() => {
-                                            const pieceVat = pItem.pieceVatAmount || (pItem.vatAmount && pItem.qty > 0 ? Number((pItem.vatAmount / pItem.qty).toFixed(4)) : 0);
-                                            const effectivePiecePrice = Number((pItem.unitPrice + pieceVat).toFixed(2));
-                                            return (
-                                              <div>
-                                                <div className="font-black text-emerald-600 text-sm sm:text-base font-mono leading-tight">
-                                                  {formatCleanMoney(effectivePiecePrice > 0 ? effectivePiecePrice : pItem.unitPrice)}
-                                                </div>
-                                                {pieceVat > 0 && (
-                                                  <div className="text-[9.5px] font-mono font-bold text-slate-900 mt-0.5 leading-tight">
-                                                    <div>(TP:- {formatCleanMoney(pItem.unitPrice)}</div>
-                                                    <div>VAT:- {formatCleanMoney(pieceVat)})</div>
-                                                  </div>
-                                                )}
-                                              </div>
-                                            );
-                                          })()}
-                                        </div>
-                                      ) : (
+                                  {showInvoicePrice && (
+                                    <td
+                                      className={`text-center text-slate-700 ${
+                                        twoColMode ? 'py-0.5 px-0.5' : isSparse ? 'py-2 px-1' : isDense ? 'py-0.5 px-1' : 'py-1.5 px-1'
+                                      }`}
+                                    >
+                                      {isDueRow ? null : (
                                         <div>
                                           <div>৳{formatCleanMoney(pItem.unitPrice)}</div>
-                                          {pItem.vatAmount && pItem.vatAmount > 0 ? (
-                                            <div className="text-[8.5px] font-mono text-amber-800 font-semibold">
+                                          {!twoColMode && pItem.vatAmount && pItem.vatAmount > 0 ? (
+                                            <div className="text-[8px] font-mono text-amber-800 font-semibold">
                                               +ভ্যাট ৳{pItem.vatAmount.toFixed(2)}
                                             </div>
                                           ) : null}
@@ -3762,538 +3490,910 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                                       )}
                                     </td>
                                   )}
-                                  <td className={`text-center font-bold text-slate-900 ${isDense ? 'py-0.5 px-1' : 'py-1.5 px-1'}`}>
+                                  <td
+                                    className={`text-center font-bold text-slate-900 ${
+                                      twoColMode ? 'py-0.5 px-0.5' : isSparse ? 'py-2 px-1' : isDense ? 'py-0.5 px-1' : 'py-1.5 px-1'
+                                    }`}
+                                  >
                                     {isDueRow ? null : (
-                                      <>
-                                        <div>{pItem.qty} পিস</div>
-                                        {pItem.bonusQty && pItem.bonusQty > 0 ? (
-                                          <div className="text-[9.5px] font-mono text-amber-950 bg-amber-50 border border-amber-400 rounded-md px-1.5 py-0.5 font-bold whitespace-nowrap mt-1 inline-block shadow-2xs">
-                                            <div>+{pItem.bonusQty} বোনাস</div>
-                                            {pItem.bonusVatAmount && pItem.bonusVatAmount > 0 ? (
-                                              <div className="text-[8.5px] font-mono text-amber-950 font-bold">
-                                                ভ্যাট: ৳{formatCleanMoney(pItem.bonusVatAmount)}
-                                              </div>
-                                            ) : null}
-                                          </div>
-                                        ) : null}
-                                      </>
+                                      <span>{twoColMode ? pItem.qty : `${pItem.qty} পিস`}</span>
                                     )}
                                   </td>
-                                  {(previewInvoice.txType !== 'sale' || invoicePrintWithPrice) && (
-                                    <td className={`text-right font-bold text-slate-900 ${isDense ? 'py-0.5 px-1.5' : 'py-1.5 px-2'}`}>
+                                  {showInvoicePrice && (
+                                    <td
+                                      className={`text-right font-bold text-slate-900 ${
+                                        twoColMode ? 'py-0.5 px-1' : isSparse ? 'py-2 px-2' : isDense ? 'py-0.5 px-1.5' : 'py-1.5 px-2'
+                                      }`}
+                                    >
                                       ৳{formatCleanMoney(pItem.lineTotal)}
                                     </td>
                                   )}
                                 </tr>
-                                );
-                              })}
-                            </tbody>
-                          </table>
-                        </div>
-                      ) : (
-                        <div className="p-2.5 bg-slate-50 rounded border border-slate-300 text-xs font-mono text-slate-900 space-y-1 leading-relaxed">
-                          {formatTransactionItemsList(previewInvoice.itemsSummary).map((line, idx) => (
-                            <div key={idx}>{line}</div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Financial Totals & In-Words Section (Only shown when price is enabled; omitted for no-price memo) */}
-                  {previewInvoice.txType === 'sale' && !invoicePrintWithPrice ? null : (
-                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 mb-2 pt-0.5">
-                      {/* Left 7 Cols: Amount In Bengali Words + Return Terms */}
-                      <div className="sm:col-span-7 space-y-1.5">
-                        <div className={`bg-slate-50 border border-slate-300 rounded-md space-y-0.5 ${isDense ? 'p-1.5 text-[10px]' : 'p-2 text-xs'}`}>
-                          <div className="font-bold text-slate-800">
-                            কথায় (Amount in Words):
-                          </div>
-                          <div className={`text-teal-900 font-bold bg-white rounded border border-slate-200 ${isDense ? 'p-1 text-[11px]' : 'p-1.5 text-xs sm:text-[13px]'}`}>
-                            কথায়: {numberToBanglaWords(previewInvoice.grandTotal)}
-                          </div>
-                        </div>
-
-                        {previewInvoice.txType === 'purchase' ? (
-                          <div className={`bg-indigo-50/70 border border-indigo-200 rounded-md text-slate-700 space-y-0.5 ${isDense ? 'p-1.5 text-[9.5px]' : 'p-2 text-[10.5px]'}`}>
-                            <div className="font-bold text-indigo-950">
-                              ক্রয় ও স্টক চালান নির্দেশিকা (B2B Purchase Terms):
-                            </div>
-                            <ul className="list-disc list-inside space-y-0.5 leading-relaxed text-slate-600">
-                              <li>সরবরাহকৃত সকল ওষুধ ড্রাগ অ্যাডমিনিস্ট্রেশনের অনুমোদিত এবং মেয়াদ উত্তীর্ণ তারিখ ন্যূনতম ১২ মাস বিদ্যমান।</li>
-                              <li>কোল্ড-চেইন (ফ্রিজের ওষুধ) তাপমাত্রা সঠিক রেখে নিরাপদে ফার্মেসীর স্টকে অন্তর্ভুক্ত করা হয়েছে।</li>
-                              <li>কোনো ওষুধের সিল বা প্যাকেট ক্ষতিগ্রস্ত থাকলে ৩ কার্যদিবসের মধ্যে কোম্পানি প্রতিনিধির মাধ্যমে রিটার্ন প্রযোজ্য।</li>
-                            </ul>
-                          </div>
-                        ) : (
-                          <div className={`bg-slate-50 border border-slate-200 rounded-md text-slate-600 space-y-0.5 ${isDense ? 'p-1.5 text-[9.5px]' : 'p-2 text-[10.5px]'}`}>
-                            <div className="font-bold text-slate-800">
-                              ওষুধ সংক্রান্ত বিশেষ দ্রষ্টব্য ও শর্তাবলী:
-                            </div>
-                            <ul className="list-disc list-inside space-y-0.5 leading-relaxed">
-                              <li>বিক্রিত ওষুধ অক্ষত ফয়েল/প্যাক থাকলে ক্যাশ মেমোসহ ৭ দিনের মধ্যে পরিবর্তনযোগ্য।</li>
-                              <li>কাটা/ছেঁড়া পাতা বা ইনসুলিন ও ফ্রিজের ওষুধ ফেরত বা পরিবর্তনযোগ্য নয়।</li>
-                              <li>সকল ওষুধ আলো ও তাপ থেকে দূরে ঠাণ্ডা ও শুষ্ক স্থানে রাখুন। শিশুদের নাগালের বাইরে রাখুন।</li>
-                            </ul>
-                          </div>
-                        )}
-
-                        {/* Banner: Only show "পরবর্তী সাক্ষাতের সময় ব্যবস্থাপত্র সঙ্গে আনবেন।" for sale! For purchase, show official stock-in confirmation */}
-                        {previewInvoice.txType === 'purchase' ? (
-                          <div className={`bg-indigo-900 text-white text-center font-bold rounded tracking-wide shadow-2xs ${isDense ? 'py-1 px-2 text-[10px]' : 'py-1.5 px-3 text-xs'}`}>
-                            ঔষধ প্রশাসন বিধিমালা অনুযায়ী সেন্ট্রাল ডাটাবেস ও ফার্মেসী স্টকে যথাযথভাবে তালিকাভুক্ত।
-                          </div>
-                        ) : (
-                          <div className={`bg-[#1b6b57] text-white text-center font-bold rounded tracking-wide shadow-2xs ${isDense ? 'py-1 px-2 text-[10px]' : 'py-1.5 px-3 text-xs'}`}>
-                            পরবর্তী সাক্ষাতের সময় ব্যবস্থাপত্র সঙ্গে আনবেন।
-                          </div>
-                        )}
+                              );
+                            })}
+                          </tbody>
+                        </table>
                       </div>
+                    );
 
-                      {/* Right 5 Cols: Financial Calculations Breakdown */}
-                      <div className="sm:col-span-5">
-                        <div className={`bg-slate-50 border border-slate-300 rounded-md font-mono tabular-nums ${isDense ? 'p-2 space-y-1 text-[11px]' : 'p-2.5 sm:p-3 space-y-1.5 text-xs'}`}>
-                          <div className="flex justify-between text-slate-600">
-                            <span>
-                              {previewInvoice.txType === 'purchase'
-                                ? 'মোট ক্রয় মূল্য (Sub-total):'
-                                : 'মোট বিক্রয় মূল্য (Sub-total):'}
-                            </span>
-                            <span className="font-bold">৳{previewInvoice.subTotal.toFixed(2)}</span>
-                          </div>
+                    const splitMid = Math.ceil(parsedPreviewItems.length / 2);
 
-                          {previewInvoice.vat !== undefined && previewInvoice.vat > 0 && (
-                            <div className="flex justify-between text-amber-800 font-semibold">
-                              <span>ভ্যাট / ট্যাক্স (VAT):</span>
-                              <span className="font-bold">+৳{previewInvoice.vat.toFixed(2)}</span>
-                            </div>
-                          )}
-
-                          <div className="flex justify-between text-slate-600">
-                            <span>ছাড় / ডিসকাউন্ট (Discount):</span>
-                            <span className="font-bold text-red-600">-৳{previewInvoice.discount.toFixed(2)}</span>
-                          </div>
-
-                          <div className={`flex justify-between font-bold text-slate-900 pt-1 border-t-2 border-slate-300 ${isDense ? 'text-xs' : 'text-sm'}`}>
-                            <span>সর্বমোট প্রদেয় বিল (Grand Total):</span>
-                            <span className={`text-teal-900 ${isDense ? 'text-sm' : 'text-base'}`}>৳{previewInvoice.grandTotal.toFixed(2)}</span>
-                          </div>
-
-                          <div className="flex justify-between text-emerald-700 font-bold pt-0.5 border-t border-slate-200">
-                            <span>
-                              {previewInvoice.txType === 'purchase' ? 'পরিশোধিত মূল্য' : 'নগদ জমা / পরিশোধ'} (
-                              {previewInvoice.paymentMethod.toUpperCase()}):
-                            </span>
-                            <span>৳{previewInvoice.paidAmount.toFixed(2)}</span>
-                          </div>
-
-                          {previewInvoice.dueAmount > 0 ? (
-                            <div className="flex justify-between text-red-600 font-bold items-center pt-0.5">
-                              <span>
-                                {previewInvoice.txType === 'purchase'
-                                  ? 'কোম্পানি বাকি (Supplier Due):'
-                                  : 'বকেয়া বিল (Customer Due):'}
-                              </span>
-                              <span className="text-sm">৳{previewInvoice.dueAmount.toFixed(2)}</span>
-                            </div>
-                          ) : previewInvoice.reconciledIntoInvoiceNo ? (
-                            <div className="flex justify-between text-slate-600 font-bold items-center pt-0.5">
-                              <span>
-                                {previewInvoice.txType === 'purchase'
-                                  ? 'কোম্পানি বাকি (Supplier Due):'
-                                  : 'বকেয়া বিল (Customer Due):'}
-                              </span>
-                              <span className="text-xs font-sans text-indigo-800">
-                                ৳0.00 <span className="text-[10px]">(বাদ দেওয়া হয়েছে)</span>
-                              </span>
-                            </div>
-                          ) : null}
-
-                          {previewInvoice.reconciledIntoInvoiceNo && (
-                            <div className="mt-1 p-2 rounded bg-indigo-50 border border-indigo-200 text-[10.5px] font-sans font-bold text-indigo-900">
-                              ✓ সমন্বয় করা হয়েছে{' '}
-                              <span className="font-mono underline">{previewInvoice.reconciledIntoInvoiceNo}</span>{' '}
-                              নাম্বার ইনভয়েস এ
-                              {previewInvoice.reconciledDueAmount !== undefined &&
-                              previewInvoice.reconciledDueAmount > 0 ? (
-                                <div className="text-[10px] font-normal text-indigo-800 mt-0.5">
-                                  পূর্বের ৳{formatCleanMoney(previewInvoice.reconciledDueAmount)} বকেয়া (Due) এই ইনভয়েস থেকে বাদ দেওয়া হয়েছে।
+                    return (
+                      <div
+                        id="a4-invoice-inner"
+                        ref={a4InnerRef}
+                        className="absolute top-0 left-0 bg-white text-slate-900 flex flex-col justify-between box-border overflow-hidden"
+                        style={{
+                          width: `${a4Fit.widthPx}px`,
+                          minHeight: `${a4Fit.heightPx}px`,
+                          height: `${a4Fit.heightPx}px`,
+                          transform: a4Fit.scale < 0.999 ? `scale(${a4Fit.scale})` : 'none',
+                          transformOrigin: 'top left',
+                        }}
+                      >
+                        {/* 1. HEADER SECTION (Shrink-0) */}
+                        <div className="shrink-0">
+                          {previewInvoice.txType === 'purchase' ? (
+                            <div className="border-b-2 border-indigo-900 px-3.5 pt-2.5 pb-2 bg-white">
+                              <div className="flex flex-row items-stretch justify-between gap-3">
+                                {/* Left: Pharmacy B2B Header */}
+                                <div className="text-left space-y-0.5 w-[55%] flex items-start gap-2.5">
+                                  {customSettings?.logoImageDataUrl && (
+                                    <img
+                                      src={customSettings.logoImageDataUrl}
+                                      alt="Shop Logo"
+                                      className="w-12 h-12 object-contain rounded border border-indigo-200 bg-white p-0.5 shrink-0"
+                                    />
+                                  )}
+                                  <div>
+                                    <div className="flex items-center gap-1.5 mb-0.5">
+                                      <span className="px-1.5 py-0.5 text-[9px] font-extrabold uppercase bg-indigo-900 text-white rounded tracking-wider">
+                                        ক্রয় চালান / B2B INVOICE
+                                      </span>
+                                      <span className="text-[9.5px] font-bold text-indigo-700 font-mono">
+                                        স্টক বৃদ্ধি ভাউচার
+                                      </span>
+                                    </div>
+                                    <h3 className="font-black text-indigo-950 tracking-tight text-xl leading-tight">
+                                      {customSettings?.invoiceTitle || activeBranch?.name || shopProfile.shopName || 'ইকবাল ফার্মেসী (IQBAL PHARMACY)'}
+                                    </h3>
+                                    <div className="font-semibold text-slate-800 leading-snug space-y-0.5 text-[10px]">
+                                      <div className="font-bold text-indigo-900">
+                                        {customSettings?.tagline || 'ঔষধ ও সার্জিক্যাল পণ্য ক্রয় ও স্টক ইনভয়েস (Stock-In Receipt)'}
+                                      </div>
+                                      <div className="text-slate-700 font-medium">
+                                        ড্রাগ লাইসেন্স নং:{' '}
+                                        <strong className="font-mono text-slate-900">
+                                          {customSettings?.licenseNo || activeBranch?.drugLicenseNo || shopProfile.licenseNo || 'DGDA-12904 / নোয়াখালী-লক্ষ্মীপুর'}
+                                        </strong>
+                                      </div>
+                                      <div className="text-slate-600">
+                                        ঠিকানা: {customSettings?.address || activeBranch?.address || shopProfile.address || 'নতুনহাট, চন্দ্রগঞ্জ, লক্ষ্মীপুর'} · মোবাইল:{' '}
+                                        {customSettings?.phone || activeBranch?.phone || shopProfile.phone || '01812-358839, 01315645076'}
+                                      </div>
+                                    </div>
+                                  </div>
                                 </div>
-                              ) : null}
-                            </div>
-                          )}
 
-                          {previewInvoice.reconciledFromInvoices && previewInvoice.reconciledFromInvoices.length > 0 && (
-                            <div className="pt-1 border-t border-slate-200 text-[10.5px] font-sans font-bold text-emerald-800">
-                              ✓ পূর্বের ইনভয়েস সমন্বয়:{' '}
-                              <span className="font-mono">
-                                {previewInvoice.reconciledFromInvoices
-                                  .map((r) => `${r.invoiceNo} (৳${formatCleanMoney(r.amount)})`)
-                                  .join(', ')}
-                              </span>
-                            </div>
-                          )}
+                                {/* Right: Supplier & Challan Badge Box */}
+                                <div className="bg-gradient-to-br from-indigo-900 to-slate-900 text-white rounded-md flex-1 p-2.5 text-[10.5px] space-y-1 shadow-xs">
+                                  <div className="flex items-center justify-between border-b border-indigo-700/60 pb-1">
+                                    <span className="font-bold text-amber-300">
+                                      🏢 কোম্পানি ডিপো / সরবরাহকারী মেমো
+                                    </span>
+                                    <span className="font-mono text-[9.5px] bg-indigo-800 text-indigo-100 px-1.5 py-0.2 rounded font-bold">
+                                      B2B BILL
+                                    </span>
+                                  </div>
+                                  <div className="space-y-1 leading-tight">
+                                    <div className="flex justify-between items-center">
+                                      <span className="text-slate-300">সরবরাহকারী কোম্পানি:</span>
+                                      <span className="font-bold text-amber-200 truncate max-w-[180px]">
+                                        {previewInvoice.partyName || 'ফার্মা কোম্পানি ডিপো'}
+                                      </span>
+                                    </div>
+                                    <div className="flex justify-between items-center">
+                                      <span className="text-slate-300">চালান / ইনভয়েস নং:</span>
+                                      <span className="font-mono font-bold text-white">
+                                        {previewInvoice.invoiceNo}
+                                      </span>
+                                    </div>
+                                    <div className="flex justify-between items-center">
+                                      <span className="text-slate-300">তারিখ ও সময়:</span>
+                                      <span className="font-mono text-slate-200">
+                                        {previewInvoice.dateStr || getTodayDateStr()}
+                                      </span>
+                                    </div>
+                                  </div>
+                                </div>
+                              </div>
 
-                          {previewInvoice.dueAmount > 0 && (
-                            <div className="pt-1.5 flex justify-end no-print">
-                              <button
-                                type="button"
-                                onClick={() => openPaymentModal(previewInvoice)}
-                                className={`px-3 py-1 text-white font-bold text-[11px] rounded shadow-xs transition-colors flex items-center gap-1 cursor-pointer ${
-                                  previewInvoice.txType === 'purchase'
-                                    ? 'bg-rose-600 hover:bg-rose-700'
-                                    : 'bg-emerald-600 hover:bg-emerald-700'
-                                }`}
-                              >
-                                <CreditCard className="w-3 h-3" />
-                                <span>
-                                  {previewInvoice.txType === 'purchase'
-                                    ? 'বকেয়া পরিশোধ (Pay Due)'
-                                    : 'বকেয়া আদায় (Collect Due)'}
-                                </span>
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              );
-            })()}
-
-            {/* Bottom Section: Official Seal & Doctor Signatures (Print-Friendly) */}
-            <div className="print-avoid-break">
-              {(() => {
-                const currentSeal = activeInvoiceSeal || previewInvoice.selectedSeal || 'iqbal_pharmacy';
-                const activeBranch = shopProfile.branches?.find((b) => b.id === shopProfile.activeBranchId) || shopProfile.branches?.[0];
-                const customSettings = shopProfile.customInvoiceSettings;
-                const defaultTitle = customSettings?.invoiceTitle || activeBranch?.name || shopProfile.shopName || 'ইকবাল ফার্মেসী';
-                const defaultLocation = customSettings?.address || activeBranch?.address || shopProfile.address || 'নতুনহাট, চন্দ্রগঞ্জ, লক্ষ্মীপুর';
-
-                const sealMap: Record<string, { title: string; location: string }> = {
-                  iqbal_pharmacy: {
-                    title: defaultTitle,
-                    location: defaultLocation,
-                  },
-                  dental_care_1: {
-                    title: 'ইকবাল ডেন্টাল কেয়ার-১',
-                    location: 'নতুনহাট, চন্দ্রগঞ্জ, লক্ষ্মীপুর',
-                  },
-                  dental_care_2: {
-                    title: 'ইকবাল ডেন্টাল কেয়ার-২ (ওদারহাট ডেন্টাল কেয়ার)',
-                    location: 'উদয় সাধুরহাট,পশ্চিম বাজার, পানা মিয়া স্কুল গেইট (ইউনিয়ন পরিষদ রোড), সদর,নোয়াখালী',
-                  },
-                };
-                if (shopProfile.branches) {
-                  for (const b of shopProfile.branches) {
-                    sealMap[b.id] = { title: b.name, location: b.address || defaultLocation };
-                  }
-                }
-                const sealConfig = sealMap[currentSeal] || { title: defaultTitle, location: defaultLocation };
-                const previewItemCount = parsedPreviewItems.length;
-                const isMicro = previewItemCount >= 14;
-                const isUltraCompact = previewItemCount >= 9 && previewItemCount < 14;
-                const isCompact = previewItemCount >= 5 && previewItemCount < 9;
-                const isDense = isMicro || isUltraCompact || isCompact;
-                const sealDimensions = isMicro ? 'w-18 h-18' : isUltraCompact ? 'w-20 h-20' : isCompact ? 'w-22 h-22' : 'w-26 h-26';
-                const showInvoicePrice = previewInvoice.txType !== 'sale' || invoicePrintWithPrice;
-
-                if (previewInvoice.txType === 'purchase') {
-                  return (
-                    <div className={`border-t-2 border-slate-900 grid grid-cols-1 sm:grid-cols-4 items-center gap-2 ${isDense ? 'pt-2 pb-1' : 'pt-3 pb-2'}`}>
-                      {/* 1. Supplier / Representative Signature */}
-                      <div className="text-center sm:text-left space-y-0.5">
-                        <div className="w-24 sm:w-28 border-b border-slate-600 mx-auto sm:mx-0 mb-0.5" />
-                        <div className={`font-bold text-slate-900 ${isDense ? 'text-[10px]' : 'text-[11px]'}`}>
-                          সরবরাহকারী / প্রতিনিধির স্বাক্ষর
-                        </div>
-                        <div className="text-[9px] text-slate-500 font-mono">
-                          Supplier / Representative
-                        </div>
-                      </div>
-
-                      {/* 2. QR Code for Verification */}
-                      <div className="flex justify-center py-0.5">
-                        <InvoiceVerificationQrCode
-                          invoice={previewInvoice}
-                          isDense={isDense}
-                          showPrice={true}
-                        />
-                      </div>
-
-                      {/* 3. Received By Signature */}
-                      <div className="text-center space-y-0.5">
-                        <div className="w-24 sm:w-28 border-b border-slate-600 mx-auto mb-0.5" />
-                        <div className={`font-bold text-slate-900 ${isDense ? 'text-[10px]' : 'text-[11px]'}`}>
-                          মালামাল গ্রহণকারীর স্বাক্ষর
-                        </div>
-                        <div className="text-[9px] text-slate-500">
-                          {previewInvoice.staffRole === 'owner' ? 'Owner / Pharmacist' : previewInvoice.staffName || 'Staff'}
-                        </div>
-                      </div>
-
-                      {/* 4. Iqbal Pharmacy Store Rubber Stamp & Verification Seal */}
-                      <div className="flex flex-col items-center sm:items-end">
-                        <div className="flex items-center gap-2.5">
-                          {/* Circular Pharmacy Rubber Stamp or Uploaded Seal */}
-                          {customSettings?.sealImageDataUrl ? (
-                            <div className={`${sealDimensions} flex flex-col items-center justify-center p-0.5 select-none`}>
-                              <img
-                                src={customSettings.sealImageDataUrl}
-                                alt="Official Shop Seal"
-                                className="w-full h-full object-contain drop-shadow-xs transform -rotate-3"
-                              />
-                              <span className="text-[7px] font-mono text-indigo-900 font-bold uppercase mt-0.5">
-                                OFFICIAL SEAL
-                              </span>
+                              <div className="bg-indigo-50/90 border border-indigo-200 rounded-md p-2 mt-2 grid grid-cols-4 gap-2 text-[10.5px]">
+                                <div className="space-y-0.5">
+                                  <span className="text-slate-500 text-[9px] block font-semibold">সরবরাহকারী (Supplier):</span>
+                                  <span className="font-bold text-indigo-950 block truncate text-xs">
+                                    {previewInvoice.partyName || 'কোম্পানি ডিপো'}
+                                  </span>
+                                  <span className="text-slate-600 text-[9px] block font-mono">
+                                    ফোন: {previewInvoice.partyPhone || 'N/A'}
+                                  </span>
+                                </div>
+                                <div className="space-y-0.5">
+                                  <span className="text-slate-500 text-[9px] block font-semibold">ইনভয়েস ধরন:</span>
+                                  <span className="font-bold text-slate-900 block text-xs">প্রডাক্ট ক্রয় ও স্টক ইন</span>
+                                  <span className="text-emerald-700 font-bold text-[9px] block">✅ সেন্ট্রাল স্টকে যুক্ত</span>
+                                </div>
+                                <div className="space-y-0.5">
+                                  <span className="text-slate-500 text-[9px] block font-semibold">চালান নং ও তারিখ:</span>
+                                  <span className="font-mono font-bold text-slate-900 block text-xs">{previewInvoice.invoiceNo}</span>
+                                  <span className="text-slate-500 text-[9px] block font-mono">
+                                    তারিখ: {previewInvoice.dateStr || getTodayDateStr()}
+                                  </span>
+                                </div>
+                                <div className="space-y-0.5">
+                                  <span className="text-slate-500 text-[9px] block font-semibold">গ্রহণকারী ও পেমেন্ট:</span>
+                                  <span className="font-semibold text-slate-800 block text-[10.5px]">
+                                    {previewInvoice.staffRole === 'owner' ? 'Owner / Pharmacist' : previewInvoice.staffName || 'Staff'}
+                                  </span>
+                                  <span className="font-mono font-bold text-emerald-800 block text-[10.5px]">
+                                    {previewInvoice.paymentMethod.toUpperCase()} ·{' '}
+                                    <span className={previewInvoice.dueAmount > 0 ? 'text-red-600' : 'text-emerald-700'}>
+                                      {previewInvoice.dueAmount > 0 ? 'কোম্পানি বাকি (DUE)' : 'পরিশোধিত (PAID)'}
+                                    </span>
+                                  </span>
+                                </div>
+                              </div>
                             </div>
                           ) : (
-                            <div className={`${sealDimensions} rounded-full border-2 border-dashed border-indigo-900 p-0.5 flex items-center justify-center relative select-none shadow-xs bg-indigo-50/25`}>
-                              <div className="w-full h-full rounded-full border border-solid border-indigo-900 flex flex-col items-center justify-center text-center p-0.5 text-indigo-950">
-                                <div className={`font-black uppercase tracking-tight text-indigo-950 leading-tight ${isDense ? 'text-[7px]' : 'text-[8px]'}`}>
-                                  ★ {customSettings?.invoiceTitle || 'ইকবাল ফার্মেসী'} ★
+                            <>
+                              {/* Top Full-Width Teal Accent Bar */}
+                              <div className="h-1.5 bg-gradient-to-r from-[#1b6b57] via-[#2a6d70] to-[#1b6b57]" />
+                              <div className="flex flex-row items-stretch justify-between gap-3 bg-white px-3.5 pt-2 pb-2">
+                                {/* Left Doctor / Pharmacist Info */}
+                                <div className="text-left space-y-0.5 w-[44%] flex items-start gap-2.5">
+                                  {customSettings?.logoImageDataUrl && (
+                                    <img
+                                      src={customSettings.logoImageDataUrl}
+                                      alt="Shop Logo"
+                                      className="w-12 h-12 object-contain rounded border border-teal-200 bg-white p-0.5 shrink-0"
+                                    />
+                                  )}
+                                  <div className="flex-1 min-w-0">
+                                    <div className="border-t-2 border-[#2a6d70] pt-0.5">
+                                      <h3 className="font-black text-[#8b1538] tracking-tight leading-tight text-lg">
+                                        {customSettings?.invoiceTitle || 'ডেন্টিস্ট: ইকবাল মাহমুদ'}
+                                      </h3>
+                                    </div>
+                                    <div className="font-semibold text-slate-800 leading-snug space-y-0.5 text-[10px]">
+                                      <div className="font-bold text-slate-900">
+                                        {customSettings?.tagline || 'ডি.এম.টি.ডি (ডেন্টাল) · এস.ডি.এম.এস (ঢাকা) · এস.ডি.এস.পি (ঢাকা)'}
+                                      </div>
+                                      <div className="text-[#1b6b57] font-extrabold">
+                                        ফার্মাসিস্ট: {sealConfig.title}
+                                      </div>
+                                      <div className="text-slate-800 font-semibold">
+                                        ওরাল এন্ড ডেন্টাল টেকনোলজিষ্ট
+                                      </div>
+                                      <div className="font-mono font-black text-[#8b1538] text-[10.5px]">
+                                        মোবাইল: {customSettings?.phone || activeBranch?.phone || shopProfile.phone || '01812-358839, 01315645076'}
+                                      </div>
+                                    </div>
+                                  </div>
                                 </div>
-                                <div className="w-10 h-px bg-indigo-800 my-0.2" />
-                                <div className={`font-bold text-indigo-950 ${isDense ? 'text-[6.5px]' : 'text-[7.5px]'}`}>
-                                  {customSettings?.address || 'নতুনহাট, চন্দ্রগঞ্জ, লক্ষ্মীপুর'}
+
+                                {/* Right 2-Chamber Dark Teal Box */}
+                                <div className="bg-[#2a6d70] text-white rounded-md flex-1 p-2 space-y-1 shadow-xs">
+                                  <div className="text-center font-extrabold text-[11px] text-teal-100 border-b border-teal-400/40 pb-0.5">
+                                    চেম্বার:
+                                  </div>
+                                  <div className="grid grid-cols-2 gap-2 text-[9.5px] leading-tight">
+                                    <div className="border-r border-teal-400/40 pr-2">
+                                      <div className="font-bold text-white text-[10.5px]">ইকবাল ডেন্টাল কেয়ার-২</div>
+                                      <div className="text-[9px] text-teal-100">(ওদারহাট ডেন্টাল কেয়ার)</div>
+                                      <div className="mt-0.5 text-teal-50/90 text-[8.5px] leading-snug">
+                                        উদয় সাধুরহাট, পশ্চিম বাজার, পানা মিয়া স্কুল গেইট (ইউনিয়ন পরিষদ রোড), সদর, নোয়াখালী।
+                                      </div>
+                                    </div>
+                                    <div className="pl-0.5">
+                                      <div className="font-bold text-white text-[10.5px]">ইকবাল ডেন্টাল কেয়ার-১</div>
+                                      <div className="mt-0.5 text-teal-50/90 text-[9px] leading-snug">
+                                        নতুনহাট, চন্দ্রগঞ্জ, লক্ষ্মীপুর।
+                                      </div>
+                                      <div className="mt-1 text-[8.5px] text-teal-100 border-t border-teal-400/40 pt-0.5">
+                                        {sealConfig.location}
+                                      </div>
+                                    </div>
+                                  </div>
                                 </div>
-                                <div className={`font-semibold text-indigo-900 leading-tight ${isDense ? 'text-[5.5px]' : 'text-[6.5px]'}`}>
-                                  ড্রাগ লাইসেন্স: {customSettings?.licenseNo || 'DGDA-12904'}
+                              </div>
+
+                              {/* Pink Patient & Invoice Bar */}
+                              <div className="bg-[#f4c6de] border-y-2 border-[#df9ec0] px-3.5 py-1.5 text-slate-900 flex items-center justify-between gap-3 text-[11px]">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span className="truncate">
+                                    <strong className="italic">Name:</strong>{' '}
+                                    <span className="font-bold">{previewInvoice.partyName || 'সাধারণ ক্রেতা'}</span>
+                                    {previewInvoice.partyPhone && previewInvoice.partyPhone !== 'N/A' && (
+                                      <span className="ml-1 font-mono text-[10px] text-slate-700">
+                                        ({previewInvoice.partyPhone})
+                                      </span>
+                                    )}
+                                  </span>
                                 </div>
-                                <div className={`font-extrabold text-indigo-900 tracking-wider border-y border-indigo-700 py-0.2 my-0.2 ${isDense ? 'text-[6px]' : 'text-[7px]'}`}>
-                                  ★ GOODS RECEIVED & VERIFIED ★
+                                <div className="flex items-center gap-3 shrink-0">
+                                  <span>
+                                    <strong className="italic">Age:</strong>{' '}
+                                    <span className="font-semibold">{previewInvoice.patientAge ? `${previewInvoice.patientAge}` : '—'}</span>
+                                  </span>
+                                  <span>
+                                    <strong className="italic">Sex:</strong>{' '}
+                                    <span className="font-semibold">
+                                      {previewInvoice.patientSex === 'Female'
+                                        ? 'Female'
+                                        : previewInvoice.patientSex === 'Other'
+                                        ? 'Other'
+                                        : 'Male'}
+                                    </span>
+                                  </span>
+                                  <span>
+                                    <strong className="italic">Date:</strong>{' '}
+                                    <span className="font-mono font-bold">{previewInvoice.dateStr || getTodayDateStr()}</span>
+                                  </span>
+                                  <span className="font-mono text-[10px] px-1.5 py-0.2 bg-white/90 rounded border border-[#d082aa] font-bold">
+                                    {previewInvoice.invoiceNo}
+                                  </span>
+                                  <span
+                                    className={`font-mono text-[10px] px-1.5 py-0.5 rounded font-bold ${
+                                      previewInvoice.txType === 'sales_return'
+                                        ? 'bg-rose-700 text-white'
+                                        : previewInvoice.txType === 'sale' && !invoicePrintWithPrice
+                                        ? 'bg-amber-700 text-white'
+                                        : previewInvoice.dueAmount > 0
+                                        ? 'bg-rose-600 text-white'
+                                        : previewInvoice.reconciledIntoInvoiceNo
+                                        ? 'bg-indigo-700 text-white'
+                                        : 'bg-[#1b6b57] text-white'
+                                    }`}
+                                  >
+                                    {previewInvoice.txType === 'sales_return'
+                                      ? 'CREDIT NOTE'
+                                      : previewInvoice.txType === 'sale' && !invoicePrintWithPrice
+                                      ? 'Rx PAD'
+                                      : previewInvoice.dueAmount > 0
+                                      ? 'DUE'
+                                      : previewInvoice.reconciledIntoInvoiceNo
+                                      ? 'সমন্বিত'
+                                      : 'PAID'}
+                                  </span>
                                 </div>
-                                <div className={`font-mono font-bold text-indigo-950 ${isDense ? 'text-[5.5px]' : 'text-[6.5px]'}`}>
-                                  {previewInvoice.dateStr || getTodayDateStr()}
-                                </div>
-                                <div className={`text-indigo-800 font-semibold leading-tight truncate max-w-[80px] ${isDense ? 'text-[5.5px]' : 'text-[6px]'}`}>
-                                  সেন্ট্রাল স্টক অনুমোদন
+                              </div>
+                            </>
+                          )}
+                        </div>
+
+                        {/* 2. FULL-HEIGHT TWO-COLUMN BODY (FLEX-1 stretches edge-to-edge vertically so NO blank gaps exist!) */}
+                        <div className="flex-1 flex flex-row items-stretch min-h-0 border-b-2 border-slate-900">
+                          {/* Left Clinical Findings Sidebar (Sale / Sales Return) */}
+                          {(previewInvoice.txType === 'sale' || previewInvoice.txType === 'sales_return') && (
+                            <div
+                              className={`${
+                                isSplitTwoCol ? 'w-[19%] p-2' : 'w-[24.5%] p-2.5'
+                              } shrink-0 border-r-2 border-slate-500 bg-[#eef0aa] flex flex-col justify-between text-slate-900`}
+                            >
+                              <div className={`flex-1 flex flex-col ${isSparse ? 'justify-between py-1' : 'justify-start space-y-1'}`}>
+                                {currentSeal === 'iqbal_pharmacy' ? (
+                                  <>
+                                    <div className="font-extrabold text-[#1b6b57] border-b border-amber-700/25 pb-0.5 text-[10px]">
+                                      ফার্মেসী ভাইটালস:
+                                    </div>
+                                    {[
+                                      'রক্তচাপ (BP)',
+                                      'ডায়াবেটিস (RBS)',
+                                      'তাপমাত্রা (Temp)',
+                                      'ওজন (Weight)',
+                                      'নাড়ির গতি (Pulse)',
+                                      'প্রধান লক্ষণ (Symptoms)',
+                                      'প্রাথমিক পরামর্শ (Advice)',
+                                    ].map((key) => {
+                                      const val = previewInvoice.dentalClinical?.[key];
+                                      const hasVal = Boolean(val && val.trim().length > 0);
+                                      return (
+                                        <div key={key} className="border-b border-amber-700/15 pb-0.5 leading-tight">
+                                          <div className="font-bold text-slate-900 flex items-center justify-between text-[9px]">
+                                            <span>{key}:</span>
+                                            {hasVal && <span className="text-[#1b6b57] text-[8px] font-bold">✓</span>}
+                                          </div>
+                                          <div className="text-[8.5px] text-teal-950 font-mono font-semibold break-words min-h-[10px]">
+                                            {hasVal ? val : ''}
+                                          </div>
+                                        </div>
+                                      );
+                                    })}
+                                  </>
+                                ) : (
+                                  <>
+                                    {[
+                                      'Pereocoronaties',
+                                      'Pulpitis',
+                                      'Calculus',
+                                      'Gingivitis',
+                                      'Caries',
+                                      'Scaling',
+                                      'Filling',
+                                      'RCT',
+                                      'Cap',
+                                      'Bridge',
+                                      'EXT',
+                                      'Others',
+                                    ].map((key) => {
+                                      const val = previewInvoice.dentalClinical?.[key];
+                                      const hasVal = Boolean(val && val.trim().length > 0);
+                                      return (
+                                        <div key={key} className="border-b border-amber-700/15 pb-0.5 leading-tight">
+                                          <div className="font-bold text-slate-900 flex items-center justify-between text-[9px]">
+                                            <span>{key}:</span>
+                                            {hasVal && <span className="text-[#1b6b57] text-[8px] font-bold">✓</span>}
+                                          </div>
+                                          {hasVal && (
+                                            <div className="text-[8.5px] text-teal-950 font-mono font-semibold break-words">
+                                              {val}
+                                            </div>
+                                          )}
+                                        </div>
+                                      );
+                                    })}
+                                  </>
+                                )}
+                              </div>
+
+                              <div className="pt-2 mt-2 border-t-2 border-amber-700/25 shrink-0">
+                                <div className="font-bold text-slate-900 text-[10px]">Inv.</div>
+                                <div className="text-[8.5px] font-mono text-teal-950 font-semibold break-words min-h-[20px]">
+                                  {previewInvoice.dentalClinical?.['Inv.'] ||
+                                    previewInvoice.dentalClinical?.['পরীক্ষা-নিরীক্ষা (Inv.)'] ||
+                                    ''}
                                 </div>
                               </div>
                             </div>
                           )}
 
-                          {/* Pharmacy Owner / Store Manager Signature Text */}
-                          <div className="text-right space-y-0.5">
-                            <div className="w-28 sm:w-32 border-b border-slate-900 ml-auto mb-0.5" />
-                            <div className={`font-bold text-slate-900 ${isDense ? 'text-[11px]' : 'text-xs'}`}>
-                              মালামাল যাচাই ও অনুমোদন
+                          {/* Right Column: Ice-Blue Rx / Purchase Pad & Financial Summary */}
+                          <div
+                            className={`flex-1 min-w-0 flex flex-col justify-between relative ${
+                              previewInvoice.txType === 'purchase' ? 'bg-slate-50/40 px-3.5 py-2.5' : 'bg-[#eef4f8] p-2.5'
+                            }`}
+                          >
+                            {/* Subtle Authentic Clinic Watermark in Rx Area */}
+                            {previewInvoice.txType !== 'purchase' && (
+                              <div className="pointer-events-none select-none absolute inset-0 flex items-center justify-center opacity-[0.045] overflow-hidden">
+                                <div className="text-center -rotate-12">
+                                  <div className="text-7xl font-serif font-black italic text-[#1b6b57]">
+                                    R<sub>x</sub>
+                                  </div>
+                                  <div className="text-lg font-black tracking-widest uppercase text-[#1b6b57] mt-1">
+                                    {sealConfig.title}
+                                  </div>
+                                </div>
+                              </div>
+                            )}
+
+                            {/* Top Rx Title & Items Table */}
+                            <div className="relative z-10">
+                              <div className="flex items-center justify-between text-xs font-bold text-slate-800 mb-1.5">
+                                {previewInvoice.txType === 'purchase' ? (
+                                  <span>ক্রয়কৃত ওষুধের বিবরণ ও প্যাক হিসাব:</span>
+                                ) : (
+                                  <>
+                                    <span className="text-2xl font-serif font-black italic text-slate-900 underline decoration-2 leading-none">
+                                      R<sub>x</sub>
+                                    </span>
+                                    <span className="text-[10px] font-semibold text-slate-700">
+                                      {previewInvoice.txType === 'sales_return'
+                                        ? 'সেলস রিটার্ন / ক্রেডিট নোট'
+                                        : !invoicePrintWithPrice
+                                        ? 'ব্যবস্থাপত্র / ডেলিভারি চালান (দাম ছাড়া)'
+                                        : `বিক্রয় মেমো · অপারেটর: ${previewInvoice.staffRole === 'owner' ? 'Owner' : previewInvoice.staffName || 'Staff'}`}
+                                      {isSplitTwoCol ? ` · মোট ${parsedPreviewItems.length}টি আইটেম (২-কলাম)` : ''}
+                                    </span>
+                                  </>
+                                )}
+                              </div>
+
+                              {parsedPreviewItems.length > 0 ? (
+                                previewInvoice.txType === 'purchase' ? (
+                                  <div className="border border-slate-300 rounded overflow-hidden bg-white">
+                                    <table
+                                      className={`w-full text-left border-collapse font-mono ${
+                                        isMicro ? 'text-[9.5px] leading-tight' : isUltraCompact ? 'text-[10px] leading-tight' : isCompact ? 'text-[11px]' : 'text-xs'
+                                      }`}
+                                    >
+                                      <thead className="bg-indigo-100/80 border-b-2 border-slate-300 text-indigo-950 font-sans">
+                                        <tr>
+                                          <th className={`text-center w-8 ${isDense ? 'py-1 px-1' : 'py-1.5 px-2'}`}>ক্র.নং</th>
+                                          <th className={isDense ? 'py-1 px-1.5' : 'py-1.5 px-2.5'}>ওষুধের বিবরণ ও প্যাক হিসাব</th>
+                                          <th className={`text-center w-20 ${isDense ? 'py-1 px-1' : 'py-1.5 px-1.5'}`}>ক্রয় দর (৳)</th>
+                                          <th className={`text-center w-20 ${isDense ? 'py-1 px-1' : 'py-1.5 px-1.5'}`}>পরিমাণ ও বোনাস</th>
+                                          <th className={`text-right w-24 ${isDense ? 'py-1 px-1.5' : 'py-1.5 px-2'}`}>মোট ক্রয় (৳)</th>
+                                        </tr>
+                                      </thead>
+                                      <tbody className="divide-y divide-slate-200 bg-white">
+                                        {parsedPreviewItems.map((pItem, idx) => {
+                                          const pieceVat =
+                                            pItem.pieceVatAmount ||
+                                            (pItem.vatAmount && pItem.qty > 0
+                                              ? Number((pItem.vatAmount / pItem.qty).toFixed(4))
+                                              : 0);
+                                          const effectivePiecePrice = Number((pItem.unitPrice + pieceVat).toFixed(2));
+                                          return (
+                                            <tr key={idx} className={idx % 2 === 1 ? 'bg-slate-50/60' : 'bg-white'}>
+                                              <td className={`text-center font-bold text-slate-600 ${isDense ? 'py-0.5 px-1' : 'py-1.5 px-1.5'}`}>
+                                                {idx + 1}
+                                              </td>
+                                              <td className={`text-slate-900 ${isDense ? 'py-0.5 px-1.5' : 'py-1.5 px-2.5'}`}>
+                                                <div className={`font-bold text-slate-900 font-sans ${isDense ? 'text-[10px]' : 'text-xs'}`}>
+                                                  {pItem.formPrefix ? `${pItem.formPrefix.toUpperCase()}. ` : ''}
+                                                  {pItem.cleanName || pItem.brandAndStrength}
+                                                </div>
+                                                {pItem.packDetail && (
+                                                  <div className="text-[8.5px] font-mono text-indigo-800 font-semibold">
+                                                    প্যাক হিসাব: {pItem.packDetail}
+                                                  </div>
+                                                )}
+                                              </td>
+                                              <td className={`text-center text-slate-700 ${isDense ? 'py-0.5 px-1' : 'py-1.5 px-1'}`}>
+                                                <div className="font-black text-emerald-700 text-xs font-mono leading-tight">
+                                                  {formatCleanMoney(effectivePiecePrice > 0 ? effectivePiecePrice : pItem.unitPrice)}
+                                                </div>
+                                                {pieceVat > 0 && (
+                                                  <div className="text-[8.5px] font-mono font-bold text-slate-800 leading-tight">
+                                                    (TP:{formatCleanMoney(pItem.unitPrice)} + VAT:{formatCleanMoney(pieceVat)})
+                                                  </div>
+                                                )}
+                                              </td>
+                                              <td className={`text-center font-bold text-slate-900 ${isDense ? 'py-0.5 px-1' : 'py-1.5 px-1'}`}>
+                                                <div>{pItem.qty} পিস</div>
+                                                {pItem.bonusQty && pItem.bonusQty > 0 ? (
+                                                  <div className="text-[8.5px] font-mono text-amber-950 bg-amber-50 border border-amber-400 rounded px-1 font-bold inline-block mt-0.5">
+                                                    +{pItem.bonusQty} বোনাস
+                                                  </div>
+                                                ) : null}
+                                              </td>
+                                              <td className={`text-right font-bold text-slate-900 ${isDense ? 'py-0.5 px-1.5' : 'py-1.5 px-2'}`}>
+                                                ৳{formatCleanMoney(pItem.lineTotal)}
+                                              </td>
+                                            </tr>
+                                          );
+                                        })}
+                                      </tbody>
+                                    </table>
+                                  </div>
+                                ) : isSplitTwoCol ? (
+                                  <div className="grid grid-cols-2 gap-1.5 items-start">
+                                    {renderSaleTableSlice(parsedPreviewItems.slice(0, splitMid), 0, true)}
+                                    {renderSaleTableSlice(parsedPreviewItems.slice(splitMid), splitMid, true)}
+                                  </div>
+                                ) : (
+                                  renderSaleTableSlice(parsedPreviewItems, 0, false)
+                                )
+                              ) : (
+                                <div className="p-2.5 bg-white rounded border border-slate-300 text-xs font-mono text-slate-900 space-y-1 leading-relaxed">
+                                  {formatTransactionItemsList(previewInvoice.itemsSummary).map((line, idx) => (
+                                    <div key={idx}>{line}</div>
+                                  ))}
+                                </div>
+                              )}
                             </div>
-                            <div className={`font-semibold text-slate-800 ${isDense ? 'text-[10px]' : 'text-[11px]'}`}>
-                              প্রোপ্রাইটর / ফার্মাসিস্ট
-                            </div>
-                            <div className={`text-slate-600 ${isDense ? 'text-[8.5px]' : 'text-[9.5px]'}`}>
-                              {customSettings?.invoiceTitle || activeBranch?.name || 'ইকবাল ফার্মেসী, নতুনহাট'}
-                            </div>
-                            <div className={`text-indigo-800 font-medium ${isDense ? 'text-[7.5px]' : 'text-[8.5px]'}`}>
-                              মোবাইল: {customSettings?.phone || activeBranch?.phone || '01812-358839'}
+
+                            {/* Bottom Financial Totals & Words (pinned cleanly at bottom of Rx pad so there is zero empty gap below) */}
+                            <div className="relative z-10 mt-auto pt-2">
+                              {previewInvoice.txType === 'sale' && !invoicePrintWithPrice ? (
+                                <div className="bg-white/90 border border-slate-300 rounded-md p-2.5 text-[10.5px] text-slate-700 grid grid-cols-12 gap-2">
+                                  <div className="col-span-7 space-y-1">
+                                    <div className="font-bold text-slate-900">
+                                      ওষুধ সেবন ও সংরক্ষণ সংক্রান্ত নির্দেশনা:
+                                    </div>
+                                    <ul className="list-disc list-inside space-y-0.5 leading-snug text-[9.5px]">
+                                      <li>চিকিৎসকের পরামর্শ অনুযায়ী নির্ধারিত সময় ও ডোজ মেনে সম্পূর্ণ কোর্স সম্পন্ন করুন।</li>
+                                      <li>সকল ওষুধ আলো ও তাপ থেকে দূরে ঠাণ্ডা ও শুষ্ক স্থানে শিশুদের নাগালের বাইরে রাখুন।</li>
+                                    </ul>
+                                  </div>
+                                  <div className="col-span-5 bg-amber-50 border border-amber-300 rounded p-2 flex flex-col justify-center text-center">
+                                    <div className="font-extrabold text-amber-950 text-xs">
+                                      ব্যবস্থাপত্র ও ডেলিভারি চালান
+                                    </div>
+                                    <div className="text-[9.5px] text-amber-900 mt-0.5">
+                                      মোট আইটেম: <strong>{parsedPreviewItems.length} টি</strong> · ইনভয়েস:{' '}
+                                      <strong className="font-mono">{previewInvoice.invoiceNo}</strong>
+                                    </div>
+                                  </div>
+                                </div>
+                              ) : (
+                                <div className="grid grid-cols-12 gap-2 items-stretch">
+                                  {/* Left 7 Cols: Amount In Words & Terms */}
+                                  <div className="col-span-7 flex flex-col justify-between gap-1.5">
+                                    <div className="bg-white border border-slate-300 rounded-md p-1.5 text-[10.5px] space-y-0.5">
+                                      <div className="font-bold text-slate-700 text-[9.5px]">
+                                        কথায় (Amount in Words):
+                                      </div>
+                                      <div className="text-teal-900 font-bold text-[11.5px] leading-snug">
+                                        {numberToBanglaWords(previewInvoice.grandTotal)}
+                                      </div>
+                                    </div>
+
+                                    {previewInvoice.txType === 'purchase' ? (
+                                      <div className="bg-indigo-50/80 border border-indigo-200 rounded-md text-slate-700 p-1.5 text-[9px] space-y-0.5 flex-1">
+                                        <div className="font-bold text-indigo-950">
+                                          ক্রয় ও স্টক চালান নির্দেশিকা (B2B Purchase Terms):
+                                        </div>
+                                        <ul className="list-disc list-inside space-y-0.5 leading-snug text-slate-600">
+                                          <li>সরবরাহকৃত সকল ওষুধ ড্রাগ অ্যাডমিনিস্ট্রেশনের অনুমোদিত এবং মেয়াদ ন্যূনতম ১২ মাস বিদ্যমান।</li>
+                                          <li>কোল্ড-চেইন (ফ্রিজের ওষুধ) তাপমাত্রা সঠিক রেখে নিরাপদে ফার্মেসীর স্টকে যুক্ত হয়েছে।</li>
+                                          <li>ক্ষতিগ্রস্ত সিল/প্যাকেট ৩ কার্যদিবসের মধ্যে প্রতিনিধির মাধ্যমে রিটার্ন প্রযোজ্য।</li>
+                                        </ul>
+                                      </div>
+                                    ) : (
+                                      <div className="bg-white/95 border border-slate-300 rounded-md text-slate-600 p-1.5 text-[9px] space-y-0.5 flex-1">
+                                        <div className="font-bold text-slate-800">
+                                          ওষুধ সংক্রান্ত বিশেষ দ্রষ্টব্য ও শর্তাবলী:
+                                        </div>
+                                        <ul className="list-disc list-inside space-y-0.5 leading-snug">
+                                          <li>বিক্রিত ওষুধ অক্ষত ফয়েল/প্যাক থাকলে ক্যাশ মেমোসহ ৭ দিনের মধ্যে পরিবর্তনযোগ্য।</li>
+                                          <li>কাটা/ছেঁড়া পাতা বা ইনসুলিন ও ফ্রিজের ওষুধ ফেরত বা পরিবর্তনযোগ্য নয়।</li>
+                                          <li>সকল ওষুধ আলো ও তাপ থেকে দূরে শুষ্ক স্থানে এবং শিশুদের নাগালের বাইরে রাখুন।</li>
+                                        </ul>
+                                      </div>
+                                    )}
+                                  </div>
+
+                                  {/* Right 5 Cols: Financial Calculations Breakdown */}
+                                  <div className="col-span-5 bg-white border border-slate-300 rounded-md font-mono tabular-nums p-2 space-y-1 text-[10.5px] flex flex-col justify-center">
+                                    <div className="flex justify-between text-slate-600">
+                                      <span>
+                                        {previewInvoice.txType === 'purchase'
+                                          ? 'মোট ক্রয় (Sub-total):'
+                                          : 'মোট মূল্য (Sub-total):'}
+                                      </span>
+                                      <span className="font-bold">৳{previewInvoice.subTotal.toFixed(2)}</span>
+                                    </div>
+
+                                    {previewInvoice.vat !== undefined && previewInvoice.vat > 0 && (
+                                      <div className="flex justify-between text-amber-800 font-semibold">
+                                        <span>ভ্যাট (VAT):</span>
+                                        <span className="font-bold">+৳{previewInvoice.vat.toFixed(2)}</span>
+                                      </div>
+                                    )}
+
+                                    <div className="flex justify-between text-slate-600">
+                                      <span>ছাড় (Discount):</span>
+                                      <span className="font-bold text-red-600">-৳{previewInvoice.discount.toFixed(2)}</span>
+                                    </div>
+
+                                    <div className="flex justify-between font-bold text-slate-900 pt-1 border-t-2 border-slate-300 text-xs">
+                                      <span>সর্বমোট বিল (Total):</span>
+                                      <span className="text-teal-900 text-sm">৳{previewInvoice.grandTotal.toFixed(2)}</span>
+                                    </div>
+
+                                    <div className="flex justify-between text-emerald-700 font-bold pt-0.5 border-t border-slate-200">
+                                      <span>
+                                        {previewInvoice.txType === 'purchase' ? 'পরিশোধিত' : 'নগদ জমা'} (
+                                        {previewInvoice.paymentMethod.toUpperCase()}):
+                                      </span>
+                                      <span>৳{previewInvoice.paidAmount.toFixed(2)}</span>
+                                    </div>
+
+                                    {previewInvoice.dueAmount > 0 ? (
+                                      <div className="flex justify-between text-red-600 font-bold items-center pt-0.5">
+                                        <span>
+                                          {previewInvoice.txType === 'purchase' ? 'কোম্পানি বাকি:' : 'বকেয়া বিল (Due):'}
+                                        </span>
+                                        <span className="text-xs">৳{previewInvoice.dueAmount.toFixed(2)}</span>
+                                      </div>
+                                    ) : previewInvoice.reconciledIntoInvoiceNo ? (
+                                      <div className="flex justify-between text-indigo-800 font-bold items-center pt-0.5 text-[9.5px]">
+                                        <span>বকেয়া বিল (Due):</span>
+                                        <span>৳0.00 (সমন্বিত)</span>
+                                      </div>
+                                    ) : null}
+
+                                    {previewInvoice.reconciledIntoInvoiceNo && (
+                                      <div className="p-1 rounded bg-indigo-50 border border-indigo-200 text-[9px] font-sans font-bold text-indigo-900">
+                                        ✓ সমন্বয়: <span className="font-mono underline">{previewInvoice.reconciledIntoInvoiceNo}</span>
+                                      </div>
+                                    )}
+
+                                    {previewInvoice.reconciledFromInvoices && previewInvoice.reconciledFromInvoices.length > 0 && (
+                                      <div className="pt-0.5 border-t border-slate-200 text-[9px] font-sans font-bold text-emerald-800">
+                                        ✓ পূর্বের সমন্বয়:{' '}
+                                        <span className="font-mono">
+                                          {previewInvoice.reconciledFromInvoices
+                                            .map((r) => `${r.invoiceNo} (৳${formatCleanMoney(r.amount)})`)
+                                            .join(', ')}
+                                        </span>
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+                              )}
                             </div>
                           </div>
                         </div>
-                      </div>
-                    </div>
-                  );
-                }
 
-                return (
-                  <div className={`border-t-2 border-slate-900 grid grid-cols-1 sm:grid-cols-4 items-center gap-2 ${isDense ? 'pt-2 pb-1' : 'pt-3 pb-2'}`}>
-                    {/* Customer Signature */}
-                    <div className="text-center sm:text-left space-y-0.5">
-                      <div className="w-24 sm:w-28 border-b border-slate-600 mx-auto sm:mx-0 mb-0.5" />
-                      <div className={`font-bold text-slate-800 ${isDense ? 'text-[10px]' : 'text-[11px]'}`}>
-                        {showInvoicePrice ? 'ক্রেতার স্বাক্ষর' : 'গ্রহীতার স্বাক্ষর'}
-                      </div>
-                      <div className="text-[9px] text-slate-500">
-                        {showInvoicePrice ? "Customer's Signature" : "Receiver's Signature"}
-                      </div>
-                    </div>
+                        {/* 3. BOTTOM SIGNATURES, QR CODE, OFFICIAL SEAL & FULL-WIDTH FOOTER BAR (Shrink-0) */}
+                        <div className="shrink-0 bg-white">
+                          {previewInvoice.txType === 'purchase' ? (
+                            <>
+                              <div className="grid grid-cols-4 items-center gap-2 px-3.5 pt-2 pb-1.5">
+                                <div className="text-left space-y-0.5">
+                                  <div className="w-28 border-b border-slate-600 mb-0.5" />
+                                  <div className="font-bold text-slate-900 text-[10px]">সরবরাহকারী / প্রতিনিধির স্বাক্ষর</div>
+                                  <div className="text-[8.5px] text-slate-500 font-mono">Supplier / Representative</div>
+                                </div>
+                                <div className="flex justify-center">
+                                  <InvoiceVerificationQrCode invoice={previewInvoice} isDense={true} showPrice={true} />
+                                </div>
+                                <div className="text-center space-y-0.5">
+                                  <div className="w-28 border-b border-slate-600 mx-auto mb-0.5" />
+                                  <div className="font-bold text-slate-900 text-[10px]">মালামাল গ্রহণকারীর স্বাক্ষর</div>
+                                  <div className="text-[8.5px] text-slate-500">
+                                    {previewInvoice.staffRole === 'owner' ? 'Owner / Pharmacist' : previewInvoice.staffName || 'Staff'}
+                                  </div>
+                                </div>
+                                <div className="flex items-center justify-end gap-2">
+                                  {customSettings?.sealImageDataUrl ? (
+                                    <div className={`${sealDimensions} flex flex-col items-center justify-center p-0.5 select-none`}>
+                                      <img
+                                        src={customSettings.sealImageDataUrl}
+                                        alt="Official Shop Seal"
+                                        className="w-full h-full object-contain transform -rotate-3"
+                                      />
+                                    </div>
+                                  ) : (
+                                    <div className={`${sealDimensions} rounded-full border-2 border-dashed border-indigo-900 p-0.5 flex items-center justify-center select-none bg-indigo-50/25`}>
+                                      <div className="w-full h-full rounded-full border border-solid border-indigo-900 flex flex-col items-center justify-center text-center p-0.5 text-indigo-950">
+                                        <div className="font-black uppercase tracking-tight text-[7px] leading-tight">
+                                          ★ {customSettings?.invoiceTitle || 'ইকবাল ফার্মেসী'} ★
+                                        </div>
+                                        <div className="font-bold text-[6px]">ড্রাগ: {customSettings?.licenseNo || 'DGDA-12904'}</div>
+                                        <div className="font-extrabold text-indigo-900 border-y border-indigo-700 text-[6px] my-0.2">
+                                          GOODS VERIFIED
+                                        </div>
+                                        <div className="font-mono font-bold text-[5.5px]">
+                                          {previewInvoice.dateStr || getTodayDateStr()}
+                                        </div>
+                                      </div>
+                                    </div>
+                                  )}
+                                  <div className="text-right space-y-0.5">
+                                    <div className="w-28 border-b border-slate-900 ml-auto mb-0.5" />
+                                    <div className="font-bold text-slate-900 text-[10.5px]">যাচাই ও অনুমোদন</div>
+                                    <div className="font-semibold text-slate-800 text-[9.5px]">প্রোপ্রাইটর / ফার্মাসিস্ট</div>
+                                    <div className="text-indigo-800 font-medium text-[8px]">
+                                      মোবাইল: {customSettings?.phone || activeBranch?.phone || '01812-358839'}
+                                    </div>
+                                  </div>
+                                </div>
+                              </div>
+                              <div className="bg-indigo-900 text-white px-3.5 py-1.5 flex items-center justify-between text-[9.5px] font-bold">
+                                <span>ঔষধ প্রশাসন বিধিমালা অনুযায়ী সেন্ট্রাল ডাটাবেস ও ফার্মেসী স্টকে যথাযথভাবে তালিকাভুক্ত।</span>
+                                <span className="font-normal text-indigo-100">মোঃ আকবর হোসেন চৌধুরী · ডেভেলপার ইকবাল ফার্মেসী মেডিসিন এ্যাপস্</span>
+                              </div>
+                            </>
+                          ) : (
+                            <>
+                              <div className="grid grid-cols-4 items-center gap-2 px-3.5 pt-2 pb-1.5">
+                                {/* Customer Signature */}
+                                <div className="text-left space-y-0.5">
+                                  <div className="w-28 border-b border-slate-600 mb-0.5" />
+                                  <div className="font-bold text-slate-800 text-[10.5px]">
+                                    {showInvoicePrice ? 'ক্রেতার স্বাক্ষর' : 'গ্রহীতার স্বাক্ষর'}
+                                  </div>
+                                  <div className="text-[8.5px] text-slate-500">
+                                    {showInvoicePrice ? "Customer's Signature" : "Receiver's Signature"}
+                                  </div>
+                                </div>
 
-                    {/* QR Code for Verification (Invoice No, Amount & Customer Details) */}
-                    <div className="flex justify-center py-0.5">
-                      <InvoiceVerificationQrCode
-                        invoice={previewInvoice}
-                        isDense={isDense}
-                        showPrice={showInvoicePrice}
-                      />
-                    </div>
+                                {/* QR Code for Verification */}
+                                <div className="flex justify-center">
+                                  <InvoiceVerificationQrCode
+                                    invoice={previewInvoice}
+                                    isDense={true}
+                                    showPrice={showInvoicePrice}
+                                  />
+                                </div>
 
-                    {/* Salesman / Prepared By Signature */}
-                    <div className="text-center space-y-0.5">
-                      <div className="w-24 sm:w-28 border-b border-slate-600 mx-auto mb-0.5" />
-                      <div className={`font-bold text-slate-800 ${isDense ? 'text-[10px]' : 'text-[11px]'}`}>
-                        {showInvoicePrice ? 'বিক্রয়কারীর স্বাক্ষর' : 'বিতরণকারীর স্বাক্ষর'}
-                      </div>
-                      <div className="text-[9px] text-slate-500">
-                        {previewInvoice.staffRole === 'owner' ? 'Owner / Pharmacist' : previewInvoice.staffName || 'Staff'}
-                      </div>
-                    </div>
+                                {/* Salesman Signature */}
+                                <div className="text-center space-y-0.5">
+                                  <div className="w-28 border-b border-slate-600 mx-auto mb-0.5" />
+                                  <div className="font-bold text-slate-800 text-[10.5px]">
+                                    {showInvoicePrice ? 'বিক্রয়কারীর স্বাক্ষর' : 'বিতরণকারীর স্বাক্ষর'}
+                                  </div>
+                                  <div className="text-[8.5px] text-slate-500">
+                                    {previewInvoice.staffRole === 'owner' ? 'Owner / Pharmacist' : previewInvoice.staffName || 'Staff'}
+                                  </div>
+                                </div>
 
-                    {/* Doctor Seal & Signature Block */}
-                    <div className="flex flex-col items-center sm:items-end">
-                      <div className="flex items-center gap-2.5">
-                        {/* Circular Rubber Stamp or Uploaded Seal */}
-                        {customSettings?.sealImageDataUrl ? (
-                          <div className={`${sealDimensions} flex flex-col items-center justify-center p-0.5 select-none`}>
-                            <img
-                              src={customSettings.sealImageDataUrl}
-                              alt="Official Shop Seal"
-                              className="w-full h-full object-contain drop-shadow-xs transform -rotate-3"
-                            />
-                            <span className="text-[7px] font-mono text-blue-900 font-bold uppercase mt-0.5">
-                              OFFICIAL SEAL
-                            </span>
-                          </div>
-                        ) : (
-                          <div className={`${sealDimensions} rounded-full border-2 border-dashed border-blue-900 p-0.5 flex items-center justify-center relative select-none shadow-xs bg-blue-50/25`}>
-                            <div className="w-full h-full rounded-full border border-solid border-blue-900 flex flex-col items-center justify-center text-center p-0.5 text-blue-950">
-                              <div className={`font-black uppercase tracking-tight text-blue-950 leading-tight ${isDense ? 'text-[7px]' : 'text-[8px]'}`}>
-                                ★ {sealConfig.title} ★
-                              </div>
-                              <div className="w-10 h-px bg-blue-800 my-0.2" />
-                              <div className={`font-bold text-blue-950 ${isDense ? 'text-[6.5px]' : 'text-[7.5px]'}`}>
-                                ডেন্টিস্ট:- ইকবাল মাহমুদ
-                              </div>
-                              <div className={`font-semibold text-blue-900 leading-tight ${isDense ? 'text-[5.5px]' : 'text-[6.5px]'}`}>
-                                ডি.এম.টি.ডি · এল.এম.এ.এফ · আর.এম.পি
-                              </div>
-                              <div className={`font-extrabold text-blue-900 tracking-wider border-y border-blue-700 py-0.2 my-0.2 ${isDense ? 'text-[6px]' : 'text-[7px]'}`}>
-                                ★ {customSettings?.customSealText || 'VERIFIED & APPROVED'} ★
-                              </div>
-                              <div className={`font-mono font-bold text-blue-950 ${isDense ? 'text-[5.5px]' : 'text-[6.5px]'}`}>
-                                {previewInvoice.dateStr || getTodayDateStr()}
-                              </div>
-                              <div className={`text-blue-800 font-semibold leading-tight truncate max-w-[80px] ${isDense ? 'text-[5.5px]' : 'text-[6px]'}`}>
-                                {sealConfig.location}
-                              </div>
-                            </div>
-                          </div>
-                        )}
+                                {/* Official Circular Stamp + Doctor Signature */}
+                                <div className="flex items-center justify-end gap-2">
+                                  {customSettings?.sealImageDataUrl ? (
+                                    <div className={`${sealDimensions} flex flex-col items-center justify-center p-0.5 select-none shrink-0`}>
+                                      <img
+                                        src={customSettings.sealImageDataUrl}
+                                        alt="Official Shop Seal"
+                                        className="w-full h-full object-contain transform -rotate-3"
+                                      />
+                                    </div>
+                                  ) : (
+                                    <div className={`${sealDimensions} rounded-full border-2 border-dashed border-blue-900 p-0.5 flex items-center justify-center select-none bg-blue-50/25 shrink-0`}>
+                                      <div className="w-full h-full rounded-full border border-solid border-blue-900 flex flex-col items-center justify-center text-center p-0.5 text-blue-950">
+                                        <div className="font-black uppercase tracking-tight text-blue-950 leading-tight text-[6.5px]">
+                                          ★ {sealConfig.title} ★
+                                        </div>
+                                        <div className="w-8 h-px bg-blue-800 my-0.2" />
+                                        <div className="font-bold text-blue-950 text-[6px]">
+                                          ডেন্টিস্ট: ইকবাল মাহমুদ
+                                        </div>
+                                        <div className="font-extrabold text-blue-900 tracking-wider border-y border-blue-700 py-0.2 my-0.2 text-[5.5px]">
+                                          ★ {customSettings?.customSealText || 'VERIFIED'} ★
+                                        </div>
+                                        <div className="font-mono font-bold text-blue-950 text-[5.5px]">
+                                          {previewInvoice.dateStr || getTodayDateStr()}
+                                        </div>
+                                        <div className="text-blue-800 font-semibold leading-tight truncate max-w-[68px] text-[5px]">
+                                          {sealConfig.location}
+                                        </div>
+                                      </div>
+                                    </div>
+                                  )}
 
-                        {/* Doctor's Signature Text */}
-                        <div className="text-right space-y-0.5">
-                          <div className="w-28 sm:w-32 border-b border-slate-900 ml-auto mb-0.5" />
-                          <div className={`font-bold text-slate-900 ${isDense ? 'text-[11px]' : 'text-xs'}`}>
-                            স্বাক্ষর ও অফিসিয়াল সিল
-                          </div>
-                          <div className={`font-semibold text-slate-800 ${isDense ? 'text-[10px]' : 'text-[11px]'}`}>
-                            ডেন্টিস্ট:- ইকবাল মাহমুদ
-                          </div>
-                          <div className={`text-slate-600 ${isDense ? 'text-[8.5px]' : 'text-[9.5px]'}`}>
-                            ডি.এম.টি.ডি (ডেন্টাল) · এল.এম.এ.এফ (ঢাকা) · আর.এম.পি (ঢাকা)
-                          </div>
-                          <div className={`text-teal-800 font-medium ${isDense ? 'text-[7.5px]' : 'text-[8.5px]'}`}>
-                            ফার্মাসিস্ট · ওরাল এন্ড ডেন্টাল টেকনোলজিষ্ট
-                          </div>
-                          <div className={`text-slate-500 ${isDense ? 'text-[8px]' : 'text-[9px]'}`}>
-                            {sealConfig.title}
-                          </div>
+                                  <div className="text-right space-y-0.5">
+                                    <div className="w-28 border-b border-slate-900 ml-auto mb-0.5" />
+                                    <div className="font-bold text-slate-900 text-[10.5px]">
+                                      স্বাক্ষর ও অফিসিয়াল সিল
+                                    </div>
+                                    <div className="font-semibold text-slate-800 text-[9.5px]">
+                                      ডেন্টিস্ট:- ইকবাল মাহমুদ
+                                    </div>
+                                    <div className="text-slate-600 text-[8px]">
+                                      ডি.এম.টি.ডি · এল.এম.এ.এফ · আর.এম.পি (ঢাকা)
+                                    </div>
+                                    <div className="text-teal-800 font-medium text-[7.5px]">
+                                      ফার্মাসিস্ট · ওরাল এন্ড ডেন্টাল টেকনোলজিষ্ট
+                                    </div>
+                                    <div className="text-slate-500 text-[7.5px] truncate max-w-[130px] ml-auto">
+                                      {sealConfig.title}
+                                    </div>
+                                  </div>
+                                </div>
+                              </div>
+
+                              {/* Full-Width Dark Green Bottom Bar Flush at Bottom Edge of A4 */}
+                              <div className="bg-[#1b6b57] text-white px-3.5 py-1.5 flex items-center justify-between text-[9.5px] font-bold">
+                                <span>পরবর্তী সাক্ষাতের সময় ব্যবস্থাপত্র সঙ্গে আনবেন।</span>
+                                <span className="font-normal text-emerald-100">
+                                  মোঃ আকবর হোসেন চৌধুরী · ডেভেলপার ইকবাল ফার্মেসী মেডিসিন এ্যাপস্ · সুস্থ থাকুন
+                                </span>
+                              </div>
+                            </>
+                          )}
                         </div>
                       </div>
-                    </div>
-                  </div>
-                );
-              })()}
-
-              {/* Developer Credit Footer */}
-              <div className="pt-1 border-t border-dashed border-slate-300 text-center space-y-0.2">
-                <div className="text-[9.5px] font-semibold text-slate-600">
-                  মোঃ আকবর হোসেন চৌধুরী
+                    );
+                  })()}
                 </div>
-                <div className="text-[9px] text-slate-500">
-                  ডেভেলপার ইকবাল ফার্মেসী মেডিসিন এ্যাপস্ · সুস্থ থাকুন, সঠিক নিয়মে ওষুধ সেবন করুন
-                </div>
-              </div>
-            </div>
-              {/* Modal Bottom Buttons (no-print) */}
-              <div className="flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-slate-200 no-print mt-2">
-                <a
-                  href={previewInvoiceWhatsAppHref}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="px-4 py-2 text-xs font-bold text-white bg-[#25D366] hover:bg-[#1ebe5d] rounded-lg flex items-center gap-1.5 shadow-xs transition-colors"
-                  title="প্রোডাক্টের নাম, কোয়ান্টিটি, দাম ও মোট দাম WhatsApp এ শেয়ার করুন"
-                >
-                  <MessageCircle className="w-3.5 h-3.5" />
-                  <span>WhatsApp এ শেয়ার</span>
-                </a>
-                <button
-                  type="button"
-                  onClick={handleCopyPreviewInvoiceWhatsApp}
-                  className="px-3 py-2 text-xs font-semibold text-[#0B1F1A] bg-emerald-100 hover:bg-emerald-200 border border-emerald-300 rounded-lg flex items-center gap-1 cursor-pointer transition-colors"
-                  title="ইনভয়েস টেক্সট কপি করুন"
-                >
-                  {copiedPreviewInvoiceWhatsApp ? (
-                    <>
-                      <Check className="w-3.5 h-3.5 text-emerald-700" />
-                      <span>কপি হয়েছে</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-3.5 h-3.5" />
-                      <span>কপি</span>
-                    </>
-                  )}
-                </button>
-                {(previewInvoice.txType === 'sale' || previewInvoice.txType === 'purchase') && (
-                  <button
-                    type="button"
-                    onClick={() => handleEditInvoiceAction(previewInvoice)}
-                    className="px-4 py-2 text-xs font-semibold text-amber-900 bg-amber-100 hover:bg-amber-200 border border-amber-300 rounded-lg flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Edit3 className="w-3.5 h-3.5" />
-                    ইনভয়েস এডিট করুন
-                  </button>
-                )}
-                {(previewInvoice.txType === 'sale' || previewInvoice.txType === 'sales_return') ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setInvoicePrintWithPrice(true);
-                        setTimeout(() => window.print(), 100);
-                      }}
-                      className="px-4 py-2 text-xs font-extrabold text-[#042A21] bg-[#24CFA4] hover:bg-[#1EC097] rounded-lg flex items-center gap-1.5 cursor-pointer shadow-xs"
-                    >
-                      <Printer className="w-3.5 h-3.5" />
-                      A4 দাম সহ প্রিন্ট করুন
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setInvoicePrintWithPrice(false);
-                        setTimeout(() => window.print(), 100);
-                      }}
-                      className="px-4 py-2 text-xs font-bold text-amber-900 bg-amber-100 hover:bg-amber-200 border border-amber-300 rounded-lg flex items-center gap-1.5 cursor-pointer shadow-xs"
-                    >
-                      <Printer className="w-3.5 h-3.5" />
-                      A4 দাম ছাড়া প্রিন্ট করুন
-                    </button>
-                  </>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => window.print()}
-                    className="px-4 py-2 text-xs font-extrabold text-[#042A21] bg-[#24CFA4] hover:bg-[#1EC097] rounded-lg flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Printer className="w-3.5 h-3.5" />
-                    {previewInvoice.txType === 'purchase'
-                      ? 'A4 ক্রয় ইনভয়েস প্রিন্ট করুন'
-                      : 'A4 ইনভয়েস প্রিন্ট করুন'}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setPreviewInvoice(null)}
-                  className="px-4 py-2 text-xs font-semibold text-white bg-[#112620] hover:bg-[#153D32] rounded-lg cursor-pointer"
-                >
-                  বন্ধ করুন
-                </button>
               </div>
             </div>
           )}
+
+          {/* Modal Bottom Buttons (strictly outside #printable-invoice-receipt) */}
+          <div className="w-full max-w-[210mm] flex flex-wrap items-center justify-end gap-2 pt-3 no-print mt-1 shrink-0">
+            {previewInvoice.dueAmount > 0 && (
+              <button
+                type="button"
+                onClick={() => openPaymentModal(previewInvoice)}
+                className={`px-3.5 py-2 text-xs font-bold text-white rounded-lg flex items-center gap-1.5 cursor-pointer shadow-xs ${
+                  previewInvoice.txType === 'purchase'
+                    ? 'bg-rose-600 hover:bg-rose-700'
+                    : 'bg-emerald-600 hover:bg-emerald-700'
+                }`}
+              >
+                <CreditCard className="w-3.5 h-3.5" />
+                <span>
+                  {previewInvoice.txType === 'purchase'
+                    ? 'বকেয়া পরিশোধ (Pay Due)'
+                    : 'বকেয়া আদায় (Collect Due)'}
+                </span>
+              </button>
+            )}
+            <a
+              href={previewInvoiceWhatsAppHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-4 py-2 text-xs font-bold text-white bg-[#25D366] hover:bg-[#1ebe5d] rounded-lg flex items-center gap-1.5 shadow-xs transition-colors"
+              title="প্রোডাক্টের নাম, কোয়ান্টিটি, দাম ও মোট দাম WhatsApp এ শেয়ার করুন"
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              <span>WhatsApp এ শেয়ার</span>
+            </a>
+            <button
+              type="button"
+              onClick={handleCopyPreviewInvoiceWhatsApp}
+              className="px-3 py-2 text-xs font-semibold text-[#0B1F1A] bg-emerald-100 hover:bg-emerald-200 border border-emerald-300 rounded-lg flex items-center gap-1 cursor-pointer transition-colors"
+              title="ইনভয়েস টেক্সট কপি করুন"
+            >
+              {copiedPreviewInvoiceWhatsApp ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-emerald-700" />
+                  <span>কপি হয়েছে</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>কপি</span>
+                </>
+              )}
+            </button>
+            {(previewInvoice.txType === 'sale' || previewInvoice.txType === 'purchase') && (
+              <button
+                type="button"
+                onClick={() => handleEditInvoiceAction(previewInvoice)}
+                className="px-4 py-2 text-xs font-semibold text-amber-900 bg-amber-100 hover:bg-amber-200 border border-amber-300 rounded-lg flex items-center gap-1.5 cursor-pointer"
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+                ইনভয়েস এডিট করুন
+              </button>
+            )}
+            {(previewInvoice.txType === 'sale' || previewInvoice.txType === 'sales_return') ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInvoicePrintFormat('a4');
+                    setInvoicePrintWithPrice(true);
+                    setTimeout(() => window.print(), 100);
+                  }}
+                  className="px-4 py-2 text-xs font-extrabold text-[#042A21] bg-[#24CFA4] hover:bg-[#1EC097] rounded-lg flex items-center gap-1.5 cursor-pointer shadow-xs"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  A4 দাম সহ প্রিন্ট করুন
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInvoicePrintFormat('a4');
+                    setInvoicePrintWithPrice(false);
+                    setTimeout(() => window.print(), 100);
+                  }}
+                  className="px-4 py-2 text-xs font-bold text-amber-900 bg-amber-100 hover:bg-amber-200 border border-amber-300 rounded-lg flex items-center gap-1.5 cursor-pointer shadow-xs"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  A4 দাম ছাড়া প্রিন্ট করুন
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setInvoicePrintFormat('a4');
+                  setTimeout(() => window.print(), 80);
+                }}
+                className="px-4 py-2 text-xs font-extrabold text-[#042A21] bg-[#24CFA4] hover:bg-[#1EC097] rounded-lg flex items-center gap-1.5 cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                {previewInvoice.txType === 'purchase'
+                  ? 'A4 ক্রয় ইনভয়েস প্রিন্ট করুন'
+                  : 'A4 ইনভয়েস প্রিন্ট করুন'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setPreviewInvoice(null)}
+              className="px-4 py-2 text-xs font-semibold text-white bg-[#112620] hover:bg-[#153D32] border border-emerald-700/60 rounded-lg cursor-pointer"
+            >
+              বন্ধ করুন
+            </button>
           </div>
-        )}
+        </div>
+      )}
 
       {/* Due Settlement Modal: বকেয়া পরিশোধ (Purchase) vs বকেয়া আদায় (Sale) */}
       {showPaymentModal && selectedPaymentInvoice && (() => {
