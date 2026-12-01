@@ -1,4 +1,4 @@
-import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
+import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeftRight,
@@ -120,13 +120,71 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   const [medexLiveSearchItems, setMedexLiveSearchItems] = useState<MedicineCatalogItem[]>([]);
   const [medexLiveSearching, setMedexLiveSearching] = useState(false);
 
-  // Quick Stock Increase / Decrease Modal states
+  // Quick Stock Increase / Decrease Modal states & exact row scroll-position anchor
   const [quickAdjustItem, setQuickAdjustItem] = useState<InventoryItem | null>(null);
   const [quickAdjustMode, setQuickAdjustMode] = useState<'add' | 'sub' | 'set'>('add');
   const [quickAdjustAmountStr, setQuickAdjustAmountStr] = useState<string>('100');
   const [quickAdjustSaving, setQuickAdjustSaving] = useState(false);
+  const [lastAdjustedInvId, setLastAdjustedInvId] = useState<string | null>(null);
+  const [recentlyAdjustedIds, setRecentlyAdjustedIds] = useState<Record<string, boolean>>({});
+  const tableScrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const pendingScrollAnchorRef = useRef<{
+    itemId: string;
+    rowTop: number;
+    windowY: number;
+    windowX: number;
+    tableLeft: number;
+  } | null>(null);
+
+  const captureRowScrollAnchor = (itemId: string) => {
+    const escaped = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(itemId) : itemId;
+    const rowEl = document.querySelector(`tr[data-inv-row-id="${escaped}"]`);
+    const rowTop = rowEl ? rowEl.getBoundingClientRect().top : -1;
+    pendingScrollAnchorRef.current = {
+      itemId,
+      rowTop,
+      windowY: window.scrollY,
+      windowX: window.scrollX,
+      tableLeft: tableScrollContainerRef.current?.scrollLeft ?? 0,
+    };
+  };
+
+  const restoreRowScrollAnchor = (overrideItemId?: string, highlight = true) => {
+    const anchor = pendingScrollAnchorRef.current;
+    if (!anchor) return;
+    const targetId = overrideItemId || anchor.itemId;
+    const applyRestore = () => {
+      if (tableScrollContainerRef.current) {
+        tableScrollContainerRef.current.scrollLeft = anchor.tableLeft;
+      }
+      const escaped = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(targetId) : targetId;
+      const rowEl = document.querySelector(`tr[data-inv-row-id="${escaped}"]`);
+      if (rowEl && anchor.rowTop >= 0) {
+        const currentTop = rowEl.getBoundingClientRect().top;
+        const deltaY = currentTop - anchor.rowTop;
+        if (Math.abs(deltaY) > 1) {
+          window.scrollTo(anchor.windowX, Math.max(0, window.scrollY + deltaY));
+        } else if (Math.abs(window.scrollX - anchor.windowX) > 1) {
+          window.scrollTo(anchor.windowX, window.scrollY);
+        }
+      } else {
+        window.scrollTo(anchor.windowX, anchor.windowY);
+      }
+    };
+    requestAnimationFrame(() => {
+      applyRestore();
+      setTimeout(applyRestore, 80);
+    });
+    if (highlight) {
+      setLastAdjustedInvId(targetId);
+      setTimeout(() => {
+        setLastAdjustedInvId((curr) => (curr === targetId ? null : curr));
+      }, 1800);
+    }
+  };
 
   const openQuickStockAdjust = (item: InventoryItem) => {
+    captureRowScrollAnchor(item.id);
     setQuickAdjustItem(item);
     setQuickAdjustMode('add');
     setQuickAdjustAmountStr('100');
@@ -326,14 +384,15 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
 
   useEffect(() => {
     setVisibleInvCount(60);
+    setRecentlyAdjustedIds({});
   }, [deferredSearchQuery, filterMode, dosageFormFilter]);
 
   const filteredItems = useMemo(() => {
     const q = deferredSearchQuery.trim().toLowerCase();
     const normQ = normalizePharmaSearchText(q);
     const invMatches = inventory.filter((item) => {
-      if (filterMode === 'low_stock' && item.stockQty > item.minStockLevel) return false;
-      if (filterMode === 'expiring' && !isExpiringSoon(item.expiryDate)) return false;
+      if (filterMode === 'low_stock' && item.stockQty > item.minStockLevel && !recentlyAdjustedIds[item.id]) return false;
+      if (filterMode === 'expiring' && !isExpiringSoon(item.expiryDate) && !recentlyAdjustedIds[item.id]) return false;
       if (
         dosageFormFilter !== 'ALL' &&
         getShortDosageForm(item.dosageForm) !== dosageFormFilter
@@ -447,7 +506,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     }
 
     return [...invMatches, ...virtualCatalogItems];
-  }, [inventory, expandedModalCatalog, deferredSearchQuery, filterMode, dosageFormFilter, medexLiveSearchItems, showModal]);
+  }, [inventory, expandedModalCatalog, deferredSearchQuery, filterMode, dosageFormFilter, medexLiveSearchItems, showModal, recentlyAdjustedIds]);
 
   // All catalog variants (Tab, Cap, Syp, Susp, Supp, Inhaler, Sachet, Inj, Drops, Gel & mg/ml strengths) for the currently selected Brand/Generic
   const brandFormAndStrengthVariants = useMemo(() => {
@@ -660,6 +719,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   };
 
   const openEditModal = (item: InventoryItem) => {
+    captureRowScrollAnchor(item.id);
     setEditingItem(item);
     setModalCatalogSearch('');
     setModalCompanyFilter('ALL');
@@ -708,6 +768,9 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     setSaving(true);
     try {
       const parsedWholesale = Math.max(0, parseFloat(wholesalePrice) || 0);
+      if (editingItem?.id) {
+        setRecentlyAdjustedIds((prev) => ({ ...prev, [editingItem.id]: true }));
+      }
       await onSaveInventoryItem(
         {
           medicineId: selectedMedId || generateSafeId('med'),
@@ -731,6 +794,9 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         editingItem?.id
       );
       setShowModal(false);
+      if (editingItem?.id) {
+        restoreRowScrollAnchor(editingItem.id, true);
+      }
     } finally {
       setSaving(false);
     }
@@ -1538,7 +1604,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         </div>
 
         {/* High-Density Inventory Data Table */}
-        <div className="overflow-x-auto">
+        <div ref={tableScrollContainerRef} className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead className="bg-[#0A1915] border-b border-emerald-800/50">
               <tr className="text-xs font-semibold text-emerald-300/80">
@@ -1573,7 +1639,15 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                   const isCore = isCoreInventoryItem(item);
 
                   return (
-                    <tr key={item.id} className="hover:bg-[#0E241E] transition-colors">
+                    <tr
+                      key={item.id}
+                      data-inv-row-id={item.id}
+                      className={`transition-colors ${
+                        lastAdjustedInvId === item.id
+                          ? 'bg-[#153D32]/70 ring-1 ring-inset ring-[#24CFA4]/70'
+                          : 'hover:bg-[#0E241E]'
+                      }`}
+                    >
                       <td className="py-2.5 px-4">
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <span className="font-bold text-white">{item.brandName}</span>
@@ -2631,14 +2705,18 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                 onSubmit={async (e) => {
                   e.preventDefault();
                   if (quickAdjustSaving) return;
+                  const targetId = quickAdjustItem.id;
                   if (delta === 0) {
                     setQuickAdjustItem(null);
+                    restoreRowScrollAnchor(targetId, false);
                     return;
                   }
                   setQuickAdjustSaving(true);
                   try {
+                    setRecentlyAdjustedIds((prev) => ({ ...prev, [targetId]: true }));
                     await onQuickRestock(quickAdjustItem, delta);
                     setQuickAdjustItem(null);
+                    restoreRowScrollAnchor(targetId, true);
                   } finally {
                     setQuickAdjustSaving(false);
                   }
@@ -2667,7 +2745,6 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                       type="number"
                       min="0"
                       step="1"
-                      autoFocus
                       value={quickAdjustAmountStr}
                       onChange={(e) => setQuickAdjustAmountStr(e.target.value)}
                       className="flex-1 px-3 py-2 text-center font-mono text-base font-bold text-white bg-[#0A1915] border border-emerald-800/60 rounded-lg focus:border-[#24CFA4] focus:outline-none"

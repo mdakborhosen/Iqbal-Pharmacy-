@@ -2274,6 +2274,31 @@ export default function App() {
         }
       }
 
+      if (localItems.length > 0) {
+        const ordered: T[] = [];
+        const seenCanon = new Set<string>();
+        for (const l of localItems) {
+          if (l.shopId && l.shopId !== effectiveShopId) continue;
+          const canonId = getCanonicalDocId(l.id, effectiveShopId);
+          if (seenCanon.has(canonId)) continue;
+          const winner = mergedMap.get(canonId);
+          if (winner) {
+            ordered.push(winner);
+            seenCanon.add(canonId);
+          }
+        }
+        for (const [canonId, val] of mergedMap.entries()) {
+          if (!seenCanon.has(canonId)) {
+            ordered.push(val);
+            seenCanon.add(canonId);
+          }
+        }
+        return {
+          merged: ordered,
+          toUploadToCloud,
+        };
+      }
+
       return {
         merged: Array.from(mergedMap.values()),
         toUploadToCloud,
