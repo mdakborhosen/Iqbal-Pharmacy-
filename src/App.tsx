@@ -21,6 +21,7 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  Timestamp,
   updateDoc,
   where,
   writeBatch,
@@ -543,6 +544,19 @@ function mergeEntityList<T extends { id: string; shopId?: string; updatedAtMs?: 
   return Array.from(byId.values());
 }
 
+function resolveFirestoreCreatedAt(rawCreatedAt: unknown): unknown {
+  if (rawCreatedAt instanceof Timestamp) {
+    return rawCreatedAt;
+  }
+  if (rawCreatedAt && typeof rawCreatedAt === 'object') {
+    const rec = rawCreatedAt as { seconds?: unknown; nanoseconds?: unknown };
+    if (typeof rec.seconds === 'number' && typeof rec.nanoseconds === 'number') {
+      return new Timestamp(rec.seconds, rec.nanoseconds);
+    }
+  }
+  return serverTimestamp();
+}
+
 function buildShopCloudPayload(
   shop: ShopProfile,
   ownerId = SHARED_PHARMACY_OWNER_ID,
@@ -561,7 +575,7 @@ function buildShopCloudPayload(
     activeBranchId: shop.activeBranchId || 'branch-1',
     customInvoiceSettings: shop.customInvoiceSettings || {},
     ...(Array.isArray(deletedIds) ? { deletedIds: deletedIds.slice(0, 1500) } : {}),
-    createdAt: serverTimestamp(),
+    createdAt: resolveFirestoreCreatedAt(shop.createdAt),
     updatedAt: serverTimestamp(),
   };
 }
@@ -595,7 +609,7 @@ function buildInventoryCloudPayload(inv: InventoryItem, ownerId = SHARED_PHARMAC
     batchNo: sanitizeString(inv.batchNo, 60, 'B-101'),
     expiryDate: sanitizeString(inv.expiryDate, 30, '2028-06-30'),
     shelfLocation: sanitizeString(inv.shelfLocation, 60, 'Rack A-1'),
-    createdAt: serverTimestamp(),
+    createdAt: resolveFirestoreCreatedAt(inv.createdAt),
     updatedAt: serverTimestamp(),
   };
 }
@@ -611,7 +625,7 @@ function buildCustomerCloudPayload(cust: Customer, ownerId = SHARED_PHARMACY_OWN
     totalPurchased: sanitizeNumber(cust.totalPurchased),
     totalPaid: sanitizeNumber(cust.totalPaid),
     totalDue: sanitizeNumber(cust.totalDue),
-    createdAt: serverTimestamp(),
+    createdAt: resolveFirestoreCreatedAt(cust.createdAt),
     updatedAt: serverTimestamp(),
   };
 }
@@ -638,7 +652,7 @@ function buildTransactionCloudPayload(tx: Transaction, ownerId = SHARED_PHARMACY
     staffName: sanitizeString(tx.staffRole === 'owner' ? 'Owner' : tx.staffName, 100, 'Owner'),
     staffRole: tx.staffRole,
     counterName: sanitizeString(tx.counterName, 60, 'কাউন্টার ১'),
-    createdAt: serverTimestamp(),
+    createdAt: resolveFirestoreCreatedAt(tx.createdAt),
     updatedAt: serverTimestamp(),
   };
 
@@ -691,7 +705,7 @@ function buildStaffCloudPayload(st: StaffMember, ownerId = SHARED_PHARMACY_OWNER
     shift: sanitizeString(st.shift, 60),
     counterName: sanitizeString(st.counterName, 60),
     active: Boolean(st.active),
-    createdAt: serverTimestamp(),
+    createdAt: resolveFirestoreCreatedAt(st.createdAt),
     updatedAt: serverTimestamp(),
   };
   if (st.email && st.email.trim()) {
@@ -780,7 +794,7 @@ function buildCustomMedCloudPayload(cm: CustomMedicine, ownerId = SHARED_PHARMAC
       ? { medexLastSyncedMs: cm.medexLastSyncedMs }
       : {}),
     ...(cm.source ? { source: sanitizeString(cm.source, 32) } : {}),
-    createdAt: serverTimestamp(),
+    createdAt: resolveFirestoreCreatedAt(cm.createdAt),
     updatedAt: serverTimestamp(),
   };
 }
@@ -799,7 +813,7 @@ function buildPriceWatchCloudPayload(w: PriceWatch, ownerId = SHARED_PHARMACY_OW
     currentUnitPrice: sanitizeNumber(w.currentUnitPrice, 0, 1000000),
     targetAlertPrice: sanitizeNumber(w.targetAlertPrice, 0, 1000000),
     notifyOnAnyChange: Boolean(w.notifyOnAnyChange),
-    createdAt: serverTimestamp(),
+    createdAt: resolveFirestoreCreatedAt(w.createdAt),
     updatedAt: serverTimestamp(),
   };
 }
@@ -821,7 +835,7 @@ function buildPriceAlertCloudPayload(a: PriceAlert, ownerId = SHARED_PHARMACY_OW
     changedBy: sanitizeString(a.changedBy, 100, 'Owner'),
     dateStr: sanitizeString(a.dateStr, 30, getTodayDateStr()),
     isRead: Boolean(a.isRead),
-    createdAt: serverTimestamp(),
+    createdAt: resolveFirestoreCreatedAt(a.createdAt),
     updatedAt: serverTimestamp(),
   };
 }
@@ -842,7 +856,7 @@ function buildSupplierPharmacyCloudPayload(
     notes: sanitizeString(sp.notes || '', 300, ''),
     sellsAllCompanies: sp.sellsAllCompanies !== false,
     updatedAtMs: sp.updatedAtMs || Date.now(),
-    createdAt: serverTimestamp(),
+    createdAt: resolveFirestoreCreatedAt(sp.createdAt),
     updatedAt: serverTimestamp(),
   };
 }
@@ -7605,6 +7619,7 @@ export default function App() {
       shopId: effectiveShopId,
       ownerId: effectiveCloudUid,
       ...itemData,
+      ...(matchedExisting?.createdAt ? { createdAt: matchedExisting.createdAt } : {}),
       stockQty: nextStockQty,
       updatedAtMs: nowMs,
     };
@@ -8390,6 +8405,9 @@ export default function App() {
         ? targetMed.unitsPerCarton
         : undefined;
 
+    const existingCustomRecord = customMedicinesRef.current.find(
+      (m) => getCanonicalDocId(m.id, effectiveShopId) === medId
+    );
     const newMed: CustomMedicine = {
       id: medId,
       shopId: effectiveShopId,
@@ -8409,6 +8427,7 @@ export default function App() {
       therapeuticClass: sanitizeString(medData.therapeuticClass, 100),
       indication: sanitizeString(medData.indication, 300),
       ...(cleanVariants.length > 0 ? { variants: cleanVariants } : {}),
+      ...(existingCustomRecord?.createdAt ? { createdAt: existingCustomRecord.createdAt } : {}),
       updatedAtMs: nowMs,
     };
 

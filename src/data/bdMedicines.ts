@@ -6205,7 +6205,7 @@ export function findMatchingInventoryRecord<
     inventoryId?: string;
     medicineId?: string;
     brandName: string;
-    strength: string;
+    strength?: string;
     dosageForm?: string;
   }
 ): T | undefined {
@@ -6217,14 +6217,14 @@ export function findMatchingInventoryRecord<
     const byMedId = inventory.find((i) => i.medicineId === target.medicineId);
     if (byMedId) return byMedId;
   }
-  const bLower = target.brandName.trim().toLowerCase();
-  const sLower = target.strength.trim().toLowerCase();
+  const bLower = (target.brandName || '').trim().toLowerCase();
+  const sLower = (target.strength || '').trim().toLowerCase();
   if (target.dosageForm) {
     const fShort = getShortDosageForm(target.dosageForm);
     const byFull = inventory.find(
       (i) =>
         i.brandName.trim().toLowerCase() === bLower &&
-        i.strength.trim().toLowerCase() === sLower &&
+        (i.strength || '').trim().toLowerCase() === sLower &&
         getShortDosageForm(i.dosageForm) === fShort
     );
     if (byFull) return byFull;
@@ -6232,7 +6232,7 @@ export function findMatchingInventoryRecord<
   return inventory.find(
     (i) =>
       i.brandName.trim().toLowerCase() === bLower &&
-      i.strength.trim().toLowerCase() === sLower
+      (i.strength || '').trim().toLowerCase() === sLower
   );
 }
 

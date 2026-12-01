@@ -75,9 +75,10 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'id', 'shopId', 'ownerId', 'medicineId', 'brandName', 'genericName',
-          'companyName', 'strength', 'dosageForm', 'packSize', 'purchasePrice',
-          'unitPrice', 'stripPrice', 'stockQty', 'minStockLevel', 'batchNo',
-          'expiryDate', 'shelfLocation', 'createdAt', 'updatedAt'
+          'companyName', 'strength', 'dosageForm', 'packSize',
+          'unitsPerStrip', 'unitsPerBox', 'unitsPerCarton',
+          'purchasePrice', 'unitPrice', 'stripPrice', 'stockQty', 'minStockLevel',
+          'batchNo', 'expiryDate', 'shelfLocation', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.ownerId) &&
         data.ownerId == request.auth.uid &&
@@ -90,6 +91,9 @@ service cloud.firestore {
         data.strength is string && data.strength.size() >= 1 && data.strength.size() <= 60 &&
         data.dosageForm is string && data.dosageForm.size() >= 1 && data.dosageForm.size() <= 60 &&
         data.packSize is string && data.packSize.size() >= 1 && data.packSize.size() <= 60 &&
+        (!('unitsPerStrip' in data) || (data.unitsPerStrip is number && data.unitsPerStrip >= 1 && data.unitsPerStrip <= 100000)) &&
+        (!('unitsPerBox' in data) || (data.unitsPerBox is number && data.unitsPerBox >= 1 && data.unitsPerBox <= 1000000)) &&
+        (!('unitsPerCarton' in data) || (data.unitsPerCarton is number && data.unitsPerCarton >= 1 && data.unitsPerCarton <= 10000000)) &&
         data.purchasePrice is number && data.purchasePrice >= 0 && data.purchasePrice <= 1000000 &&
         data.unitPrice is number && data.unitPrice >= 0 && data.unitPrice <= 1000000 &&
         data.stripPrice is number && data.stripPrice >= 0 && data.stripPrice <= 1000000 &&
@@ -145,7 +149,7 @@ service cloud.firestore {
         data.ownerId == request.auth.uid &&
         (!('id' in data) || isValidId(data.id)) &&
         (!('shopId' in data) || isValidId(data.shopId)) &&
-        data.txType in ['sale', 'purchase', 'due_payment', 'due_collection', 'sales_return', 'stock_adjustment'] &&
+        data.txType in ['sale', 'purchase', 'due_payment', 'due_collection', 'sales_return', 'expense', 'stock_adjustment'] &&
         data.paymentMethod in ['cash', 'bkash', 'nagad', 'card', 'due'] &&
         data.staffRole in ['owner', 'staff'] &&
         data.invoiceNo is string && data.invoiceNo.size() >= 1 && data.invoiceNo.size() <= 60 &&
@@ -215,10 +219,11 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'id', 'shopId', 'ownerId', 'brandName', 'genericName', 'companyName',
-          'strength', 'dosageForm', 'packSize', 'purchasePrice', 'unitPrice',
-          'stripPrice', 'therapeuticClass', 'indication', 'variants',
-          'medexBrandId', 'medexUrl', 'medexLastSyncedMs', 'source',
-          'createdAt', 'updatedAt'
+          'strength', 'dosageForm', 'packSize',
+          'unitsPerStrip', 'unitsPerBox', 'unitsPerCarton',
+          'purchasePrice', 'unitPrice', 'stripPrice', 'therapeuticClass',
+          'indication', 'variants', 'medexBrandId', 'medexUrl',
+          'medexLastSyncedMs', 'source', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.ownerId) &&
         data.ownerId == request.auth.uid &&
@@ -230,6 +235,9 @@ service cloud.firestore {
         data.strength is string && data.strength.size() >= 1 && data.strength.size() <= 60 &&
         data.dosageForm is string && data.dosageForm.size() >= 1 && data.dosageForm.size() <= 60 &&
         data.packSize is string && data.packSize.size() >= 1 && data.packSize.size() <= 60 &&
+        (!('unitsPerStrip' in data) || (data.unitsPerStrip is number && data.unitsPerStrip >= 1 && data.unitsPerStrip <= 100000)) &&
+        (!('unitsPerBox' in data) || (data.unitsPerBox is number && data.unitsPerBox >= 1 && data.unitsPerBox <= 1000000)) &&
+        (!('unitsPerCarton' in data) || (data.unitsPerCarton is number && data.unitsPerCarton >= 1 && data.unitsPerCarton <= 10000000)) &&
         (!('purchasePrice' in data) || (data.purchasePrice is number && data.purchasePrice >= 0 && data.purchasePrice <= 1000000)) &&
         data.unitPrice is number && data.unitPrice >= 0 && data.unitPrice <= 1000000 &&
         data.stripPrice is number && data.stripPrice >= 0 && data.stripPrice <= 1000000 &&
@@ -444,9 +452,10 @@ service cloud.firestore {
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'id', 'shopId', 'medicineId', 'brandName', 'genericName', 'companyName',
-          'strength', 'dosageForm', 'packSize', 'purchasePrice', 'unitPrice',
-          'stripPrice', 'stockQty', 'minStockLevel', 'batchNo', 'expiryDate',
-          'shelfLocation', 'updatedAt'
+          'strength', 'dosageForm', 'packSize',
+          'unitsPerStrip', 'unitsPerBox', 'unitsPerCarton',
+          'purchasePrice', 'unitPrice', 'stripPrice', 'stockQty', 'minStockLevel',
+          'batchNo', 'expiryDate', 'shelfLocation', 'updatedAt'
         ]);
       allow delete: if isVerified() && isValidId(itemId) && isOwner(existing());
     }
@@ -545,9 +554,11 @@ service cloud.firestore {
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'id', 'shopId', 'brandName', 'genericName', 'companyName',
-          'strength', 'dosageForm', 'packSize', 'purchasePrice', 'unitPrice',
-          'stripPrice', 'therapeuticClass', 'indication', 'variants',
-          'medexBrandId', 'medexUrl', 'medexLastSyncedMs', 'source', 'updatedAt'
+          'strength', 'dosageForm', 'packSize',
+          'unitsPerStrip', 'unitsPerBox', 'unitsPerCarton',
+          'purchasePrice', 'unitPrice', 'stripPrice', 'therapeuticClass',
+          'indication', 'variants', 'medexBrandId', 'medexUrl',
+          'medexLastSyncedMs', 'source', 'updatedAt'
         ]);
       allow delete: if isVerified() && isValidId(medId) && isOwner(existing());
     }

@@ -258,9 +258,8 @@ interface PosAndDailyAccountsViewProps {
   shopProfile: ShopProfile;
   supplierPharmacies?: SupplierPharmacy[];
   onSaveSupplierPharmacy?: (
-    supplier: Omit<SupplierPharmacy, 'id' | 'createdAt' | 'updatedAt'>,
-    existingId?: string
-  ) => Promise<SupplierPharmacy | null>;
+    data: Omit<SupplierPharmacy, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'> & { id?: string }
+  ) => Promise<SupplierPharmacy>;
   onDeleteSupplierPharmacy?: (supplierId: string) => Promise<void>;
   onSaveMedicineCatalog?: (
     medData: Omit<MedicineCatalogItem, 'id' | 'darNo' | 'unitsPerStrip' | 'dosageForm'> & {
@@ -1056,7 +1055,9 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
     return posCart.reduce((acc, item) => acc + item.qty, 0);
   }, [posCart]);
 
-  const getMedPurchasePrice = (med: MedicineCatalogItem): number => {
+  const getMedPurchasePrice = (
+    med: Pick<MedicineCatalogItem, 'unitPrice' | 'purchasePrice'> | CartItem
+  ): number => {
     if (typeof med.purchasePrice === 'number' && med.purchasePrice > 0) {
       return med.purchasePrice;
     }
@@ -1255,7 +1256,7 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
     setPurchaseStep(1);
   };
 
-  const submitSaleWithMode = async (asBrandNewInvoice: boolean) => {
+  const submitSaleWithMode = async (asBrandNewInvoice = false) => {
     if (posCart.length === 0) return;
     setSubmittingSale(true);
     try {

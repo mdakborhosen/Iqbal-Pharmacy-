@@ -148,7 +148,7 @@ export function saveShopCloudSession(session: ShopCloudSession | null): void {
     if (newRaw === prevRaw) {
       return;
     }
-    if (!session) {
+    if (!session || newRaw === null) {
       localStorage.removeItem(SHOP_CLOUD_SESSION_KEY);
       localStorage.setItem(LOGGED_OUT_FLAG_KEY, '1');
       sessionStorage.setItem(EXPLICIT_LOGOUT_KEY, '1');
@@ -663,7 +663,7 @@ export async function logOutUser() {
   }
 }
 
-export function sanitizeString(val: string, maxLen: number, fallback = 'N/A'): string {
+export function sanitizeString(val: string | undefined | null, maxLen: number, fallback = 'N/A'): string {
   const trimmed = (val || '').trim();
   if (!trimmed) return fallback.slice(0, maxLen);
   return trimmed.slice(0, maxLen);

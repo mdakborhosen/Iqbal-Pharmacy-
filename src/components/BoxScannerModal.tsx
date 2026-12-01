@@ -565,7 +565,7 @@ export const BoxScannerModal: React.FC<BoxScannerModalProps> = ({
     return () => {
       isMounted = false;
       if (tesseractWorkerRef.current) {
-        tesseractWorkerRef.current.terminate().catch(() => {});
+        Promise.resolve(tesseractWorkerRef.current.terminate?.()).catch(() => {});
         tesseractWorkerRef.current = null;
       }
     };
