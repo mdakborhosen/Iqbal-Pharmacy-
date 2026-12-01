@@ -578,6 +578,15 @@ function buildInventoryCloudPayload(inv: InventoryItem, ownerId = SHARED_PHARMAC
     strength: sanitizeString(inv.strength, 60, 'Standard'),
     dosageForm: sanitizeString(inv.dosageForm, 60, 'Tablet'),
     packSize: sanitizeString(inv.packSize, 60, '10 × 10'),
+    ...(typeof inv.unitsPerStrip === 'number' && inv.unitsPerStrip > 0
+      ? { unitsPerStrip: Math.round(sanitizeNumber(inv.unitsPerStrip, 1, 100000)) }
+      : {}),
+    ...(typeof inv.unitsPerBox === 'number' && inv.unitsPerBox > 0
+      ? { unitsPerBox: Math.round(sanitizeNumber(inv.unitsPerBox, 1, 1000000)) }
+      : {}),
+    ...(typeof inv.unitsPerCarton === 'number' && inv.unitsPerCarton > 0
+      ? { unitsPerCarton: Math.round(sanitizeNumber(inv.unitsPerCarton, 1, 10000000)) }
+      : {}),
     purchasePrice: sanitizeNumber(inv.purchasePrice, 0, 1000000),
     unitPrice: sanitizeNumber(inv.unitPrice, 0, 1000000),
     stripPrice: sanitizeNumber(inv.stripPrice, 0, 1000000),
@@ -750,6 +759,15 @@ function buildCustomMedCloudPayload(cm: CustomMedicine, ownerId = SHARED_PHARMAC
     strength: sanitizeString(cm.strength, 60, 'Standard'),
     dosageForm: sanitizeString(cm.dosageForm, 60, 'Tablet'),
     packSize: sanitizeString(cm.packSize, 60, '10 × 10'),
+    ...(typeof cm.unitsPerStrip === 'number' && cm.unitsPerStrip > 0
+      ? { unitsPerStrip: Math.round(sanitizeNumber(cm.unitsPerStrip, 1, 100000)) }
+      : {}),
+    ...(typeof cm.unitsPerBox === 'number' && cm.unitsPerBox > 0
+      ? { unitsPerBox: Math.round(sanitizeNumber(cm.unitsPerBox, 1, 1000000)) }
+      : {}),
+    ...(typeof cm.unitsPerCarton === 'number' && cm.unitsPerCarton > 0
+      ? { unitsPerCarton: Math.round(sanitizeNumber(cm.unitsPerCarton, 1, 10000000)) }
+      : {}),
     purchasePrice,
     unitPrice,
     stripPrice: sanitizeNumber(cm.stripPrice, 0, 1000000),
@@ -3112,6 +3130,20 @@ export default function App() {
         strength: override.strength,
         dosageForm: (override.dosageForm as MedicineCatalogItem['dosageForm']) || baseMed.dosageForm,
         packSize: override.packSize,
+        unitsPerStrip:
+          typeof override.unitsPerStrip === 'number' && override.unitsPerStrip > 0
+            ? override.unitsPerStrip
+            : baseMed.unitsPerStrip,
+        ...(typeof override.unitsPerBox === 'number' && override.unitsPerBox > 0
+          ? { unitsPerBox: override.unitsPerBox }
+          : typeof baseMed.unitsPerBox === 'number' && baseMed.unitsPerBox > 0
+          ? { unitsPerBox: baseMed.unitsPerBox }
+          : {}),
+        ...(typeof override.unitsPerCarton === 'number' && override.unitsPerCarton > 0
+          ? { unitsPerCarton: override.unitsPerCarton }
+          : typeof baseMed.unitsPerCarton === 'number' && baseMed.unitsPerCarton > 0
+          ? { unitsPerCarton: baseMed.unitsPerCarton }
+          : {}),
         purchasePrice: overridePurchasePrice,
         unitPrice: override.unitPrice,
         stripPrice: override.stripPrice,
@@ -3155,7 +3187,14 @@ export default function App() {
         strength: cm.strength,
         dosageForm: (cm.dosageForm as MedicineCatalogItem['dosageForm']) || 'Tablet',
         packSize: cm.packSize,
-        unitsPerStrip: 10,
+        unitsPerStrip:
+          typeof cm.unitsPerStrip === 'number' && cm.unitsPerStrip > 0 ? cm.unitsPerStrip : 10,
+        ...(typeof cm.unitsPerBox === 'number' && cm.unitsPerBox > 0
+          ? { unitsPerBox: cm.unitsPerBox }
+          : {}),
+        ...(typeof cm.unitsPerCarton === 'number' && cm.unitsPerCarton > 0
+          ? { unitsPerCarton: cm.unitsPerCarton }
+          : {}),
         purchasePrice: purPrice,
         unitPrice: cm.unitPrice,
         stripPrice: cm.stripPrice,
@@ -7615,7 +7654,17 @@ export default function App() {
           : Number((matchedCatMed.unitPrice * 0.88).toFixed(2));
       if (
         Math.abs(matchedCatMed.unitPrice - savedInvObj.unitPrice) > 0.001 ||
-        Math.abs(catPur - savedInvObj.purchasePrice) > 0.001
+        Math.abs(catPur - savedInvObj.purchasePrice) > 0.001 ||
+        matchedCatMed.packSize !== savedInvObj.packSize ||
+        (typeof savedInvObj.unitsPerStrip === 'number' &&
+          savedInvObj.unitsPerStrip > 0 &&
+          matchedCatMed.unitsPerStrip !== savedInvObj.unitsPerStrip) ||
+        (typeof savedInvObj.unitsPerBox === 'number' &&
+          savedInvObj.unitsPerBox > 0 &&
+          matchedCatMed.unitsPerBox !== savedInvObj.unitsPerBox) ||
+        (typeof savedInvObj.unitsPerCarton === 'number' &&
+          savedInvObj.unitsPerCarton > 0 &&
+          matchedCatMed.unitsPerCarton !== savedInvObj.unitsPerCarton)
       ) {
         await handleSaveMedicineCatalog(
           {
@@ -7624,7 +7673,22 @@ export default function App() {
             companyName: matchedCatMed.companyName,
             strength: matchedCatMed.strength,
             dosageForm: matchedCatMed.dosageForm,
-            packSize: matchedCatMed.packSize,
+            packSize: savedInvObj.packSize || matchedCatMed.packSize,
+            ...(typeof savedInvObj.unitsPerStrip === 'number' && savedInvObj.unitsPerStrip > 0
+              ? { unitsPerStrip: savedInvObj.unitsPerStrip }
+              : typeof matchedCatMed.unitsPerStrip === 'number' && matchedCatMed.unitsPerStrip > 0
+              ? { unitsPerStrip: matchedCatMed.unitsPerStrip }
+              : {}),
+            ...(typeof savedInvObj.unitsPerBox === 'number' && savedInvObj.unitsPerBox > 0
+              ? { unitsPerBox: savedInvObj.unitsPerBox }
+              : typeof matchedCatMed.unitsPerBox === 'number' && matchedCatMed.unitsPerBox > 0
+              ? { unitsPerBox: matchedCatMed.unitsPerBox }
+              : {}),
+            ...(typeof savedInvObj.unitsPerCarton === 'number' && savedInvObj.unitsPerCarton > 0
+              ? { unitsPerCarton: savedInvObj.unitsPerCarton }
+              : typeof matchedCatMed.unitsPerCarton === 'number' && matchedCatMed.unitsPerCarton > 0
+              ? { unitsPerCarton: matchedCatMed.unitsPerCarton }
+              : {}),
             purchasePrice: savedInvObj.purchasePrice,
             unitPrice: savedInvObj.unitPrice,
             stripPrice: savedInvObj.stripPrice,
@@ -7636,7 +7700,7 @@ export default function App() {
       }
     }
 
-    showToast('ইনভেন্টরি স্টক ও ক্রয়-বিক্রয় মূল্য সফলভাবে আপডেট হয়েছে!');
+    showToast('ইনভেন্টরি স্টক, প্যাক সাইজ ও মূল্য সফলভাবে আপডেট হয়েছে!');
   };
 
   const handleQuickAddInventoryFromCompare = async (med: MedicineCatalogItem) => {
@@ -8253,6 +8317,9 @@ export default function App() {
   const handleSaveMedicineCatalog = async (
     medData: Omit<MedicineCatalogItem, 'id' | 'darNo' | 'unitsPerStrip' | 'dosageForm'> & {
       dosageForm: string;
+      unitsPerStrip?: number;
+      unitsPerBox?: number;
+      unitsPerCarton?: number;
       variants?: MedicineVariant[];
     },
     existingMed?: MedicineCatalogItem
@@ -8304,6 +8371,24 @@ export default function App() {
     }
 
     const cleanVariants = sanitizeMedicineVariants(medData.variants);
+    const resolvedUnitsPerStrip =
+      typeof medData.unitsPerStrip === 'number' && medData.unitsPerStrip > 0
+        ? Math.round(medData.unitsPerStrip)
+        : typeof targetMed?.unitsPerStrip === 'number' && targetMed.unitsPerStrip > 0
+        ? targetMed.unitsPerStrip
+        : undefined;
+    const resolvedUnitsPerBox =
+      typeof medData.unitsPerBox === 'number' && medData.unitsPerBox > 0
+        ? Math.round(medData.unitsPerBox)
+        : typeof targetMed?.unitsPerBox === 'number' && targetMed.unitsPerBox > 0
+        ? targetMed.unitsPerBox
+        : undefined;
+    const resolvedUnitsPerCarton =
+      typeof medData.unitsPerCarton === 'number' && medData.unitsPerCarton > 0
+        ? Math.round(medData.unitsPerCarton)
+        : typeof targetMed?.unitsPerCarton === 'number' && targetMed.unitsPerCarton > 0
+        ? targetMed.unitsPerCarton
+        : undefined;
 
     const newMed: CustomMedicine = {
       id: medId,
@@ -8315,6 +8400,9 @@ export default function App() {
       strength: sanitizeString(medData.strength, 60),
       dosageForm: sanitizeString(medData.dosageForm, 60),
       packSize: sanitizeString(medData.packSize, 60),
+      ...(resolvedUnitsPerStrip ? { unitsPerStrip: resolvedUnitsPerStrip } : {}),
+      ...(resolvedUnitsPerBox ? { unitsPerBox: resolvedUnitsPerBox } : {}),
+      ...(resolvedUnitsPerCarton ? { unitsPerCarton: resolvedUnitsPerCarton } : {}),
       purchasePrice: resolvedPurchasePrice,
       unitPrice: sanitizeNumber(medData.unitPrice),
       stripPrice: sanitizeNumber(medData.stripPrice),
@@ -8347,6 +8435,10 @@ export default function App() {
             ...inv,
             id: getCanonicalDocId(inv.id, effectiveShopId),
             shopId: effectiveShopId,
+            packSize: sanitizeString(medData.packSize, 60, inv.packSize),
+            ...(resolvedUnitsPerStrip ? { unitsPerStrip: resolvedUnitsPerStrip } : {}),
+            ...(resolvedUnitsPerBox ? { unitsPerBox: resolvedUnitsPerBox } : {}),
+            ...(resolvedUnitsPerCarton ? { unitsPerCarton: resolvedUnitsPerCarton } : {}),
             purchasePrice: resolvedPurchasePrice,
             unitPrice: medData.unitPrice,
             stripPrice: medData.stripPrice,

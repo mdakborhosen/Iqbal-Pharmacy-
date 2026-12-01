@@ -867,7 +867,10 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
       setSelectedPackUnit('box');
       setPackCountInput('1');
       const unitsPerStrip = med.unitsPerStrip || 10;
-      const defaultBoxUnits = unitsPerStrip * 10;
+      const defaultBoxUnits =
+        typeof med.unitsPerBox === 'number' && med.unitsPerBox > 0
+          ? med.unitsPerBox
+          : unitsPerStrip * 10;
       setUnitsPerPackInput(String(defaultBoxUnits));
       setPackRateInput((defaultTp * defaultBoxUnits).toFixed(2));
     }
@@ -886,7 +889,9 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
     const mrp = Math.max(0.1, parseFloat(mrpInput) || selectedMed.unitPrice || 1);
 
     const packFormula =
-      selectedPackUnit === 'box'
+      selectedPackUnit === 'cartoon'
+        ? `${count} কার্টুন (${unitsPerPack} পিস/কার্টুন = ${totalPcs} পিস)`
+        : selectedPackUnit === 'box'
         ? `${count} বক্স (${unitsPerPack} পিস/বক্স = ${totalPcs} পিস)`
         : selectedPackUnit === 'strip'
         ? `${count} পাতা (${unitsPerPack} পিস/পাতা = ${totalPcs} পিস)`
@@ -2102,13 +2107,22 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                             } else if (unit === 'strip') {
                               setUnitsPerPackInput(String(selectedMed.unitsPerStrip || 10));
                             } else if (unit === 'box') {
-                              setUnitsPerPackInput(String((selectedMed.unitsPerStrip || 10) * 10));
+                              setUnitsPerPackInput(
+                                String(selectedMed.unitsPerBox || (selectedMed.unitsPerStrip || 10) * 10)
+                              );
+                            } else if (unit === 'cartoon') {
+                              const boxFallback =
+                                selectedMed.unitsPerBox || (selectedMed.unitsPerStrip || 10) * 10;
+                              setUnitsPerPackInput(
+                                String(selectedMed.unitsPerCarton || boxFallback * 10)
+                              );
                             }
                           }}
                           className="w-full px-2.5 py-1.5 border border-emerald-800/60 rounded-lg bg-[#0A1915] text-white font-semibold"
                         >
                           <option value="box">📦 সম্পূর্ণ বক্স (Box)</option>
                           <option value="strip">💊 পাতা / স্ট্রিপ (Strip)</option>
+                          <option value="cartoon">📥 কার্টুন (Carton)</option>
                           <option value="piece">🔹 খুচরা পিস (Piece)</option>
                         </select>
                       </div>
@@ -2116,7 +2130,9 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                       {/* Pack Count (Quantity) */}
                       <div>
                         <label className="block text-emerald-200/80 font-semibold mb-1">
-                          {selectedPackUnit === 'box'
+                          {selectedPackUnit === 'cartoon'
+                            ? 'কত কার্টুন? (Carton Qty) *'
+                            : selectedPackUnit === 'box'
                             ? 'কত বক্স? (Box Qty) *'
                             : selectedPackUnit === 'strip'
                             ? 'কত পাতা? (Strip Qty) *'

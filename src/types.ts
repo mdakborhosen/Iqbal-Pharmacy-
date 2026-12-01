@@ -34,6 +34,8 @@ export interface MedicineCatalogItem {
   dosageForm: DosageFormType;
   packSize: string;
   unitsPerStrip: number;
+  unitsPerBox?: number;
+  unitsPerCarton?: number;
   purchasePrice?: number; // Purchase price (ক্রয় মূল্য) per unit in BDT (৳)
   unitPrice: number; // Selling price (বিক্রয় মূল্য / MRP) per unit in BDT (৳)
   wholesalePrice?: number; // Wholesale price (পাইকারি মূল্য) per unit in BDT (৳)
@@ -149,6 +151,9 @@ export interface InventoryItem {
   strength: string;
   dosageForm: string;
   packSize: string;
+  unitsPerStrip?: number;
+  unitsPerBox?: number;
+  unitsPerCarton?: number;
   purchasePrice: number;
   unitPrice: number;
   wholesalePrice?: number;
@@ -584,6 +589,9 @@ export interface CustomMedicine {
   strength: string;
   dosageForm: string;
   packSize: string;
+  unitsPerStrip?: number;
+  unitsPerBox?: number;
+  unitsPerCarton?: number;
   purchasePrice?: number;
   unitPrice: number;
   stripPrice: number;

@@ -128,6 +128,13 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   const [quickAdjustSaving, setQuickAdjustSaving] = useState(false);
   const [lastAdjustedInvId, setLastAdjustedInvId] = useState<string | null>(null);
   const [recentlyAdjustedIds, setRecentlyAdjustedIds] = useState<Record<string, boolean>>({});
+  // Quick Packaging Sizes Modal states (প্যাক সাইজ, পাতা সাইজ, বক্স সাইজ, কার্টুন সাইজ)
+  const [packagingEditItem, setPackagingEditItem] = useState<InventoryItem | null>(null);
+  const [pkgPackSizeStr, setPkgPackSizeStr] = useState<string>('10 × 10 (100 pcs)');
+  const [pkgStripSizeStr, setPkgStripSizeStr] = useState<string>('10');
+  const [pkgBoxSizeStr, setPkgBoxSizeStr] = useState<string>('100');
+  const [pkgCartonSizeStr, setPkgCartonSizeStr] = useState<string>('1000');
+  const [pkgSaving, setPkgSaving] = useState(false);
   const tableScrollContainerRef = useRef<HTMLDivElement | null>(null);
   const pendingScrollAnchorRef = useRef<{
     itemId: string;
@@ -205,6 +212,64 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     setQuickAdjustField(field);
     setQuickAdjustMode('add');
     setQuickAdjustAmountStr(field === 'stockQty' ? '100' : '1');
+  };
+
+  const parsePackDimensions = (rawPackSize: string, fallbackStrip = 10) => {
+    const clean = (rawPackSize || '').trim();
+    const multMatch = clean.match(/(\d+)\s*[×x*]\s*(\d+)/i);
+    if (multMatch) {
+      const a = Math.max(1, parseInt(multMatch[1], 10) || 1);
+      const b = Math.max(1, parseInt(multMatch[2], 10) || 1);
+      const total = a * b;
+      // Conventionally strips x pcs/strip (e.g. 10 x 10 = 100 pcs, or 3 x 10 = 30 pcs, or 10 x 4 = 40 pcs)
+      const stripVal = b >= 1 ? b : fallbackStrip;
+      return { strip: stripVal, box: total };
+    }
+    const pcsMatch = clean.match(/(\d+)\s*(?:pcs|pc|tabs?|caps?|'s|পিস)/i);
+    if (pcsMatch) {
+      const total = Math.max(1, parseInt(pcsMatch[1], 10) || fallbackStrip);
+      return { strip: Math.min(total, fallbackStrip), box: total };
+    }
+    return { strip: fallbackStrip, box: fallbackStrip * 10 };
+  };
+
+  const openPackagingModal = (item: InventoryItem) => {
+    captureRowScrollAnchor(item.id);
+    const matchedMed = catalog.find((c) => c.id === item.medicineId);
+    const isLiquidOrSingle =
+      item.dosageForm.toLowerCase().includes('syrup') ||
+      item.dosageForm.toLowerCase().includes('susp') ||
+      item.dosageForm.toLowerCase().includes('drop') ||
+      item.dosageForm.toLowerCase().includes('gel') ||
+      item.dosageForm.toLowerCase().includes('inhaler') ||
+      item.dosageForm.toLowerCase().includes('injection');
+    const parsed = parsePackDimensions(item.packSize, isLiquidOrSingle ? 1 : matchedMed?.unitsPerStrip || 10);
+    const resolvedStrip =
+      typeof item.unitsPerStrip === 'number' && item.unitsPerStrip > 0
+        ? item.unitsPerStrip
+        : typeof matchedMed?.unitsPerStrip === 'number' && matchedMed.unitsPerStrip > 0
+        ? matchedMed.unitsPerStrip
+        : parsed.strip;
+    const resolvedBox =
+      typeof item.unitsPerBox === 'number' && item.unitsPerBox > 0
+        ? item.unitsPerBox
+        : typeof matchedMed?.unitsPerBox === 'number' && matchedMed.unitsPerBox > 0
+        ? matchedMed.unitsPerBox
+        : isLiquidOrSingle
+        ? 12
+        : parsed.box;
+    const resolvedCarton =
+      typeof item.unitsPerCarton === 'number' && item.unitsPerCarton > 0
+        ? item.unitsPerCarton
+        : typeof matchedMed?.unitsPerCarton === 'number' && matchedMed.unitsPerCarton > 0
+        ? matchedMed.unitsPerCarton
+        : resolvedBox * 10;
+
+    setPackagingEditItem(item);
+    setPkgPackSizeStr(item.packSize || (isLiquidOrSingle ? '100 ml' : `${Math.max(1, Math.round(resolvedBox / Math.max(1, resolvedStrip)))} × ${resolvedStrip} (${resolvedBox} pcs)`));
+    setPkgStripSizeStr(String(resolvedStrip));
+    setPkgBoxSizeStr(String(resolvedBox));
+    setPkgCartonSizeStr(String(resolvedCarton));
   };
 
   // Stock Count / Write-off states
@@ -797,6 +862,15 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
           strength: strength.trim(),
           dosageForm: dosageForm.trim(),
           packSize: packSize.trim(),
+          ...(typeof editingItem?.unitsPerStrip === 'number' && editingItem.unitsPerStrip > 0
+            ? { unitsPerStrip: editingItem.unitsPerStrip }
+            : {}),
+          ...(typeof editingItem?.unitsPerBox === 'number' && editingItem.unitsPerBox > 0
+            ? { unitsPerBox: editingItem.unitsPerBox }
+            : {}),
+          ...(typeof editingItem?.unitsPerCarton === 'number' && editingItem.unitsPerCarton > 0
+            ? { unitsPerCarton: editingItem.unitsPerCarton }
+            : {}),
           purchasePrice: Math.max(0, parseFloat(purchasePrice) || 0),
           unitPrice: Math.max(0, parseFloat(unitPrice) || 0),
           ...(parsedWholesale > 0 ? { wholesalePrice: parsedWholesale } : {}),
@@ -924,7 +998,9 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                         packSize: item.packSize,
                         unitPrice: item.unitPrice,
                         stripPrice: item.stripPrice,
-                        unitsPerStrip: 10,
+                        unitsPerStrip: item.unitsPerStrip || 10,
+                        ...(typeof item.unitsPerBox === 'number' && item.unitsPerBox > 0 ? { unitsPerBox: item.unitsPerBox } : {}),
+                        ...(typeof item.unitsPerCarton === 'number' && item.unitsPerCarton > 0 ? { unitsPerCarton: item.unitsPerCarton } : {}),
                         darNo: '',
                         therapeuticClass: '',
                         indication: '',
@@ -1667,7 +1743,14 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                     >
                       <td className="py-2.5 px-4">
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="font-bold text-white">{item.brandName}</span>
+                          <button
+                            type="button"
+                            onClick={() => openPackagingModal(item)}
+                            title="ক্লিক করে প্যাক সাইজ, পাতা সাইজ, বক্স সাইজ ও কার্টুন সাইজ ঠিক করুন"
+                            className="font-bold text-white hover:text-[#45EBBE] underline decoration-dotted decoration-emerald-500/60 underline-offset-4 cursor-pointer text-left transition-colors"
+                          >
+                            {item.brandName}
+                          </button>
                           {/* Cart Action Buttons right beside product name */}
                           <div className="inline-flex items-center gap-1 ml-1" onClick={(e) => e.stopPropagation()}>
                             {onAddToPosCart && (
@@ -1682,10 +1765,12 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                                     strength: item.strength,
                                     dosageForm: (item.dosageForm as MedicineCatalogItem['dosageForm']) || 'Tablet',
                                     packSize: item.packSize,
-                                    unitsPerStrip: 10,
+                                    unitsPerStrip: item.unitsPerStrip || 10,
+                                    ...(typeof item.unitsPerBox === 'number' && item.unitsPerBox > 0 ? { unitsPerBox: item.unitsPerBox } : {}),
+                                    ...(typeof item.unitsPerCarton === 'number' && item.unitsPerCarton > 0 ? { unitsPerCarton: item.unitsPerCarton } : {}),
                                     purchasePrice: item.purchasePrice,
                                     unitPrice: item.unitPrice,
-                                    stripPrice: item.unitPrice * 10,
+                                    stripPrice: item.stripPrice || item.unitPrice * (item.unitsPerStrip || 10),
                                     therapeuticClass: 'General',
                                     indication: 'নিয়মিত সেব্য',
                                     darNo: '000-000-00',
@@ -1712,16 +1797,18 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                                     strength: item.strength,
                                     dosageForm: (item.dosageForm as MedicineCatalogItem['dosageForm']) || 'Tablet',
                                     packSize: item.packSize,
-                                    unitsPerStrip: 10,
+                                    unitsPerStrip: item.unitsPerStrip || 10,
+                                    ...(typeof item.unitsPerBox === 'number' && item.unitsPerBox > 0 ? { unitsPerBox: item.unitsPerBox } : {}),
+                                    ...(typeof item.unitsPerCarton === 'number' && item.unitsPerCarton > 0 ? { unitsPerCarton: item.unitsPerCarton } : {}),
                                     purchasePrice: item.purchasePrice,
                                     unitPrice: item.unitPrice,
-                                    stripPrice: item.unitPrice * 10,
+                                    stripPrice: item.stripPrice || item.unitPrice * (item.unitsPerStrip || 10),
                                     therapeuticClass: 'General',
                                     indication: 'নিয়মিত সেব্য',
                                     darNo: '000-000-00',
                                     isCoreProduct: false,
                                   };
-                                  onAddToPurchaseCart(matchedMed, 10);
+                                  onAddToPurchaseCart(matchedMed, item.unitsPerBox || item.unitsPerStrip || 10);
                                 }}
                                 title="ক্রয় কার্ট / Purchase Cart-এ যোগ করুন"
                                 className="px-2 py-0.5 text-[11px] font-bold text-sky-200 bg-sky-950/70 hover:bg-sky-900/80 border border-sky-700/60 rounded inline-flex items-center gap-1 transition-all cursor-pointer active:scale-95 whitespace-nowrap"
@@ -1740,8 +1827,29 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                             </span>
                           )}
                         </div>
-                        <div className="text-xs text-emerald-300/75 mt-0.5">
-                          {item.genericName} · <span className="text-emerald-300/55">{item.packSize}</span>
+                        <div className="text-xs text-emerald-300/75 mt-0.5 flex items-center flex-wrap gap-1.5">
+                          <span>{item.genericName}</span>
+                          <span>·</span>
+                          <button
+                            type="button"
+                            onClick={() => openPackagingModal(item)}
+                            title="ক্লিক করে প্যাক, পাতা, বক্স ও কার্টুন সাইজ পরিবর্তন করুন"
+                            className="text-emerald-200/80 hover:text-[#45EBBE] underline decoration-dotted decoration-emerald-600/50 underline-offset-2 cursor-pointer"
+                          >
+                            {item.packSize}
+                          </button>
+                          {(item.unitsPerStrip || item.unitsPerBox || item.unitsPerCarton) && (
+                            <button
+                              type="button"
+                              onClick={() => openPackagingModal(item)}
+                              title="পাতা / বক্স / কার্টুন সাইজ ঠিক করুন"
+                              className="inline-flex items-center gap-1.5 px-1.5 py-0.5 rounded bg-[#0A1915] border border-emerald-800/60 hover:border-[#24CFA4]/70 text-[10px] font-mono text-emerald-200/90 cursor-pointer transition-colors"
+                            >
+                              {item.unitsPerStrip ? <span>পাতা:{item.unitsPerStrip}</span> : null}
+                              {item.unitsPerBox ? <span>বক্স:{item.unitsPerBox}</span> : null}
+                              {item.unitsPerCarton ? <span>কার্টুন:{item.unitsPerCarton}</span> : null}
+                            </button>
+                          )}
                         </div>
                       </td>
                       <td className="py-2.5 px-3 text-xs text-emerald-200/80">
@@ -2838,6 +2946,15 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                           strength: quickAdjustItem.strength,
                           dosageForm: quickAdjustItem.dosageForm,
                           packSize: quickAdjustItem.packSize,
+                          ...(typeof quickAdjustItem.unitsPerStrip === 'number' && quickAdjustItem.unitsPerStrip > 0
+                            ? { unitsPerStrip: quickAdjustItem.unitsPerStrip }
+                            : {}),
+                          ...(typeof quickAdjustItem.unitsPerBox === 'number' && quickAdjustItem.unitsPerBox > 0
+                            ? { unitsPerBox: quickAdjustItem.unitsPerBox }
+                            : {}),
+                          ...(typeof quickAdjustItem.unitsPerCarton === 'number' && quickAdjustItem.unitsPerCarton > 0
+                            ? { unitsPerCarton: quickAdjustItem.unitsPerCarton }
+                            : {}),
                           purchasePrice: nextPurchasePrice,
                           unitPrice: nextUnitPrice,
                           ...(typeof nextWholesalePrice === 'number' && nextWholesalePrice > 0
@@ -2955,6 +3072,384 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                       : delta > 0
                       ? 'বাড়ানো নিশ্চিত করুন'
                       : 'ঠিক আছে'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Packaging Size Configurator Modal (প্যাক সাইজ, পাতা সাইজ, বক্স সাইজ, কার্টুন সাইজ) */}
+      {packagingEditItem && (() => {
+        const unitLbl = getUnitLabelForForm(packagingEditItem.dosageForm);
+        const stripSize = Math.max(1, parseInt(pkgStripSizeStr, 10) || 1);
+        const boxSize = Math.max(1, parseInt(pkgBoxSizeStr, 10) || 1);
+        const cartonSize = Math.max(1, parseInt(pkgCartonSizeStr, 10) || 1);
+        const stripsInBox = stripSize > 0 ? Number((boxSize / stripSize).toFixed(1)) : 0;
+        const boxesInCarton = boxSize > 0 ? Number((cartonSize / boxSize).toFixed(1)) : 0;
+
+        const applyAutoPackFormat = (nextStrip = stripSize, nextBox = boxSize) => {
+          if (nextBox > nextStrip && nextBox % nextStrip === 0) {
+            const count = nextBox / nextStrip;
+            setPkgPackSizeStr(`${count} × ${nextStrip} (${nextBox} pcs)`);
+          } else {
+            setPkgPackSizeStr(`${nextBox} pcs`);
+          }
+        };
+
+        return (
+          <div
+            className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+            onClick={() => !pkgSaving && setPackagingEditItem(null)}
+          >
+            <div
+              className="bg-[#112620] border border-emerald-800/60 rounded-2xl max-w-lg w-full p-4 sm:p-5 shadow-2xl space-y-4 my-auto"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-emerald-800/50">
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                    <Package className="w-4 h-4 text-[#45EBBE] shrink-0" />
+                    <span>প্যাক, পাতা, বক্স ও কার্টুন সাইজ সেটিংস</span>
+                  </h3>
+                  <p className="text-xs text-emerald-200/85 mt-0.5 truncate">
+                    {packagingEditItem.brandName} · {getShortDosageForm(packagingEditItem.dosageForm)} {packagingEditItem.strength} ({packagingEditItem.companyName})
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={pkgSaving}
+                  onClick={() => setPackagingEditItem(null)}
+                  className="p-1 text-emerald-300/70 hover:text-white rounded cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (pkgSaving) return;
+                  const targetId = packagingEditItem.id;
+                  const cleanPack = pkgPackSizeStr.trim() || packagingEditItem.packSize || '10 × 10 (100 pcs)';
+                  const nextStripPrice =
+                    packagingEditItem.unitPrice > 0
+                      ? Number((packagingEditItem.unitPrice * stripSize).toFixed(2))
+                      : packagingEditItem.stripPrice;
+
+                  setPkgSaving(true);
+                  try {
+                    setRecentlyAdjustedIds((prev) => ({ ...prev, [targetId]: true }));
+                    await onSaveInventoryItem(
+                      {
+                        medicineId: packagingEditItem.medicineId,
+                        brandName: packagingEditItem.brandName,
+                        genericName: packagingEditItem.genericName,
+                        companyName: packagingEditItem.companyName,
+                        strength: packagingEditItem.strength,
+                        dosageForm: packagingEditItem.dosageForm,
+                        packSize: cleanPack,
+                        unitsPerStrip: stripSize,
+                        unitsPerBox: boxSize,
+                        unitsPerCarton: cartonSize,
+                        purchasePrice: packagingEditItem.purchasePrice,
+                        unitPrice: packagingEditItem.unitPrice,
+                        ...(typeof packagingEditItem.wholesalePrice === 'number' && packagingEditItem.wholesalePrice > 0
+                          ? { wholesalePrice: packagingEditItem.wholesalePrice }
+                          : {}),
+                        stripPrice: nextStripPrice,
+                        stockQty: packagingEditItem.stockQty,
+                        minStockLevel: packagingEditItem.minStockLevel,
+                        batchNo: packagingEditItem.batchNo,
+                        expiryDate: packagingEditItem.expiryDate,
+                        shelfLocation: packagingEditItem.shelfLocation,
+                        ...(packagingEditItem.barcode ? { barcode: packagingEditItem.barcode } : {}),
+                      },
+                      packagingEditItem.id.startsWith('inv-') ? undefined : packagingEditItem.id
+                    );
+                    setPackagingEditItem(null);
+                    restoreRowScrollAnchor(targetId, true);
+                  } finally {
+                    setPkgSaving(false);
+                  }
+                }}
+                className="space-y-3.5"
+              >
+                {/* 1. প্যাক সাইজ (Pack Size) */}
+                <div className="p-3 bg-[#0A1915] border border-emerald-800/50 rounded-xl space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-xs font-bold text-[#45EBBE]">
+                      ১. প্যাক সাইজ (Pack Size Label) *
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => applyAutoPackFormat(stripSize, boxSize)}
+                      className="text-[11px] font-semibold text-sky-300 hover:underline cursor-pointer"
+                    >
+                      পাতা × বক্স অনুযায়ী লিখুন
+                    </button>
+                  </div>
+                  <input
+                    type="text"
+                    required
+                    value={pkgPackSizeStr}
+                    onChange={(e) => setPkgPackSizeStr(e.target.value)}
+                    placeholder="যেমন: 10 × 10 (100 pcs) বা 100 ml"
+                    className="w-full px-3 py-2 text-sm font-mono font-bold text-white bg-[#0E241E] border border-emerald-800/60 rounded-lg focus:border-[#24CFA4] focus:outline-none"
+                  />
+                  <div className="flex flex-wrap gap-1.5">
+                    {['10 × 10 (100 pcs)', '10 × 6 (60 pcs)', '5 × 10 (50 pcs)', '3 × 10 (30 pcs)', '100 ml', '60 ml', '1 × 1'].map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setPkgPackSizeStr(preset)}
+                        className={`px-2 py-0.5 text-[11px] font-mono rounded-md border cursor-pointer transition-colors ${
+                          pkgPackSizeStr === preset
+                            ? 'bg-[#24CFA4] text-[#042A21] border-[#24CFA4] font-bold'
+                            : 'bg-[#0E241E] text-emerald-200/80 border-emerald-800/60 hover:border-[#24CFA4]'
+                        }`}
+                      >
+                        {preset}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* 2. পাতা সাইজ (Strip Size) */}
+                <div className="p-3 bg-[#0A1915] border border-emerald-800/50 rounded-xl space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-xs font-bold text-sky-300">
+                      ২. পাতা সাইজ (প্রতি পাতায় {unitLbl} সংখ্যা) *
+                    </label>
+                    <span className="text-[11px] font-mono text-emerald-300/75">
+                      ১ পাতা = {stripSize} {unitLbl}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setPkgStripSizeStr(String(Math.max(1, stripSize - 1)))}
+                      className="px-2.5 py-1.5 bg-[#0E241E] hover:bg-[#153D32] border border-emerald-800/60 rounded-lg text-white cursor-pointer"
+                    >
+                      <Minus className="w-3.5 h-3.5" />
+                    </button>
+                    <input
+                      type="number"
+                      min="1"
+                      required
+                      value={pkgStripSizeStr}
+                      onChange={(e) => setPkgStripSizeStr(e.target.value)}
+                      className="flex-1 px-3 py-1.5 text-center font-mono text-sm font-bold text-white bg-[#0E241E] border border-emerald-800/60 rounded-lg focus:border-sky-400 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setPkgStripSizeStr(String(stripSize + 1))}
+                      className="px-2.5 py-1.5 bg-[#0E241E] hover:bg-[#153D32] border border-emerald-800/60 rounded-lg text-white cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[1, 2, 4, 6, 8, 10, 12, 14, 15, 20].map((v) => (
+                      <button
+                        key={`strip-${v}`}
+                        type="button"
+                        onClick={() => setPkgStripSizeStr(String(v))}
+                        className={`px-2 py-0.5 text-[11px] font-mono rounded-md border cursor-pointer transition-colors ${
+                          stripSize === v
+                            ? 'bg-sky-500 text-white border-sky-500 font-bold'
+                            : 'bg-[#0E241E] text-sky-200/80 border-emerald-800/60 hover:border-sky-400'
+                        }`}
+                      >
+                        {v}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* 3. বক্স সাইজ (Box Size) */}
+                <div className="p-3 bg-[#0A1915] border border-emerald-800/50 rounded-xl space-y-2">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <label className="text-xs font-bold text-amber-300">
+                      ৩. বক্স সাইজ (প্রতি বক্সে মোট {unitLbl} সংখ্যা) *
+                    </label>
+                    <span className="text-[11px] font-mono text-amber-200/80">
+                      ১ বক্স = {stripsInBox} পাতা ({boxSize} {unitLbl})
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setPkgBoxSizeStr(String(Math.max(1, boxSize - stripSize)))}
+                      className="px-2.5 py-1.5 bg-[#0E241E] hover:bg-[#153D32] border border-emerald-800/60 rounded-lg text-white cursor-pointer"
+                      title={`-${stripSize} (১ পাতা)`}
+                    >
+                      <Minus className="w-3.5 h-3.5" />
+                    </button>
+                    <input
+                      type="number"
+                      min="1"
+                      required
+                      value={pkgBoxSizeStr}
+                      onChange={(e) => setPkgBoxSizeStr(e.target.value)}
+                      className="flex-1 px-3 py-1.5 text-center font-mono text-sm font-bold text-white bg-[#0E241E] border border-emerald-800/60 rounded-lg focus:border-amber-400 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setPkgBoxSizeStr(String(boxSize + stripSize))}
+                      className="px-2.5 py-1.5 bg-[#0E241E] hover:bg-[#153D32] border border-emerald-800/60 rounded-lg text-white cursor-pointer"
+                      title={`+${stripSize} (১ পাতা)`}
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[3, 5, 10].map((mult) => {
+                      const val = stripSize * mult;
+                      return (
+                        <button
+                          key={`box-mult-${mult}`}
+                          type="button"
+                          onClick={() => setPkgBoxSizeStr(String(val))}
+                          className={`px-2 py-0.5 text-[11px] font-mono rounded-md border cursor-pointer transition-colors ${
+                            boxSize === val
+                              ? 'bg-amber-500 text-[#042A21] border-amber-500 font-bold'
+                              : 'bg-amber-950/40 text-amber-200 border-amber-800/60 hover:border-amber-400'
+                          }`}
+                        >
+                          {mult} পাতা ({val})
+                        </button>
+                      );
+                    })}
+                    {[12, 24, 30, 50, 60, 100, 200, 500].map((v) => (
+                      <button
+                        key={`box-val-${v}`}
+                        type="button"
+                        onClick={() => setPkgBoxSizeStr(String(v))}
+                        className={`px-2 py-0.5 text-[11px] font-mono rounded-md border cursor-pointer transition-colors ${
+                          boxSize === v
+                            ? 'bg-amber-500 text-[#042A21] border-amber-500 font-bold'
+                            : 'bg-[#0E241E] text-emerald-200/80 border-emerald-800/60 hover:border-amber-400'
+                        }`}
+                      >
+                        {v}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* 4. কার্টুন সাইজ (Carton Size) */}
+                <div className="p-3 bg-[#0A1915] border border-emerald-800/50 rounded-xl space-y-2">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <label className="text-xs font-bold text-purple-300">
+                      ৪. কার্টুন সাইজ (প্রতি কার্টুনে মোট {unitLbl} সংখ্যা) *
+                    </label>
+                    <span className="text-[11px] font-mono text-purple-200/80">
+                      ১ কার্টুন = {boxesInCarton} বক্স ({cartonSize} {unitLbl})
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setPkgCartonSizeStr(String(Math.max(1, cartonSize - boxSize)))}
+                      className="px-2.5 py-1.5 bg-[#0E241E] hover:bg-[#153D32] border border-emerald-800/60 rounded-lg text-white cursor-pointer"
+                      title={`-${boxSize} (১ বক্স)`}
+                    >
+                      <Minus className="w-3.5 h-3.5" />
+                    </button>
+                    <input
+                      type="number"
+                      min="1"
+                      required
+                      value={pkgCartonSizeStr}
+                      onChange={(e) => setPkgCartonSizeStr(e.target.value)}
+                      className="flex-1 px-3 py-1.5 text-center font-mono text-sm font-bold text-white bg-[#0E241E] border border-emerald-800/60 rounded-lg focus:border-purple-400 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setPkgCartonSizeStr(String(cartonSize + boxSize))}
+                      className="px-2.5 py-1.5 bg-[#0E241E] hover:bg-[#153D32] border border-emerald-800/60 rounded-lg text-white cursor-pointer"
+                      title={`+${boxSize} (১ বক্স)`}
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[10, 12, 20, 24].map((mult) => {
+                      const val = boxSize * mult;
+                      return (
+                        <button
+                          key={`ctn-mult-${mult}`}
+                          type="button"
+                          onClick={() => setPkgCartonSizeStr(String(val))}
+                          className={`px-2 py-0.5 text-[11px] font-mono rounded-md border cursor-pointer transition-colors ${
+                            cartonSize === val
+                              ? 'bg-purple-500 text-white border-purple-500 font-bold'
+                              : 'bg-purple-950/40 text-purple-200 border-purple-800/60 hover:border-purple-400'
+                          }`}
+                        >
+                          {mult} বক্স ({val})
+                        </button>
+                      );
+                    })}
+                    {[48, 100, 500, 1000, 1200, 2400].map((v) => (
+                      <button
+                        key={`ctn-val-${v}`}
+                        type="button"
+                        onClick={() => setPkgCartonSizeStr(String(v))}
+                        className={`px-2 py-0.5 text-[11px] font-mono rounded-md border cursor-pointer transition-colors ${
+                          cartonSize === v
+                            ? 'bg-purple-500 text-white border-purple-500 font-bold'
+                            : 'bg-[#0E241E] text-emerald-200/80 border-emerald-800/60 hover:border-purple-400'
+                        }`}
+                      >
+                        {v}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Live Price Breakdown by Strip / Box / Carton */}
+                <div className="p-3 bg-[#0E241E] border border-emerald-800/60 rounded-xl grid grid-cols-3 gap-2 text-center font-mono tabular-nums text-[11px]">
+                  <div>
+                    <div className="text-sky-300 font-bold">১ পাতা ({stripSize} {unitLbl})</div>
+                    <div className="text-white font-bold">বিক্রয়: ৳{(packagingEditItem.unitPrice * stripSize).toFixed(2)}</div>
+                    {canViewCostsAndProfit && (
+                      <div className="text-emerald-300/70">ক্রয়: ৳{(packagingEditItem.purchasePrice * stripSize).toFixed(2)}</div>
+                    )}
+                  </div>
+                  <div>
+                    <div className="text-amber-300 font-bold">১ বক্স ({boxSize} {unitLbl})</div>
+                    <div className="text-white font-bold">বিক্রয়: ৳{(packagingEditItem.unitPrice * boxSize).toFixed(2)}</div>
+                    {canViewCostsAndProfit && (
+                      <div className="text-emerald-300/70">ক্রয়: ৳{(packagingEditItem.purchasePrice * boxSize).toFixed(2)}</div>
+                    )}
+                  </div>
+                  <div>
+                    <div className="text-purple-300 font-bold">১ কার্টুন ({cartonSize} {unitLbl})</div>
+                    <div className="text-white font-bold">বিক্রয়: ৳{(packagingEditItem.unitPrice * cartonSize).toFixed(2)}</div>
+                    {canViewCostsAndProfit && (
+                      <div className="text-emerald-300/70">ক্রয়: ৳{(packagingEditItem.purchasePrice * cartonSize).toFixed(2)}</div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={pkgSaving}
+                    onClick={() => setPackagingEditItem(null)}
+                    className="px-4 py-2 text-xs font-semibold text-emerald-100 bg-[#0E241E] hover:bg-[#153D32] border border-emerald-800/60 rounded-xl cursor-pointer"
+                  >
+                    বাতিল
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={pkgSaving}
+                    className="px-5 py-2 text-xs font-extrabold text-[#042A21] bg-[#24CFA4] hover:bg-[#1EC097] rounded-xl cursor-pointer disabled:opacity-50"
+                  >
+                    {pkgSaving ? 'সংরক্ষণ হচ্ছে...' : 'সাইজ সংরক্ষণ করুন'}
                   </button>
                 </div>
               </form>
