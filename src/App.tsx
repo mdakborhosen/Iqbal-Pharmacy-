@@ -7675,7 +7675,14 @@ export default function App() {
         1200
       );
     }
-    showToast(`${item.brandName}-এর স্টকে +${addQty} পিস যুক্ত হয়েছে!`);
+    const actualDelta = nextQty - item.stockQty;
+    if (actualDelta > 0) {
+      showToast(`${item.brandName}-এর স্টকে +${actualDelta} যোগ হয়েছে (মোট: ${nextQty})`);
+    } else if (actualDelta < 0) {
+      showToast(`${item.brandName}-এর স্টক থেকে ${Math.abs(actualDelta)} কমানো হয়েছে (মোট: ${nextQty})`);
+    } else {
+      showToast(`${item.brandName}-এর স্টক অপরিবর্তিত (${nextQty})`);
+    }
   };
 
   // Direct Quick Sale (সরাসরি বিক্রয় - ইনভয়েস ছাড়া)

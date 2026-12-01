@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Phone,
   MapPin,
@@ -9,6 +9,7 @@ import {
   Stethoscope,
   HeartPulse,
   Activity,
+  Camera,
   CheckCircle2,
   Calendar,
   Send,
@@ -26,6 +27,8 @@ import {
   Megaphone,
   Truck,
   Upload,
+  Eye,
+  RefreshCw,
   Package
 } from 'lucide-react';
 import { doc, onSnapshot } from 'firebase/firestore';
@@ -1578,14 +1581,104 @@ const PublicHomeDeliveryCard: React.FC = () => {
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [createdOrderNo, setCreatedOrderNo] = useState<string | null>(null);
+  const [showRxCameraModal, setShowRxCameraModal] = useState(false);
+  const [rxCameraFacing, setRxCameraFacing] = useState<'environment' | 'user'>('environment');
+  const [rxCameraError, setRxCameraError] = useState<string | null>(null);
+  const [showRxPreviewModal, setShowRxPreviewModal] = useState(false);
+  const rxVideoRef = useRef<HTMLVideoElement | null>(null);
+  const rxStreamRef = useRef<MediaStream | null>(null);
+
+  useEffect(() => {
+    if (!showRxCameraModal) {
+      if (rxStreamRef.current) {
+        rxStreamRef.current.getTracks().forEach((t) => t.stop());
+        rxStreamRef.current = null;
+      }
+      setRxCameraError(null);
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      setRxCameraError(null);
+      if (rxStreamRef.current) {
+        rxStreamRef.current.getTracks().forEach((t) => t.stop());
+        rxStreamRef.current = null;
+      }
+      try {
+        if (!navigator.mediaDevices?.getUserMedia) {
+          setRxCameraError(
+            'সরাসরি ব্রাউজার ক্যামেরা চালু করা যায়নি। নিচের "ফোনের ক্যামেরা অ্যাপ" দিয়ে ছবি তুলুন অথবা গ্যালারি থেকে আপলোড করুন।'
+          );
+          return;
+        }
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: rxCameraFacing, width: { ideal: 1600 }, height: { ideal: 1200 } },
+          audio: false,
+        });
+        if (cancelled) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        rxStreamRef.current = stream;
+        if (rxVideoRef.current) {
+          rxVideoRef.current.srcObject = stream;
+          await rxVideoRef.current.play().catch((err) => {
+            console.warn('Public Rx camera preview warning:', err);
+          });
+        }
+      } catch (err) {
+        console.warn('Public Rx camera init error:', err);
+        setRxCameraError(
+          'ক্যামেরা চালু করা যায়নি। নিচের "ফোনের ক্যামেরা অ্যাপ" বাটনে চাপ দিন অথবা গ্যালারি থেকে আপলোড করুন।'
+        );
+      }
+    })();
+    return () => {
+      cancelled = true;
+      if (rxStreamRef.current) {
+        rxStreamRef.current.getTracks().forEach((t) => t.stop());
+        rxStreamRef.current = null;
+      }
+    };
+  }, [showRxCameraModal, rxCameraFacing]);
+
+  const handleCapturePublicRxPhoto = () => {
+    const video = rxVideoRef.current;
+    if (!video || !video.videoWidth || !video.videoHeight) {
+      setRxCameraError('ক্যামেরা ফ্রেম এখনো প্রস্তুত নয় — অনুগ্রহ করে ১ সেকেন্ড অপেক্ষা করুন।');
+      return;
+    }
+    const maxDim = 1024;
+    const scale = Math.min(1, maxDim / Math.max(video.videoWidth, video.videoHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+    canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      setRxCameraError('ছবি প্রসেস করা যায়নি।');
+      return;
+    }
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    let quality = 0.8;
+    let dataUrl = canvas.toDataURL('image/jpeg', quality);
+    while (dataUrl.length > 390000 && quality > 0.35) {
+      quality -= 0.12;
+      dataUrl = canvas.toDataURL('image/jpeg', quality);
+    }
+    setPrescriptionImageDataUrl(dataUrl);
+    setErrorMsg(null);
+    setShowRxCameraModal(false);
+  };
 
   const handlePhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     setErrorMsg(null);
     try {
       const compressed = await compressPrescriptionPhoto(file);
       setPrescriptionImageDataUrl(compressed);
+      setShowRxCameraModal(false);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'ছবি আপলোড করা যায়নি');
     }
@@ -1733,27 +1826,51 @@ const PublicHomeDeliveryCard: React.FC = () => {
 
             <div className="space-y-3">
               <div>
-                <label className="block text-xs font-semibold text-emerald-100 mb-1">
-                  প্রেসক্রিপশনের ছবি আপলোড (ঐচ্ছিক)
+                <label className="block text-xs font-semibold text-emerald-100 mb-1.5">
+                  প্রেসক্রিপশনের ছবি (সরাসরি তুলুন বা আপলোড করুন · ঐচ্ছিক)
                 </label>
-                <label className="flex items-center justify-center gap-2 w-full px-3.5 py-3 bg-[#0A1915] hover:bg-[#0E241E] border border-dashed border-emerald-700/70 rounded-xl text-xs font-bold text-[#45EBBE] cursor-pointer transition-colors">
-                  <Upload className="w-4 h-4" />
-                  <span>{prescriptionImageDataUrl ? 'অন্য ছবি নির্বাচন করুন' : 'প্রেসক্রিপশন ছবি বাছাই করুন'}</span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={handlePhotoChange}
-                    className="hidden"
-                  />
-                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowRxCameraModal(true)}
+                    className="flex items-center justify-center gap-1.5 px-3 py-3 bg-[#24CFA4] hover:bg-[#1EC097] text-[#042A21] rounded-xl text-xs font-extrabold cursor-pointer transition-colors"
+                  >
+                    <Camera className="w-4 h-4 shrink-0" />
+                    <span>{prescriptionImageDataUrl ? 'আবার ছবি তুলুন' : 'সরাসরি ছবি তুলুন'}</span>
+                  </button>
+                  <label className="flex items-center justify-center gap-1.5 px-3 py-3 bg-[#0A1915] hover:bg-[#0E241E] border border-dashed border-emerald-700/70 rounded-xl text-xs font-bold text-[#45EBBE] cursor-pointer transition-colors">
+                    <Upload className="w-4 h-4 shrink-0" />
+                    <span>{prescriptionImageDataUrl ? 'নতুন আপলোড' : 'ছবি আপলোড করুন'}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handlePhotoChange}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
                 {prescriptionImageDataUrl && (
                   <div className="mt-2 flex items-center gap-2 bg-[#0A1915] p-2 rounded-xl border border-emerald-800/60">
-                    <img
-                      src={prescriptionImageDataUrl}
-                      alt="প্রেসক্রিপশন প্রিভিউ"
-                      className="w-12 h-12 object-cover rounded-lg border border-emerald-800/50"
-                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowRxPreviewModal(true)}
+                      className="rounded-lg overflow-hidden border border-emerald-800/50 cursor-pointer shrink-0"
+                    >
+                      <img
+                        src={prescriptionImageDataUrl}
+                        alt="প্রেসক্রিপশন প্রিভিউ"
+                        className="w-12 h-12 object-cover"
+                      />
+                    </button>
                     <span className="text-[11px] text-emerald-200 flex-1">প্রেসক্রিপশন সংযুক্ত হয়েছে</span>
+                    <button
+                      type="button"
+                      onClick={() => setShowRxPreviewModal(true)}
+                      className="px-2 py-1 text-[11px] font-bold text-[#45EBBE] bg-[#153D32] rounded-lg inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Eye className="w-3 h-3" />
+                      <span>দেখুন</span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => setPrescriptionImageDataUrl('')}
@@ -1791,6 +1908,111 @@ const PublicHomeDeliveryCard: React.FC = () => {
           </button>
         </form>
       </div>
+
+      {showRxCameraModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-xs p-4">
+          <div className="bg-[#112620] text-emerald-50 rounded-2xl shadow-2xl max-w-lg w-full p-4 sm:p-5 space-y-3.5 border border-emerald-800/60">
+            <div className="flex items-center justify-between border-b border-emerald-800/50 pb-2.5">
+              <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                <Camera className="w-4 h-4 text-[#45EBBE]" />
+                <span>প্রেসক্রিপশনের সরাসরি ছবি তুলুন</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowRxCameraModal(false)}
+                className="text-emerald-300/70 hover:text-white p-1 rounded cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            {rxCameraError ? (
+              <div className="p-3 bg-rose-950/60 border border-rose-700/60 rounded-xl text-xs text-rose-100">
+                {rxCameraError}
+              </div>
+            ) : (
+              <div className="relative rounded-xl overflow-hidden bg-black border border-emerald-800/60">
+                <video ref={rxVideoRef} className="w-full h-64 object-cover" playsInline muted />
+                <div className="absolute inset-3 border-2 border-dashed border-[#24CFA4]/60 rounded-lg pointer-events-none" />
+              </div>
+            )}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              {!rxCameraError && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setRxCameraFacing((prev) => (prev === 'environment' ? 'user' : 'environment'))
+                  }
+                  className="px-3 py-2 text-xs font-bold text-emerald-100 bg-[#0A1915] hover:bg-[#153D32] border border-emerald-700/60 rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>ক্যামেরা ঘোরান</span>
+                </button>
+              )}
+              <label className="px-3 py-2 text-xs font-bold text-[#45EBBE] bg-[#0A1915] hover:bg-[#153D32] border border-emerald-700/60 rounded-lg inline-flex items-center gap-1.5 cursor-pointer">
+                <Camera className="w-3.5 h-3.5" />
+                <span>ফোনের ক্যামেরা অ্যাপ</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  onChange={handlePhotoChange}
+                  className="hidden"
+                />
+              </label>
+              <label className="px-3 py-2 text-xs font-bold text-emerald-100 bg-[#0A1915] hover:bg-[#153D32] border border-emerald-700/60 rounded-lg inline-flex items-center gap-1.5 cursor-pointer">
+                <Upload className="w-3.5 h-3.5" />
+                <span>ফাইল আপলোড</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={handlePhotoChange}
+                  className="hidden"
+                />
+              </label>
+              {!rxCameraError && (
+                <button
+                  type="button"
+                  onClick={handleCapturePublicRxPhoto}
+                  className="ml-auto px-4 py-2 text-xs font-extrabold text-[#042A21] bg-[#24CFA4] hover:bg-[#1EC097] rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Camera className="w-4 h-4" />
+                  <span>ছবি তুলুন</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showRxPreviewModal && prescriptionImageDataUrl && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-xs p-4"
+          onClick={() => setShowRxPreviewModal(false)}
+        >
+          <div
+            className="bg-[#112620] border border-emerald-800/60 rounded-2xl max-w-2xl w-full p-4 space-y-3 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-emerald-800/50 pb-2">
+              <h3 className="text-sm font-bold text-white">সংযুক্ত প্রেসক্রিপশন ছবি</h3>
+              <button
+                type="button"
+                onClick={() => setShowRxPreviewModal(false)}
+                className="p-1 text-emerald-300/70 hover:text-white rounded cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="bg-black rounded-xl overflow-hidden flex items-center justify-center max-h-[75vh]">
+              <img
+                src={prescriptionImageDataUrl}
+                alt="প্রেসক্রিপশন"
+                className="max-w-full max-h-[75vh] object-contain"
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

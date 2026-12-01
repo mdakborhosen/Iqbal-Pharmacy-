@@ -11,6 +11,7 @@ import {
   FileSpreadsheet,
   FlaskConical,
   History,
+  Minus,
   Package,
   PackagePlus,
   Pill,
@@ -118,6 +119,18 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   const [saving, setSaving] = useState(false);
   const [medexLiveSearchItems, setMedexLiveSearchItems] = useState<MedicineCatalogItem[]>([]);
   const [medexLiveSearching, setMedexLiveSearching] = useState(false);
+
+  // Quick Stock Increase / Decrease Modal states
+  const [quickAdjustItem, setQuickAdjustItem] = useState<InventoryItem | null>(null);
+  const [quickAdjustMode, setQuickAdjustMode] = useState<'add' | 'sub' | 'set'>('add');
+  const [quickAdjustAmountStr, setQuickAdjustAmountStr] = useState<string>('100');
+  const [quickAdjustSaving, setQuickAdjustSaving] = useState(false);
+
+  const openQuickStockAdjust = (item: InventoryItem) => {
+    setQuickAdjustItem(item);
+    setQuickAdjustMode('add');
+    setQuickAdjustAmountStr('100');
+  };
 
   // Stock Count / Write-off states
   const [countItemId, setCountItemId] = useState<string>(inventory[0]?.id || '');
@@ -1672,13 +1685,16 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                         </div>
                       </td>
                       <td className="py-2.5 px-3 text-right font-mono tabular-nums">
-                        <div
-                          className={`font-bold ${
+                        <button
+                          type="button"
+                          onClick={() => openQuickStockAdjust(item)}
+                          className={`font-bold hover:underline cursor-pointer ${
                             isLow ? 'text-amber-400' : 'text-[#45EBBE]'
                           }`}
+                          title="ক্লিক করে স্টক বাড়ান বা কমান"
                         >
                           {item.stockQty} {unitLbl}
-                        </div>
+                        </button>
                         <div className="text-xs text-emerald-300/55">
                           সতর্কতা সীমা: {item.minStockLevel}
                         </div>
@@ -1697,11 +1713,11 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                         <div className="flex items-center justify-end gap-1.5">
                           <button
                             type="button"
-                            onClick={() => onQuickRestock(item, 100)}
-                            className="px-2 py-1 text-xs font-semibold text-[#45EBBE] bg-[#153D32] hover:bg-[#1B4E40] border border-emerald-700/60 rounded-lg transition-colors flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
-                            title="দ্রুত ১০০ পিস স্টক যোগ করুন"
+                            onClick={() => openQuickStockAdjust(item)}
+                            className="px-2.5 py-1 text-xs font-bold text-[#45EBBE] bg-[#153D32] hover:bg-[#1B4E40] border border-emerald-700/60 rounded-lg transition-colors flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                            title="ক্লিক করে স্টক বাড়ান বা কমান"
                           >
-                            <PackagePlus className="w-3.5 h-3.5" /> +১০০
+                            <PackagePlus className="w-3.5 h-3.5" /> ± স্টক
                           </button>
                           <button
                             type="button"
@@ -2475,6 +2491,249 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
           </div>
         </div>
       )}
+
+      {/* Quick Stock Increase / Decrease Modal */}
+      {quickAdjustItem && (() => {
+        const unitLbl = getUnitLabelForForm(quickAdjustItem.dosageForm);
+        const parsedVal = Math.max(0, Math.floor(Number(quickAdjustAmountStr) || 0));
+        const nextStockPreview =
+          quickAdjustMode === 'add'
+            ? quickAdjustItem.stockQty + parsedVal
+            : quickAdjustMode === 'sub'
+            ? Math.max(0, quickAdjustItem.stockQty - parsedVal)
+            : parsedVal;
+        const delta = nextStockPreview - quickAdjustItem.stockQty;
+
+        return (
+          <div
+            className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+            onClick={() => !quickAdjustSaving && setQuickAdjustItem(null)}
+          >
+            <div
+              className="bg-[#112620] border border-emerald-800/60 rounded-2xl max-w-md w-full p-4 sm:p-5 shadow-2xl space-y-4"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-emerald-800/50">
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                    <PackagePlus className="w-4 h-4 text-[#45EBBE] shrink-0" />
+                    <span>স্টক বাড়ান / কমান</span>
+                  </h3>
+                  <p className="text-xs text-emerald-200/80 mt-0.5 truncate">
+                    {quickAdjustItem.brandName} {quickAdjustItem.strength} · বর্তমান:{' '}
+                    <span className="font-mono font-bold text-[#45EBBE]">
+                      {quickAdjustItem.stockQty} {unitLbl}
+                    </span>
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={quickAdjustSaving}
+                  onClick={() => setQuickAdjustItem(null)}
+                  className="p-1 text-emerald-300/70 hover:text-white rounded cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Mode Selector */}
+              <div className="grid grid-cols-3 gap-1.5 bg-[#0A1915] p-1 rounded-xl border border-emerald-800/50 text-xs">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuickAdjustMode('add');
+                    if (quickAdjustMode === 'set') setQuickAdjustAmountStr('100');
+                  }}
+                  className={`py-2 px-2 rounded-lg font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors ${
+                    quickAdjustMode === 'add'
+                      ? 'bg-[#24CFA4] text-[#042A21]'
+                      : 'text-emerald-200/80 hover:text-white'
+                  }`}
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>বাড়ান (+)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuickAdjustMode('sub');
+                    if (quickAdjustMode === 'set') setQuickAdjustAmountStr('10');
+                  }}
+                  className={`py-2 px-2 rounded-lg font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors ${
+                    quickAdjustMode === 'sub'
+                      ? 'bg-rose-500 text-white'
+                      : 'text-rose-200/80 hover:text-white'
+                  }`}
+                >
+                  <Minus className="w-3.5 h-3.5" />
+                  <span>কমান (-)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuickAdjustMode('set');
+                    setQuickAdjustAmountStr(String(quickAdjustItem.stockQty));
+                  }}
+                  className={`py-2 px-2 rounded-lg font-bold cursor-pointer transition-colors ${
+                    quickAdjustMode === 'set'
+                      ? 'bg-sky-500 text-white'
+                      : 'text-sky-200/80 hover:text-white'
+                  }`}
+                >
+                  মোট সেট
+                </button>
+              </div>
+
+              {/* Quick Presets for Increase & Decrease */}
+              <div className="space-y-2">
+                <div className="grid grid-cols-4 gap-1.5">
+                  {[1, 10, 50, 100].map((val) => (
+                    <button
+                      key={`add-${val}`}
+                      type="button"
+                      onClick={() => {
+                        setQuickAdjustMode('add');
+                        setQuickAdjustAmountStr(String(val));
+                      }}
+                      className={`py-1.5 text-xs font-mono font-bold rounded-lg border cursor-pointer transition-colors ${
+                        quickAdjustMode === 'add' && quickAdjustAmountStr === String(val)
+                          ? 'bg-[#24CFA4] text-[#042A21] border-[#24CFA4]'
+                          : 'bg-[#0E241E] hover:bg-[#153D32] text-[#45EBBE] border-emerald-700/60'
+                      }`}
+                    >
+                      +{val}
+                    </button>
+                  ))}
+                </div>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {[1, 10, 50, 100].map((val) => (
+                    <button
+                      key={`sub-${val}`}
+                      type="button"
+                      onClick={() => {
+                        setQuickAdjustMode('sub');
+                        setQuickAdjustAmountStr(String(val));
+                      }}
+                      className={`py-1.5 text-xs font-mono font-bold rounded-lg border cursor-pointer transition-colors ${
+                        quickAdjustMode === 'sub' && quickAdjustAmountStr === String(val)
+                          ? 'bg-rose-500 text-white border-rose-500'
+                          : 'bg-rose-950/40 hover:bg-rose-950/70 text-rose-300 border-rose-800/60'
+                      }`}
+                    >
+                      -{val}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Amount Input + Stepper */}
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (quickAdjustSaving) return;
+                  if (delta === 0) {
+                    setQuickAdjustItem(null);
+                    return;
+                  }
+                  setQuickAdjustSaving(true);
+                  try {
+                    await onQuickRestock(quickAdjustItem, delta);
+                    setQuickAdjustItem(null);
+                  } finally {
+                    setQuickAdjustSaving(false);
+                  }
+                }}
+                className="space-y-3"
+              >
+                <div>
+                  <label className="block text-xs font-semibold text-emerald-200 mb-1">
+                    {quickAdjustMode === 'add'
+                      ? `কত ${unitLbl} যোগ করবেন?`
+                      : quickAdjustMode === 'sub'
+                      ? `কত ${unitLbl} কমাবেন?`
+                      : `নতুন মোট স্টক (${unitLbl})`}
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setQuickAdjustAmountStr(String(Math.max(0, parsedVal - 1)))
+                      }
+                      className="px-3 py-2 bg-[#0A1915] hover:bg-[#153D32] border border-emerald-800/60 rounded-lg text-white cursor-pointer"
+                    >
+                      <Minus className="w-4 h-4" />
+                    </button>
+                    <input
+                      type="number"
+                      min="0"
+                      step="1"
+                      autoFocus
+                      value={quickAdjustAmountStr}
+                      onChange={(e) => setQuickAdjustAmountStr(e.target.value)}
+                      className="flex-1 px-3 py-2 text-center font-mono text-base font-bold text-white bg-[#0A1915] border border-emerald-800/60 rounded-lg focus:border-[#24CFA4] focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setQuickAdjustAmountStr(String(parsedVal + 1))
+                      }
+                      className="px-3 py-2 bg-[#0A1915] hover:bg-[#153D32] border border-emerald-800/60 rounded-lg text-white cursor-pointer"
+                    >
+                      <Plus className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Live Calculation Summary */}
+                <div className="p-3 bg-[#0A1915] border border-emerald-800/60 rounded-xl flex items-center justify-between text-xs font-mono tabular-nums">
+                  <span className="text-emerald-200/80">
+                    {quickAdjustItem.stockQty} {delta >= 0 ? `+ ${delta}` : `- ${Math.abs(delta)}`}
+                  </span>
+                  <span
+                    className={`text-sm font-extrabold ${
+                      delta > 0
+                        ? 'text-[#45EBBE]'
+                        : delta < 0
+                        ? 'text-rose-400'
+                        : 'text-emerald-200'
+                    }`}
+                  >
+                    নতুন স্টক: {nextStockPreview} {unitLbl}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={quickAdjustSaving}
+                    onClick={() => setQuickAdjustItem(null)}
+                    className="px-4 py-2 text-xs font-semibold text-emerald-100 bg-[#0E241E] hover:bg-[#153D32] border border-emerald-800/60 rounded-xl cursor-pointer"
+                  >
+                    বাতিল
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={quickAdjustSaving}
+                    className={`px-5 py-2 text-xs font-extrabold rounded-xl cursor-pointer disabled:opacity-50 ${
+                      delta < 0
+                        ? 'bg-rose-500 hover:bg-rose-400 text-white'
+                        : 'bg-[#24CFA4] hover:bg-[#1EC097] text-[#042A21]'
+                    }`}
+                  >
+                    {quickAdjustSaving
+                      ? 'আপডেট হচ্ছে...'
+                      : delta < 0
+                      ? 'স্টক কমান নিশ্চিত করুন'
+                      : delta > 0
+                      ? 'স্টক বাড়ান নিশ্চিত করুন'
+                      : 'ঠিক আছে'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

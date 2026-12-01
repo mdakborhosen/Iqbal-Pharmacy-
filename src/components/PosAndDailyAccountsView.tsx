@@ -14,6 +14,7 @@ import {
   CreditCard,
   Edit3,
   ExternalLink,
+  Eye,
   FileText,
   Folder,
   FolderOpen,
@@ -596,6 +597,7 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
   // Safety, Rx Image, Loyalty & Sales Return Modal states
   const [isPregnantOrLactating, setIsPregnantOrLactating] = useState<boolean>(false);
   const [prescriptionImageDataUrl, setPrescriptionImageDataUrl] = useState<string>('');
+  const [previewRxPhotoUrl, setPreviewRxPhotoUrl] = useState<string | null>(null);
   const [loyaltyPointsToRedeem, setLoyaltyPointsToRedeem] = useState<number>(0);
   const [paymentRefTxId, setPaymentRefTxId] = useState<string>('');
   const [patientWeightKg, setPatientWeightKg] = useState<number | undefined>(undefined);
@@ -807,6 +809,7 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
       if (editingInvoiceTx.dentalClinical) {
         setDentalFindings((prev) => ({ ...prev, ...editingInvoiceTx.dentalClinical }));
       }
+      setPrescriptionImageDataUrl(editingInvoiceTx.prescriptionImageDataUrl || '');
     } else if (editingInvoiceTx.txType === 'purchase') {
       setEntryTab('purchase_entry');
       setPurInvoiceNo(editingInvoiceTx.invoiceNo);
@@ -3527,6 +3530,17 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                               দাম ছাড়া
                             </button>
                           )}
+                          {tx.prescriptionImageDataUrl && (
+                            <button
+                              type="button"
+                              onClick={() => setPreviewRxPhotoUrl(tx.prescriptionImageDataUrl || null)}
+                              className="px-2 py-1 text-xs font-semibold text-emerald-100 bg-[#153D32] hover:bg-[#1B4E40] border border-emerald-600/70 rounded transition-colors inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                              title="সংযুক্ত প্রেসক্রিপশনের ছবি দেখুন"
+                            >
+                              <Camera className="w-3.5 h-3.5 text-[#45EBBE]" />
+                              Rx ছবি
+                            </button>
+                          )}
                           {(tx.txType === 'purchase' || tx.txType === 'sale') && (
                             <a
                               href={getWhatsAppShareHref(
@@ -3879,6 +3893,16 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
             )}
 
             <div className="flex items-center gap-2">
+              {previewInvoice.prescriptionImageDataUrl && (
+                <button
+                  type="button"
+                  onClick={() => setPreviewRxPhotoUrl(previewInvoice.prescriptionImageDataUrl || null)}
+                  className="px-3 py-1 text-xs font-bold text-teal-900 bg-teal-50 hover:bg-teal-100 border border-teal-300 rounded-md flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                  <span>প্রেসক্রিপশন ছবি</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -5571,6 +5595,49 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
           </div>
         );
       })()}
+
+      {/* Prescription Image Lightbox Modal */}
+      {previewRxPhotoUrl && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/85 backdrop-blur-xs p-4 print:hidden"
+          onClick={() => setPreviewRxPhotoUrl(null)}
+        >
+          <div
+            className="bg-[#112620] border border-emerald-800/60 rounded-2xl max-w-3xl w-full p-4 space-y-3 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-emerald-800/50 pb-2">
+              <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                <Camera className="w-4 h-4 text-[#45EBBE]" />
+                <span>সংযুক্ত প্রেসক্রিপশন ছবি</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setPreviewRxPhotoUrl(null)}
+                className="p-1 text-emerald-300/70 hover:text-white rounded cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="bg-black rounded-xl overflow-hidden flex items-center justify-center max-h-[75vh]">
+              <img
+                src={previewRxPhotoUrl}
+                alt="প্রেসক্রিপশন"
+                className="max-w-full max-h-[75vh] object-contain"
+              />
+            </div>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setPreviewRxPhotoUrl(null)}
+                className="px-4 py-1.5 text-xs font-bold bg-[#24CFA4] text-[#042A21] rounded-lg cursor-pointer"
+              >
+                বন্ধ করুন
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
