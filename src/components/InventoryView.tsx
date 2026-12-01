@@ -120,8 +120,9 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   const [medexLiveSearchItems, setMedexLiveSearchItems] = useState<MedicineCatalogItem[]>([]);
   const [medexLiveSearching, setMedexLiveSearching] = useState(false);
 
-  // Quick Stock Increase / Decrease Modal states & exact row scroll-position anchor
+  // Quick Stock & Price Increase / Decrease Modal states & exact row scroll-position anchor
   const [quickAdjustItem, setQuickAdjustItem] = useState<InventoryItem | null>(null);
+  const [quickAdjustField, setQuickAdjustField] = useState<'stockQty' | 'purchasePrice' | 'unitPrice'>('stockQty');
   const [quickAdjustMode, setQuickAdjustMode] = useState<'add' | 'sub' | 'set'>('add');
   const [quickAdjustAmountStr, setQuickAdjustAmountStr] = useState<string>('100');
   const [quickAdjustSaving, setQuickAdjustSaving] = useState(false);
@@ -183,11 +184,27 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     }
   };
 
-  const openQuickStockAdjust = (item: InventoryItem) => {
+  const switchQuickAdjustField = (
+    item: InventoryItem,
+    field: 'stockQty' | 'purchasePrice' | 'unitPrice'
+  ) => {
+    setQuickAdjustField(field);
+    setQuickAdjustMode('add');
+    setQuickAdjustAmountStr(field === 'stockQty' ? '10' : '1');
+    if (!quickAdjustItem || quickAdjustItem.id !== item.id) {
+      setQuickAdjustItem(item);
+    }
+  };
+
+  const openQuickFieldAdjust = (
+    item: InventoryItem,
+    field: 'stockQty' | 'purchasePrice' | 'unitPrice' = 'stockQty'
+  ) => {
     captureRowScrollAnchor(item.id);
     setQuickAdjustItem(item);
+    setQuickAdjustField(field);
     setQuickAdjustMode('add');
-    setQuickAdjustAmountStr('100');
+    setQuickAdjustAmountStr(field === 'stockQty' ? '100' : '1');
   };
 
   // Stock Count / Write-off states
@@ -1746,12 +1763,26 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                       </td>
                       {canViewCostsAndProfit && (
                         <td className="py-2.5 px-3 text-right font-mono tabular-nums">
-                          <div className="font-bold text-sky-300">৳{item.purchasePrice.toFixed(2)}</div>
+                          <button
+                            type="button"
+                            onClick={() => openQuickFieldAdjust(item, 'purchasePrice')}
+                            className="font-bold text-sky-300 hover:underline cursor-pointer"
+                            title="ক্লিক করে ক্রয় মূল্য বাড়ান বা কমান"
+                          >
+                            ৳{item.purchasePrice.toFixed(2)}
+                          </button>
                           <div className="text-[10px] text-emerald-300/65">ক্রয় / প্রতি {unitLbl}</div>
                         </td>
                       )}
                       <td className="py-2.5 px-3 text-right font-mono tabular-nums">
-                        <div className="font-bold text-[#45EBBE]">৳{item.unitPrice.toFixed(2)}</div>
+                        <button
+                          type="button"
+                          onClick={() => openQuickFieldAdjust(item, 'unitPrice')}
+                          className="font-bold text-[#45EBBE] hover:underline cursor-pointer"
+                          title="ক্লিক করে বিক্রয় মূল্য বাড়ান বা কমান"
+                        >
+                          ৳{item.unitPrice.toFixed(2)}
+                        </button>
                         <div className="text-[11px] text-emerald-300/65">
                           {unitLbl === 'পিস' || unitLbl === 'সাপোজিটরি' || unitLbl === 'স্যাচেট'
                             ? `পাতা/বক্স: ৳${item.stripPrice.toFixed(2)}`
@@ -1761,7 +1792,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                       <td className="py-2.5 px-3 text-right font-mono tabular-nums">
                         <button
                           type="button"
-                          onClick={() => openQuickStockAdjust(item)}
+                          onClick={() => openQuickFieldAdjust(item, 'stockQty')}
                           className={`font-bold hover:underline cursor-pointer ${
                             isLow ? 'text-amber-400' : 'text-[#45EBBE]'
                           }`}
@@ -1787,7 +1818,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                         <div className="flex items-center justify-end gap-1.5">
                           <button
                             type="button"
-                            onClick={() => openQuickStockAdjust(item)}
+                            onClick={() => openQuickFieldAdjust(item, 'stockQty')}
                             className="px-2.5 py-1 text-xs font-bold text-[#45EBBE] bg-[#153D32] hover:bg-[#1B4E40] border border-emerald-700/60 rounded-lg transition-colors flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
                             title="ক্লিক করে স্টক বাড়ান বা কমান"
                           >
@@ -2566,17 +2597,43 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         </div>
       )}
 
-      {/* Quick Stock Increase / Decrease Modal */}
+      {/* Quick Stock / Purchase Price / Selling Price Increase & Decrease Modal */}
       {quickAdjustItem && (() => {
         const unitLbl = getUnitLabelForForm(quickAdjustItem.dosageForm);
-        const parsedVal = Math.max(0, Math.floor(Number(quickAdjustAmountStr) || 0));
-        const nextStockPreview =
+        const isStockField = quickAdjustField === 'stockQty';
+        const isPurchaseField = quickAdjustField === 'purchasePrice';
+        const fieldTitle = isStockField
+          ? 'স্টক বাড়ান / কমান'
+          : isPurchaseField
+          ? 'ক্রয় মূল্য বাড়ান / কমান'
+          : 'বিক্রয় মূল্য (MRP) বাড়ান / কমান';
+
+        const currentVal = isStockField
+          ? quickAdjustItem.stockQty
+          : isPurchaseField
+          ? quickAdjustItem.purchasePrice
+          : quickAdjustItem.unitPrice;
+
+        const rawParsed = Math.max(0, parseFloat(quickAdjustAmountStr) || 0);
+        const parsedVal = isStockField ? Math.floor(rawParsed) : Number(rawParsed.toFixed(2));
+
+        const nextPreviewRaw =
           quickAdjustMode === 'add'
-            ? quickAdjustItem.stockQty + parsedVal
+            ? currentVal + parsedVal
             : quickAdjustMode === 'sub'
-            ? Math.max(0, quickAdjustItem.stockQty - parsedVal)
+            ? Math.max(0, currentVal - parsedVal)
             : parsedVal;
-        const delta = nextStockPreview - quickAdjustItem.stockQty;
+
+        const nextVal = isStockField
+          ? Math.max(0, Math.round(nextPreviewRaw))
+          : Number(Math.max(0, nextPreviewRaw).toFixed(2));
+        const delta = isStockField
+          ? nextVal - currentVal
+          : Number((nextVal - currentVal).toFixed(2));
+
+        const presetValues = isStockField ? [1, 10, 50, 100] : [0.5, 1, 5, 10];
+        const formatVal = (val: number) =>
+          isStockField ? `${val} ${unitLbl}` : `৳${val.toFixed(2)}`;
 
         return (
           <div
@@ -2584,19 +2641,19 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
             onClick={() => !quickAdjustSaving && setQuickAdjustItem(null)}
           >
             <div
-              className="bg-[#112620] border border-emerald-800/60 rounded-2xl max-w-md w-full p-4 sm:p-5 shadow-2xl space-y-4"
+              className="bg-[#112620] border border-emerald-800/60 rounded-2xl max-w-md w-full p-4 sm:p-5 shadow-2xl space-y-3.5"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-emerald-800/50">
                 <div className="min-w-0">
                   <h3 className="text-sm font-bold text-white flex items-center gap-2">
                     <PackagePlus className="w-4 h-4 text-[#45EBBE] shrink-0" />
-                    <span>স্টক বাড়ান / কমান</span>
+                    <span>{fieldTitle}</span>
                   </h3>
                   <p className="text-xs text-emerald-200/80 mt-0.5 truncate">
                     {quickAdjustItem.brandName} {quickAdjustItem.strength} · বর্তমান:{' '}
                     <span className="font-mono font-bold text-[#45EBBE]">
-                      {quickAdjustItem.stockQty} {unitLbl}
+                      {formatVal(currentVal)}
                     </span>
                   </p>
                 </div>
@@ -2610,13 +2667,52 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                 </button>
               </div>
 
+              {/* Field Switcher Tabs */}
+              <div className="grid grid-cols-3 gap-1 bg-[#0A1915] p-1 rounded-xl border border-emerald-800/50 text-[11px]">
+                {canViewCostsAndProfit && (
+                  <button
+                    type="button"
+                    onClick={() => switchQuickAdjustField(quickAdjustItem, 'purchasePrice')}
+                    className={`py-1.5 px-2 rounded-lg font-bold cursor-pointer transition-colors ${
+                      quickAdjustField === 'purchasePrice'
+                        ? 'bg-sky-600 text-white'
+                        : 'text-sky-200/80 hover:text-white'
+                    }`}
+                  >
+                    ক্রয় মূল্য
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => switchQuickAdjustField(quickAdjustItem, 'unitPrice')}
+                  className={`py-1.5 px-2 rounded-lg font-bold cursor-pointer transition-colors ${
+                    quickAdjustField === 'unitPrice'
+                      ? 'bg-[#24CFA4] text-[#042A21]'
+                      : 'text-emerald-200/80 hover:text-white'
+                  } ${!canViewCostsAndProfit ? 'col-span-2' : ''}`}
+                >
+                  বিক্রয় MRP
+                </button>
+                <button
+                  type="button"
+                  onClick={() => switchQuickAdjustField(quickAdjustItem, 'stockQty')}
+                  className={`py-1.5 px-2 rounded-lg font-bold cursor-pointer transition-colors ${
+                    quickAdjustField === 'stockQty'
+                      ? 'bg-amber-500 text-[#042A21]'
+                      : 'text-amber-200/80 hover:text-white'
+                  }`}
+                >
+                  স্টক
+                </button>
+              </div>
+
               {/* Mode Selector */}
               <div className="grid grid-cols-3 gap-1.5 bg-[#0A1915] p-1 rounded-xl border border-emerald-800/50 text-xs">
                 <button
                   type="button"
                   onClick={() => {
                     setQuickAdjustMode('add');
-                    if (quickAdjustMode === 'set') setQuickAdjustAmountStr('100');
+                    if (quickAdjustMode === 'set') setQuickAdjustAmountStr(isStockField ? '100' : '1');
                   }}
                   className={`py-2 px-2 rounded-lg font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors ${
                     quickAdjustMode === 'add'
@@ -2631,7 +2727,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                   type="button"
                   onClick={() => {
                     setQuickAdjustMode('sub');
-                    if (quickAdjustMode === 'set') setQuickAdjustAmountStr('10');
+                    if (quickAdjustMode === 'set') setQuickAdjustAmountStr(isStockField ? '10' : '1');
                   }}
                   className={`py-2 px-2 rounded-lg font-bold flex items-center justify-center gap-1 cursor-pointer transition-colors ${
                     quickAdjustMode === 'sub'
@@ -2646,7 +2742,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                   type="button"
                   onClick={() => {
                     setQuickAdjustMode('set');
-                    setQuickAdjustAmountStr(String(quickAdjustItem.stockQty));
+                    setQuickAdjustAmountStr(isStockField ? String(currentVal) : currentVal.toFixed(2));
                   }}
                   className={`py-2 px-2 rounded-lg font-bold cursor-pointer transition-colors ${
                     quickAdjustMode === 'set'
@@ -2661,7 +2757,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               {/* Quick Presets for Increase & Decrease */}
               <div className="space-y-2">
                 <div className="grid grid-cols-4 gap-1.5">
-                  {[1, 10, 50, 100].map((val) => (
+                  {presetValues.map((val) => (
                     <button
                       key={`add-${val}`}
                       type="button"
@@ -2675,12 +2771,12 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                           : 'bg-[#0E241E] hover:bg-[#153D32] text-[#45EBBE] border-emerald-700/60'
                       }`}
                     >
-                      +{val}
+                      +{isStockField ? val : `৳${val}`}
                     </button>
                   ))}
                 </div>
                 <div className="grid grid-cols-4 gap-1.5">
-                  {[1, 10, 50, 100].map((val) => (
+                  {presetValues.map((val) => (
                     <button
                       key={`sub-${val}`}
                       type="button"
@@ -2694,7 +2790,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                           : 'bg-rose-950/40 hover:bg-rose-950/70 text-rose-300 border-rose-800/60'
                       }`}
                     >
-                      -{val}
+                      -{isStockField ? val : `৳${val}`}
                     </button>
                   ))}
                 </div>
@@ -2714,7 +2810,50 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                   setQuickAdjustSaving(true);
                   try {
                     setRecentlyAdjustedIds((prev) => ({ ...prev, [targetId]: true }));
-                    await onQuickRestock(quickAdjustItem, delta);
+                    if (isStockField) {
+                      await onQuickRestock(quickAdjustItem, delta);
+                    } else {
+                      const nextPurchasePrice = isPurchaseField ? nextVal : quickAdjustItem.purchasePrice;
+                      const nextUnitPrice = !isPurchaseField ? nextVal : quickAdjustItem.unitPrice;
+                      let nextStripPrice = quickAdjustItem.stripPrice;
+                      let nextWholesalePrice = quickAdjustItem.wholesalePrice;
+                      if (!isPurchaseField) {
+                        if (quickAdjustItem.unitPrice > 0 && quickAdjustItem.stripPrice > 0) {
+                          const stripRatio = quickAdjustItem.stripPrice / quickAdjustItem.unitPrice;
+                          nextStripPrice = Number((nextUnitPrice * stripRatio).toFixed(2));
+                        } else {
+                          nextStripPrice = nextUnitPrice;
+                        }
+                        if (quickAdjustItem.unitPrice > 0 && typeof quickAdjustItem.wholesalePrice === 'number' && quickAdjustItem.wholesalePrice > 0) {
+                          const wsRatio = quickAdjustItem.wholesalePrice / quickAdjustItem.unitPrice;
+                          nextWholesalePrice = Number((nextUnitPrice * wsRatio).toFixed(2));
+                        }
+                      }
+                      await onSaveInventoryItem(
+                        {
+                          medicineId: quickAdjustItem.medicineId,
+                          brandName: quickAdjustItem.brandName,
+                          genericName: quickAdjustItem.genericName,
+                          companyName: quickAdjustItem.companyName,
+                          strength: quickAdjustItem.strength,
+                          dosageForm: quickAdjustItem.dosageForm,
+                          packSize: quickAdjustItem.packSize,
+                          purchasePrice: nextPurchasePrice,
+                          unitPrice: nextUnitPrice,
+                          ...(typeof nextWholesalePrice === 'number' && nextWholesalePrice > 0
+                            ? { wholesalePrice: nextWholesalePrice }
+                            : {}),
+                          stripPrice: nextStripPrice,
+                          stockQty: quickAdjustItem.stockQty,
+                          minStockLevel: quickAdjustItem.minStockLevel,
+                          batchNo: quickAdjustItem.batchNo,
+                          expiryDate: quickAdjustItem.expiryDate,
+                          shelfLocation: quickAdjustItem.shelfLocation,
+                          ...(quickAdjustItem.barcode ? { barcode: quickAdjustItem.barcode } : {}),
+                        },
+                        quickAdjustItem.id.startsWith('inv-') ? undefined : quickAdjustItem.id
+                      );
+                    }
                     setQuickAdjustItem(null);
                     restoreRowScrollAnchor(targetId, true);
                   } finally {
@@ -2725,18 +2864,26 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               >
                 <div>
                   <label className="block text-xs font-semibold text-emerald-200 mb-1">
-                    {quickAdjustMode === 'add'
-                      ? `কত ${unitLbl} যোগ করবেন?`
+                    {isStockField
+                      ? quickAdjustMode === 'add'
+                        ? `কত ${unitLbl} যোগ করবেন?`
+                        : quickAdjustMode === 'sub'
+                        ? `কত ${unitLbl} কমাবেন?`
+                        : `নতুন মোট স্টক (${unitLbl})`
+                      : quickAdjustMode === 'add'
+                      ? 'কত টাকা (৳) বাড়াবেন?'
                       : quickAdjustMode === 'sub'
-                      ? `কত ${unitLbl} কমাবেন?`
-                      : `নতুন মোট স্টক (${unitLbl})`}
+                      ? 'কত টাকা (৳) কমাবেন?'
+                      : `নতুন ${isPurchaseField ? 'ক্রয় মূল্য' : 'বিক্রয় MRP'} (৳)`}
                   </label>
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() =>
-                        setQuickAdjustAmountStr(String(Math.max(0, parsedVal - 1)))
-                      }
+                      onClick={() => {
+                        const step = 1;
+                        const nextInput = Math.max(0, parsedVal - step);
+                        setQuickAdjustAmountStr(isStockField ? String(nextInput) : String(Number(nextInput.toFixed(2))));
+                      }}
                       className="px-3 py-2 bg-[#0A1915] hover:bg-[#153D32] border border-emerald-800/60 rounded-lg text-white cursor-pointer"
                     >
                       <Minus className="w-4 h-4" />
@@ -2744,16 +2891,18 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                     <input
                       type="number"
                       min="0"
-                      step="1"
+                      step={isStockField ? '1' : 'any'}
                       value={quickAdjustAmountStr}
                       onChange={(e) => setQuickAdjustAmountStr(e.target.value)}
                       className="flex-1 px-3 py-2 text-center font-mono text-base font-bold text-white bg-[#0A1915] border border-emerald-800/60 rounded-lg focus:border-[#24CFA4] focus:outline-none"
                     />
                     <button
                       type="button"
-                      onClick={() =>
-                        setQuickAdjustAmountStr(String(parsedVal + 1))
-                      }
+                      onClick={() => {
+                        const step = 1;
+                        const nextInput = parsedVal + step;
+                        setQuickAdjustAmountStr(isStockField ? String(nextInput) : String(Number(nextInput.toFixed(2))));
+                      }}
                       className="px-3 py-2 bg-[#0A1915] hover:bg-[#153D32] border border-emerald-800/60 rounded-lg text-white cursor-pointer"
                     >
                       <Plus className="w-4 h-4" />
@@ -2764,7 +2913,9 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                 {/* Live Calculation Summary */}
                 <div className="p-3 bg-[#0A1915] border border-emerald-800/60 rounded-xl flex items-center justify-between text-xs font-mono tabular-nums">
                   <span className="text-emerald-200/80">
-                    {quickAdjustItem.stockQty} {delta >= 0 ? `+ ${delta}` : `- ${Math.abs(delta)}`}
+                    {isStockField
+                      ? `${currentVal} ${delta >= 0 ? `+ ${delta}` : `- ${Math.abs(delta)}`}`
+                      : `৳${currentVal.toFixed(2)} ${delta >= 0 ? `+ ৳${delta.toFixed(2)}` : `- ৳${Math.abs(delta).toFixed(2)}`}`}
                   </span>
                   <span
                     className={`text-sm font-extrabold ${
@@ -2775,7 +2926,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                         : 'text-emerald-200'
                     }`}
                   >
-                    নতুন স্টক: {nextStockPreview} {unitLbl}
+                    নতুন {isStockField ? 'স্টক' : 'মূল্য'}: {formatVal(nextVal)}
                   </span>
                 </div>
 
@@ -2800,9 +2951,9 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                     {quickAdjustSaving
                       ? 'আপডেট হচ্ছে...'
                       : delta < 0
-                      ? 'স্টক কমান নিশ্চিত করুন'
+                      ? 'কমানো নিশ্চিত করুন'
                       : delta > 0
-                      ? 'স্টক বাড়ান নিশ্চিত করুন'
+                      ? 'বাড়ানো নিশ্চিত করুন'
                       : 'ঠিক আছে'}
                   </button>
                 </div>
