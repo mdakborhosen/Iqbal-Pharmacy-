@@ -5867,6 +5867,34 @@ export function resolveCanonicalMedicineCompany(params: {
   return 'Custom / General';
 }
 
+export function matchesCompanyName(
+  medCompanyName: string | undefined,
+  selectedCompany: string | undefined
+): boolean {
+  if (!selectedCompany || selectedCompany === 'সকল কোম্পানি' || selectedCompany === 'All Companies') {
+    return true;
+  }
+  if (!medCompanyName) return false;
+
+  const normalize = (s: string) =>
+    s
+      .toLowerCase()
+      .replace(/\s*(plc|ltd|limited|\(pvt\.\)|pvt|\(sk\+f\)|operations|\(bangladesh\))\s*/gi, '')
+      .replace(/[^a-z0-9\u0980-\u09ff]/g, '');
+
+  const nSelected = normalize(selectedCompany);
+  const nMed = normalize(medCompanyName);
+
+  if (!nSelected || !nMed) {
+    return medCompanyName.trim().toLowerCase() === selectedCompany.trim().toLowerCase();
+  }
+  if (nSelected === nMed) return true;
+  if (nSelected.length >= 3 && nMed.includes(nSelected)) return true;
+  if (nMed.length >= 3 && nSelected.includes(nMed)) return true;
+
+  return false;
+}
+
 export interface ParsedInvoiceItem {
   serial: number;
   formPrefix: string;

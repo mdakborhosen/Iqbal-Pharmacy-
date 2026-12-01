@@ -48,6 +48,7 @@ interface MonthlyReportModalProps {
   shopProfile?: ShopProfile;
   initialMonth?: string; // YYYY-MM
   canViewCostsAndProfit?: boolean;
+  onSelectInvoice?: (tx: Transaction) => void;
 }
 
 // Helper to format English YYYY-MM to Bengali Month Name
@@ -81,6 +82,7 @@ export const MonthlyReportModal: React.FC<MonthlyReportModalProps> = ({
   shopProfile,
   initialMonth,
   canViewCostsAndProfit = true,
+  onSelectInvoice,
 }) => {
   // Current month in YYYY-MM
   const currentYm = useMemo(() => {
@@ -776,7 +778,18 @@ export const MonthlyReportModal: React.FC<MonthlyReportModalProps> = ({
                         return (
                         <tr key={tx.id || tx.invoiceNo} className="hover:bg-slate-50">
                           <td className="p-2 sm:p-2.5 font-bold text-slate-900">
-                            {tx.invoiceNo || 'INV-01'}
+                            {onSelectInvoice ? (
+                              <button
+                                type="button"
+                                onClick={() => onSelectInvoice(tx)}
+                                className="hover:text-teal-700 hover:underline cursor-pointer text-left"
+                                title="ক্লিক করে ইনভয়েসটি দেখুন"
+                              >
+                                {tx.invoiceNo || 'INV-01'}
+                              </button>
+                            ) : (
+                              tx.invoiceNo || 'INV-01'
+                            )}
                           </td>
                           <td className="p-2 sm:p-2.5 text-slate-600 font-sans text-[11px]">
                             {tx.dateStr} {tx.timeStr || ''}
@@ -815,7 +828,27 @@ export const MonthlyReportModal: React.FC<MonthlyReportModalProps> = ({
                             <div>{(tx.dueAmount || 0) > 0 ? `৳${tx.dueAmount?.toFixed(0)}` : '-'}</div>
                             {tx.reconciledIntoInvoiceNo && (
                               <div className="text-[9.5px] font-sans font-bold text-indigo-700 mt-0.5">
-                                সমন্বয় করা হয়েছে {tx.reconciledIntoInvoiceNo} নাম্বার ইনভয়েস এ
+                                {onSelectInvoice ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const normNo = (tx.reconciledIntoInvoiceNo || '').trim().toLowerCase();
+                                      const target =
+                                        (tx.reconciledIntoTxId &&
+                                          transactions.find((t) => t.id === tx.reconciledIntoTxId)) ||
+                                        transactions.find(
+                                          (t) => (t.invoiceNo || '').trim().toLowerCase() === normNo
+                                        );
+                                      if (target) onSelectInvoice(target);
+                                    }}
+                                    className="underline hover:text-indigo-900 cursor-pointer"
+                                    title="ক্লিক করে সমন্বয় করা ইনভয়েসটিতে যান"
+                                  >
+                                    সমন্বয় করা হয়েছে {tx.reconciledIntoInvoiceNo} নাম্বার ইনভয়েস এ
+                                  </button>
+                                ) : (
+                                  <span>সমন্বয় করা হয়েছে {tx.reconciledIntoInvoiceNo} নাম্বার ইনভয়েস এ</span>
+                                )}
                               </div>
                             )}
                           </td>

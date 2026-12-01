@@ -45,6 +45,7 @@ import {
   expandCatalogWithVariantsForSearch,
   formatCleanMoney,
   getShortDosageForm,
+  matchesCompanyName,
   matchesMedicineQuery,
   mergeMedexItemWithCatalogMatch,
   resolveCanonicalMedicineCompany,
@@ -258,6 +259,30 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
       findMatchingSupplierPharmacy(supplierPharmacies, supplierPhone),
     [supplierPharmacies, supplierCompany, supplierPhone]
   );
+
+  // Suppliers (sellsAllCompanies !== false), Custom supplier names, or 'সকল কোম্পানি' can search & sell ALL companies' medicines.
+  // Specific Pharma Companies (e.g. Square, Incepta, Beximco) can ONLY search & sell THEIR OWN medicines + THEIR custom medicines.
+  const isAllCompaniesSupplierMode = useMemo(() => {
+    if (!supplierCompany.trim() || supplierCompany === 'সকল কোম্পানি' || supplierCompany === 'All Companies') {
+      return true;
+    }
+    if (activeSupplierPharmacy) {
+      return activeSupplierPharmacy.sellsAllCompanies !== false;
+    }
+    return isCustomCompanyMode;
+  }, [supplierCompany, activeSupplierPharmacy, isCustomCompanyMode]);
+
+  useEffect(() => {
+    if (supplierCompany && supplierCompany !== 'সকল কোম্পানি' && supplierCompany !== 'All Companies') {
+      setCustomCompany(supplierCompany);
+    }
+  }, [supplierCompany]);
+
+  useEffect(() => {
+    if (!isAllCompaniesSupplierMode && selectedMed && !matchesCompanyName(selectedMed.companyName, supplierCompany)) {
+      setSelectedMed(null);
+    }
+  }, [isAllCompaniesSupplierMode, supplierCompany, selectedMed]);
 
   const activeSupplierWhatsAppTarget =
     activeSupplierPharmacy?.whatsappNumber ||
@@ -755,26 +780,26 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
   }, [catalog]);
 
   // Search Results for Step 1 (Local + Live MedEx)
+  // Suppliers / সকল কোম্পানি see ALL companies; Specific Pharma Companies strictly see ONLY their own + their custom medicines
   const searchResults = useMemo(() => {
     const q = deferredProductSearch.trim();
     if (!q) return [];
-    const filteredCatalog =
-      !activeSupplierPharmacy && !isCustomCompanyMode && supplierCompany && supplierCompany !== 'সকল কোম্পানি'
-        ? expandedCatalog.filter(
-            (m) => m.companyName.toLowerCase().trim() === supplierCompany.toLowerCase().trim()
-          )
-        : expandedCatalog;
-    const companyMatches = searchCatalogVariantsForInvoice(filteredCatalog, q, 22);
-    const localMatches =
-      companyMatches.length === 0 && supplierCompany && supplierCompany !== 'সকল কোম্পানি'
-        ? searchCatalogVariantsForInvoice(expandedCatalog, q, 22)
-        : companyMatches;
 
-    if (medexLiveResults.length === 0) return localMatches;
+    const filteredCatalog = isAllCompaniesSupplierMode
+      ? expandedCatalog
+      : expandedCatalog.filter((m) => matchesCompanyName(m.companyName, supplierCompany));
+
+    const localMatches = searchCatalogVariantsForInvoice(filteredCatalog, q, 22);
+
+    const scopedMedexResults = isAllCompaniesSupplierMode
+      ? medexLiveResults
+      : medexLiveResults.filter((mx) => matchesCompanyName(mx.companyName, supplierCompany));
+
+    if (scopedMedexResults.length === 0) return localMatches;
 
     const merged: MedicineCatalogItem[] = [];
     const seen = new Set<string>();
-    for (const mx of medexLiveResults) {
+    for (const mx of scopedMedexResults) {
       const mxShort = getShortDosageForm(mx.dosageForm).toLowerCase();
       const key = `${mx.brandName.trim().toLowerCase()}__${(mx.strength || '').trim().toLowerCase()}__${mxShort}`;
       if (!seen.has(key)) {
@@ -785,7 +810,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
               (mx.medexBrandId && l.medexBrandId === mx.medexBrandId) ||
               `${l.brandName.trim().toLowerCase()}__${(l.strength || '').trim().toLowerCase()}__${getShortDosageForm(l.dosageForm).toLowerCase()}` === key
           ) ||
-          expandedCatalog.find(
+          filteredCatalog.find(
             (l) =>
               (mx.medexBrandId && l.medexBrandId === mx.medexBrandId) ||
               `${l.brandName.trim().toLowerCase()}__${(l.strength || '').trim().toLowerCase()}__${getShortDosageForm(l.dosageForm).toLowerCase()}` === key
@@ -805,8 +830,7 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
     expandedCatalog,
     deferredProductSearch,
     supplierCompany,
-    isCustomCompanyMode,
-    activeSupplierPharmacy,
+    isAllCompaniesSupplierMode,
     medexLiveResults,
   ]);
 
@@ -964,17 +988,19 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
         ? `${uPerPack} পিস`
         : `${pCount} × ${uPerPack} (${totalPcs} pcs)`);
 
-    const resolvedCompany = resolveCanonicalMedicineCompany({
-      catalog,
-      brandName: customBrand.trim(),
-      strength: customStrength.trim(),
-      dosageForm: customForm,
-      candidateCompany:
-        customCompany.trim() === supplierCompany.trim() && isCustomCompanyMode
-          ? ''
-          : customCompany.trim(),
-      invoiceSupplierCompany: supplierCompany,
-    });
+    const resolvedCompany = !isAllCompaniesSupplierMode
+      ? supplierCompany.trim()
+      : resolveCanonicalMedicineCompany({
+          catalog,
+          brandName: customBrand.trim(),
+          strength: customStrength.trim(),
+          dosageForm: customForm,
+          candidateCompany:
+            customCompany.trim() === supplierCompany.trim() && isCustomCompanyMode
+              ? ''
+              : customCompany.trim(),
+          invoiceSupplierCompany: supplierCompany,
+        });
 
     await onAddCustomToPurchaseCart({
       brandName: customBrand.trim(),
@@ -1568,20 +1594,37 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                         />
                       </div>
                       <div>
-                        <label className="block font-medium text-emerald-200/80 mb-0.5">প্রস্তুতকারক কোম্পানি</label>
-                        <input
-                          type="text"
-                          list="purchase-custom-company-list"
-                          value={customCompany}
-                          onChange={(e) => setCustomCompany(e.target.value)}
-                          placeholder="যেমন: Square Pharmaceuticals PLC"
-                          className="w-full px-2.5 py-1.5 border border-emerald-800/60 rounded-lg bg-[#0A1915] text-white placeholder-emerald-200/35 focus:border-[#24CFA4] focus:outline-none"
-                        />
-                        <datalist id="purchase-custom-company-list">
-                          {BD_PHARMA_COMPANIES.map((c) => (
-                            <option key={c} value={c} />
-                          ))}
-                        </datalist>
+                        <label className="block font-medium text-emerald-200/80 mb-0.5">
+                          প্রস্তুতকারক কোম্পানি
+                          {!isAllCompaniesSupplierMode && (
+                            <span className="ml-1 text-[10px] text-[#45EBBE]">(নির্বাচিত কোম্পানি)</span>
+                          )}
+                        </label>
+                        {!isAllCompaniesSupplierMode ? (
+                          <input
+                            type="text"
+                            readOnly
+                            value={supplierCompany}
+                            className="w-full px-2.5 py-1.5 border border-emerald-700/60 rounded-lg bg-[#07130F] text-[#45EBBE] font-semibold cursor-not-allowed"
+                            title="নির্দিষ্ট কোম্পানি সিলেক্ট করা থাকলে কাস্টম ঔষধটি শুধুমাত্র এই কোম্পানির নামেই সংরক্ষিত হবে"
+                          />
+                        ) : (
+                          <>
+                            <input
+                              type="text"
+                              list="purchase-custom-company-list"
+                              value={customCompany}
+                              onChange={(e) => setCustomCompany(e.target.value)}
+                              placeholder="যেমন: Square Pharmaceuticals PLC"
+                              className="w-full px-2.5 py-1.5 border border-emerald-800/60 rounded-lg bg-[#0A1915] text-white placeholder-emerald-200/35 focus:border-[#24CFA4] focus:outline-none"
+                            />
+                            <datalist id="purchase-custom-company-list">
+                              {BD_PHARMA_COMPANIES.map((c) => (
+                                <option key={c} value={c} />
+                              ))}
+                            </datalist>
+                          </>
+                        )}
                       </div>
                       <div>
                         <label className="block font-medium text-emerald-200/80 mb-0.5">ধরণ (Form)</label>
@@ -1868,6 +1911,30 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
             ) : (
               /* Standard Search & Pack Selector */
               <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] px-3 py-1.5 rounded-lg bg-[#0E241E] border border-emerald-800/50">
+                  {isAllCompaniesSupplierMode ? (
+                    <span className="text-[#45EBBE] font-semibold">
+                      🌐 সাপ্লায়ার / সকল কোম্পানি মোড: সকল কোম্পানির ঔষধ ও কাস্টম ঔষধ সার্চ করা যাবে
+                    </span>
+                  ) : (
+                    <span className="text-amber-200 font-semibold">
+                      🏢 নির্দিষ্ট কোম্পানি মোড: শুধুমাত্র <strong className="text-white">{supplierCompany}</strong>-এর নিজস্ব ঔষধ ও কাস্টম ঔষধ দেখাবে
+                    </span>
+                  )}
+                  {!isAllCompaniesSupplierMode && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsCustomCompanyMode(false);
+                        setSupplierCompany('সকল কোম্পানি');
+                      }}
+                      className="text-[10.5px] font-bold text-[#45EBBE] hover:underline cursor-pointer shrink-0"
+                    >
+                      সকল কোম্পানি মোডে যান →
+                    </button>
+                  )}
+                </div>
+
                 <div className="relative">
                   <Search className="w-4 h-4 text-emerald-300/60 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
@@ -1877,7 +1944,11 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                       setProductSearch(e.target.value);
                       if (selectedMed) setSelectedMed(null);
                     }}
-                    placeholder="ঔষধের নাম বা জেনেরিক দিয়ে খুঁজুন (যেমন: Seclo, Napa, A-Cal, Ceevit, Azithromycin)..."
+                    placeholder={
+                      isAllCompaniesSupplierMode
+                        ? 'সকল কোম্পানির ঔষধের নাম বা জেনেরিক দিয়ে খুঁজুন (যেমন: Seclo, Napa, Ceevit)...'
+                        : `${supplierCompany}-এর ঔষধের নাম বা কাস্টম ঔষধ খুঁজুন...`
+                    }
                     className="w-full pl-9 pr-8 py-2 text-xs sm:text-sm border border-emerald-700/60 rounded-xl bg-[#0A1915] text-white placeholder-emerald-200/40 focus:border-[#24CFA4] focus:outline-none"
                   />
                   {productSearch && (
@@ -1894,7 +1965,11 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                   )}
 
                   {/* Search Autocomplete Dropdown */}
-                  {!selectedMed && (searchResults.length > 0 || medexSearching || /(due|বকেয়া)/i.test(productSearch)) && (
+                  {!selectedMed &&
+                    (searchResults.length > 0 ||
+                      medexSearching ||
+                      /(due|বকেয়া)/i.test(productSearch) ||
+                      (!isAllCompaniesSupplierMode && deferredProductSearch.trim().length >= 2)) && (
                     <div className="absolute left-0 right-0 top-full mt-1 bg-[#112620] border border-emerald-700/70 rounded-xl shadow-2xl max-h-64 overflow-y-auto z-30 divide-y divide-emerald-800/40">
                       {/(due|বকেয়া)/i.test(productSearch) && (
                         <div
@@ -1920,6 +1995,36 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                           <span>medex.com.bd থেকে সরাসরি অনুসন্ধান ও লাইভ মূল্য যাচাই হচ্ছে...</span>
                         </div>
                       )}
+                      {searchResults.length === 0 && !medexSearching && !isAllCompaniesSupplierMode && deferredProductSearch.trim().length >= 2 && (
+                        <div className="p-3 text-xs space-y-2 bg-[#0E241E]">
+                          <div className="text-amber-200 font-semibold">
+                            &ldquo;{supplierCompany}&rdquo;-এর নিজস্ব বা কাস্টম তালিকায় &ldquo;{productSearch.trim()}&rdquo; পাওয়া যায়নি।
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCustomBrand(productSearch.trim());
+                                setCustomCompany(supplierCompany);
+                                setShowCustomDrugForm(true);
+                              }}
+                              className="px-2.5 py-1 bg-[#24CFA4] hover:bg-[#1EC097] text-[#042A21] font-extrabold rounded-lg text-[11px] cursor-pointer"
+                            >
+                              + {supplierCompany}-এর কাস্টম ঔষধ হিসেবে যোগ করুন
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setIsCustomCompanyMode(false);
+                                setSupplierCompany('সকল কোম্পানি');
+                              }}
+                              className="px-2.5 py-1 bg-[#153D32] hover:bg-[#1B4E40] text-[#45EBBE] border border-emerald-700/60 font-bold rounded-lg text-[11px] cursor-pointer"
+                            >
+                              সকল কোম্পানি মোডে দেখুন
+                            </button>
+                          </div>
+                        </div>
+                      )}
                       {searchResults.map((m) => (
                         <div
                           key={m.id}
@@ -1937,6 +2042,11 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
                               {m.source === 'medex' && (
                                 <span className="text-[9px] font-bold px-1.5 py-0.5 bg-[#153D32] text-[#45EBBE] border border-emerald-700/50 rounded">
                                   MedEx
+                                </span>
+                              )}
+                              {m.isCustom && (
+                                <span className="text-[9px] font-bold px-1.5 py-0.5 bg-amber-950/70 text-amber-200 border border-amber-700/50 rounded">
+                                  কাস্টম
                                 </span>
                               )}
                             </div>

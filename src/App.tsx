@@ -1357,6 +1357,7 @@ export default function App() {
 
   // Active Invoice being edited through the full New-Invoice Builder
   const [editingInvoiceTx, setEditingInvoiceTx] = useState<Transaction | null>(null);
+  const [externalPreviewTx, setExternalPreviewTx] = useState<Transaction | null>(null);
 
   // Active POS / Daily Accounts tab controlled across the application
   const [posActiveTab, setPosActiveTab] = useState<'sale_pos' | 'purchase_entry'>('sale_pos');
@@ -10722,6 +10723,8 @@ export default function App() {
                   onChangePricingTier={setPricingTier}
                   canViewCostsAndProfit={canViewCostsAndProfit}
                   onAddAiRxItemsToCart={handleAddAiRxItemsToCart}
+                  externalPreviewInvoice={externalPreviewTx}
+                  onClearExternalPreviewInvoice={() => setExternalPreviewTx(null)}
                 />
               )}
 
@@ -10760,6 +10763,14 @@ export default function App() {
                   onPaySupplierDue={handlePaySupplierDue}
                   onRepeatCustomerOrder={handleRepeatCustomerOrder}
                   onStartEditInvoice={handleStartEditInvoice}
+                  onOpenInvoicePreview={(tx) => {
+                    setExternalPreviewTx(tx);
+                    navigateToSection(
+                      'pos_accounts',
+                      tx.txType === 'purchase' ? 'purchase_entry' : 'sale_pos',
+                      'daily-accounts-ledger'
+                    );
+                  }}
                   onDeleteTransaction={handleDeleteTransaction}
                   appointments={appointments}
                   onSaveAppointment={handleSaveAppointment}

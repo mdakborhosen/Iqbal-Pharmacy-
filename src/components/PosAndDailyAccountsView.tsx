@@ -3,6 +3,7 @@ import QRCode from 'qrcode';
 import {
   Activity,
   ArrowDownRight,
+  ArrowLeft,
   ArrowUpDown,
   ArrowUpRight,
   BarChart3,
@@ -12,7 +13,10 @@ import {
   Copy,
   CreditCard,
   Edit3,
+  ExternalLink,
   FileText,
+  Folder,
+  FolderOpen,
   Heart,
   Info,
   Lock,
@@ -41,6 +45,7 @@ import {
   isDueEntryItem,
   orderCartItemsWithDueLast,
 } from '../utils/whatsappShare';
+import { normalizeSupplierPartyName, stripSupplierDepotSuffix } from '../utils/dueReconciliation';
 import { exportTransactionsCsv } from '../utils/exportReports';
 import {
   BD_PHARMA_COMPANIES,
@@ -54,6 +59,7 @@ import {
   getInventoryStockForMedicine,
   getInvoiceFormPrefix,
   getShortDosageForm,
+  matchesCompanyName,
   matchesMedicineQuery,
   mergeMedexItemWithCatalogMatch,
   numberToBanglaWords,
@@ -291,6 +297,8 @@ interface PosAndDailyAccountsViewProps {
   onChangePricingTier?: (tier: PricingTier) => void;
   canViewCostsAndProfit?: boolean;
   onAddAiRxItemsToCart?: (items: AiPrescriptionItem[]) => Promise<void> | void;
+  externalPreviewInvoice?: Transaction | null;
+  onClearExternalPreviewInvoice?: () => void;
 }
 
 const CUSTOM_PRODUCT_FORMS = [
@@ -317,25 +325,7 @@ const makeFreshPurchaseInvoiceNo = () =>
   `PUR-${getTodayDateStr().replace(/-/g, '').slice(2)}-${generateSafeInvoiceSuffix()}`;
 
 export function matchesCompany(medCompanyName: string | undefined, selectedCompany: string | undefined): boolean {
-  if (!selectedCompany || selectedCompany === 'সকল কোম্পানি' || selectedCompany === 'All Companies') {
-    return true;
-  }
-  if (!medCompanyName) return false;
-
-  const normalize = (s: string) =>
-    s
-      .toLowerCase()
-      .replace(/\s*(plc|ltd|limited|\(pvt\.\)|pvt|\(sk\+f\)|operations|\(bangladesh\))\s*/gi, '')
-      .replace(/[^a-z0-9]/g, '');
-
-  const nSelected = normalize(selectedCompany);
-  const nMed = normalize(medCompanyName);
-
-  if (nSelected === nMed) return true;
-  if (nSelected.length >= 3 && nMed.includes(nSelected)) return true;
-  if (nMed.length >= 3 && nSelected.includes(nMed)) return true;
-
-  return false;
+  return matchesCompanyName(medCompanyName, selectedCompany);
 }
 
 const InvoiceVerificationQrCode: React.FC<{
@@ -453,6 +443,8 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
   onChangePricingTier,
   canViewCostsAndProfit = true,
   onAddAiRxItemsToCart,
+  externalPreviewInvoice,
+  onClearExternalPreviewInvoice,
 }) => {
   const [isMonthlyReportOpen, setIsMonthlyReportOpen] = useState(false);
   const invoiceBuilderRef = useRef<HTMLDivElement | null>(null);
@@ -624,8 +616,12 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
   const [startDateFilter, setStartDateFilter] = useState<string>(getTodayDateStr());
   const [endDateFilter, setEndDateFilter] = useState<string>(getTodayDateStr());
   const [txTypeFilter, setTxTypeFilter] = useState<
-    'ALL' | 'sale' | 'purchase' | 'sales_return' | 'due_collection' | 'due_payment'
+    'ALL' | 'sale' | 'purchase' | 'purchase_folders' | 'sales_return' | 'due_collection' | 'due_payment'
   >('ALL');
+  const [selectedPurchaseFolderKey, setSelectedPurchaseFolderKey] = useState<string | null>(null);
+  const [purchaseFolderSearch, setPurchaseFolderSearch] = useState<string>('');
+  const [folderStartDate, setFolderStartDate] = useState<string>('');
+  const [folderEndDate, setFolderEndDate] = useState<string>('');
   const [staffRoleFilter, setStaffRoleFilter] = useState<'ALL' | 'owner' | 'staff'>('ALL');
   const [dateSortOrder, setDateSortOrder] = useState<'desc' | 'asc'>('desc');
   const [visibleTxCount, setVisibleTxCount] = useState<number>(40);
@@ -650,6 +646,14 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
   }, [preselectedCustomerId, onClearPreselectedCustomer]);
 
   useEffect(() => {
+    if (externalPreviewInvoice) {
+      setInvoicePrintWithPrice(true);
+      setPreviewInvoice(externalPreviewInvoice);
+      onClearExternalPreviewInvoice?.();
+    }
+  }, [externalPreviewInvoice, onClearExternalPreviewInvoice]);
+
+  useEffect(() => {
     if (previewInvoice) {
       setInvoicePrintFormat('a4');
     }
@@ -657,6 +661,19 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
       setActiveInvoiceSeal(previewInvoice.selectedSeal);
     }
   }, [previewInvoice]);
+
+  const openReconciledInvoiceTarget = (ref: { txId?: string; invoiceNo?: string }) => {
+    const normNo = (ref.invoiceNo || '').trim().toLowerCase();
+    const target =
+      (ref.txId && transactions.find((t) => t.id === ref.txId)) ||
+      (normNo &&
+        transactions.find((t) => (t.invoiceNo || '').trim().toLowerCase() === normNo)) ||
+      null;
+    if (target) {
+      setInvoicePrintWithPrice(true);
+      setPreviewInvoice(target);
+    }
+  };
 
   useLayoutEffect(() => {
     if (!previewInvoice || invoicePrintFormat !== 'a4') return;
@@ -1019,13 +1036,12 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
     return matches.length > 0 ? matches : baseList;
   }, [deferredPurCompanySearch, supplierCompany]);
 
-  // Strict company-filtered catalog for purchase entries (falls back to full catalog for custom depots/pharmacies)
+  // Strict company-filtered catalog for purchase entries
   const companyFilteredCatalog = useMemo(() => {
     if (!supplierCompany || supplierCompany === 'সকল কোম্পানি' || supplierCompany === 'All Companies') {
       return catalog;
     }
-    const matches = catalog.filter((m) => matchesCompany(m.companyName, supplierCompany));
-    return matches.length > 0 ? matches : catalog;
+    return catalog.filter((m) => matchesCompanyName(m.companyName, supplierCompany));
   }, [catalog, supplierCompany]);
 
   // Sale calculations
@@ -1620,6 +1636,165 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
       staffSales,
     };
   }, [filteredTransactions, transactions, inventory, catalog]);
+
+  // Extract accurate Total Purchase (grandTotal), Total TP (subTotal), and Total VAT for any purchase invoice
+  const getPurchaseFinancialParts = (tx: Transaction) => {
+    const totalPurchase = Number(tx.grandTotal || 0);
+    const discount = Number(tx.discount || 0);
+    let totalVat = typeof tx.vat === 'number' && Number.isFinite(tx.vat) ? tx.vat : 0;
+    let totalTp = typeof tx.subTotal === 'number' && Number.isFinite(tx.subTotal) ? tx.subTotal : 0;
+
+    if (totalVat === 0 && tx.itemsSummary) {
+      const parsed = parseTransactionItemsDetailed(tx.itemsSummary, catalog);
+      const parsedVat = parsed.reduce(
+        (acc, p) => acc + (p.vatAmount || 0) + (p.bonusVatAmount || 0),
+        0
+      );
+      if (parsedVat > 0) {
+        totalVat = Number(parsedVat.toFixed(2));
+      }
+    }
+
+    if (totalTp === 0 && totalPurchase > 0) {
+      totalTp = Math.max(0, Number((totalPurchase + discount - totalVat).toFixed(2)));
+    }
+    if (
+      totalVat > 0 &&
+      totalTp > 0 &&
+      Math.abs(totalTp - totalPurchase - discount) < 0.05 &&
+      Math.abs(totalTp + totalVat - discount - totalPurchase) > 0.05
+    ) {
+      totalTp = Math.max(0, Number((totalTp - totalVat).toFixed(2)));
+    }
+
+    return {
+      totalPurchase: Number(totalPurchase.toFixed(2)),
+      totalTp: Number(totalTp.toFixed(2)),
+      totalVat: Number(totalVat.toFixed(2)),
+      discount: Number(discount.toFixed(2)),
+      paidAmount: Number((tx.paidAmount || 0).toFixed(2)),
+      dueAmount: Number((tx.dueAmount || 0).toFixed(2)),
+    };
+  };
+
+  // Company-wise Purchase Folders with From-Date to To-Date filtering and separate Total Purchase / Total TP / Total VAT
+  const purchaseFoldersData = useMemo(() => {
+    const normStart = folderStartDate ? normalizeTxDateKey(folderStartDate) || folderStartDate : '';
+    const normEnd = folderEndDate ? normalizeTxDateKey(folderEndDate) || folderEndDate : '';
+
+    const purchaseTxs = transactions
+      .filter((tx) => {
+        if (tx.txType !== 'purchase') return false;
+        if (staffRoleFilter !== 'ALL' && tx.staffRole !== staffRoleFilter) return false;
+        const txDate = normalizeTxDateKey(tx.dateStr) || tx.dateStr || '';
+        if (normStart && txDate < normStart) return false;
+        if (normEnd && txDate > normEnd) return false;
+        return true;
+      })
+      .sort((a, b) => compareTransactionsByDate(a, b, dateSortOrder));
+
+    const folderMap = new Map<
+      string,
+      {
+        folderKey: string;
+        displayName: string;
+        phone: string;
+        invoices: Transaction[];
+        invoiceCount: number;
+        totalPurchase: number;
+        totalTp: number;
+        totalVat: number;
+        totalDiscount: number;
+        totalPaid: number;
+        totalDue: number;
+        latestDateStr: string;
+      }
+    >();
+
+    for (const tx of purchaseTxs) {
+      const baseName =
+        stripSupplierDepotSuffix(tx.partyName || 'অজানা কোম্পানি / সাপ্লায়ার').trim() ||
+        'অজানা কোম্পানি / সাপ্লায়ার';
+      const normKey = normalizeSupplierPartyName(baseName) || baseName.toLowerCase();
+      const parts = getPurchaseFinancialParts(tx);
+      const txDate = normalizeTxDateKey(tx.dateStr) || tx.dateStr || '';
+      const existing = folderMap.get(normKey);
+
+      if (existing) {
+        existing.invoices.push(tx);
+        existing.invoiceCount += 1;
+        existing.totalPurchase = Number((existing.totalPurchase + parts.totalPurchase).toFixed(2));
+        existing.totalTp = Number((existing.totalTp + parts.totalTp).toFixed(2));
+        existing.totalVat = Number((existing.totalVat + parts.totalVat).toFixed(2));
+        existing.totalDiscount = Number((existing.totalDiscount + parts.discount).toFixed(2));
+        existing.totalPaid = Number((existing.totalPaid + parts.paidAmount).toFixed(2));
+        existing.totalDue = Number((existing.totalDue + parts.dueAmount).toFixed(2));
+        if (!existing.phone && tx.partyPhone) existing.phone = tx.partyPhone;
+        if (txDate > existing.latestDateStr) existing.latestDateStr = txDate;
+        if (baseName.length > existing.displayName.length) existing.displayName = baseName;
+      } else {
+        folderMap.set(normKey, {
+          folderKey: normKey,
+          displayName: baseName,
+          phone: tx.partyPhone || '',
+          invoices: [tx],
+          invoiceCount: 1,
+          totalPurchase: parts.totalPurchase,
+          totalTp: parts.totalTp,
+          totalVat: parts.totalVat,
+          totalDiscount: parts.discount,
+          totalPaid: parts.paidAmount,
+          totalDue: parts.dueAmount,
+          latestDateStr: txDate,
+        });
+      }
+    }
+
+    const q = purchaseFolderSearch.trim().toLowerCase();
+    const allFolders = Array.from(folderMap.values()).sort(
+      (a, b) => b.totalPurchase - a.totalPurchase
+    );
+    const visibleFolders = q
+      ? allFolders.filter(
+          (f) =>
+            f.displayName.toLowerCase().includes(q) ||
+            f.phone.toLowerCase().includes(q) ||
+            f.invoices.some((inv) => inv.invoiceNo.toLowerCase().includes(q))
+        )
+      : allFolders;
+
+    const totals = visibleFolders.reduce(
+      (acc, f) => ({
+        invoiceCount: acc.invoiceCount + f.invoiceCount,
+        totalPurchase: Number((acc.totalPurchase + f.totalPurchase).toFixed(2)),
+        totalTp: Number((acc.totalTp + f.totalTp).toFixed(2)),
+        totalVat: Number((acc.totalVat + f.totalVat).toFixed(2)),
+        totalPaid: Number((acc.totalPaid + f.totalPaid).toFixed(2)),
+        totalDue: Number((acc.totalDue + f.totalDue).toFixed(2)),
+      }),
+      { invoiceCount: 0, totalPurchase: 0, totalTp: 0, totalVat: 0, totalPaid: 0, totalDue: 0 }
+    );
+
+    const activeFolder = selectedPurchaseFolderKey
+      ? allFolders.find((f) => f.folderKey === selectedPurchaseFolderKey) || null
+      : null;
+
+    return {
+      allFolders,
+      visibleFolders,
+      totals,
+      activeFolder,
+    };
+  }, [
+    transactions,
+    folderStartDate,
+    folderEndDate,
+    staffRoleFilter,
+    dateSortOrder,
+    purchaseFolderSearch,
+    selectedPurchaseFolderKey,
+    catalog,
+  ]);
 
   const parsedPreviewItems = useMemo(() => {
     if (!previewInvoice) return [];
@@ -2535,6 +2710,7 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
               { id: 'ALL', label: 'সকল ইনভয়েস ও লেনদেন' },
               { id: 'sale', label: 'বিক্রয় ইনভয়েস (স্টক কমেছে)' },
               { id: 'purchase', label: 'ক্রয় ইনভয়েস (স্টক বেড়েছে)' },
+              { id: 'purchase_folders', label: '📁 কোম্পানির ক্রয় ফোল্ডার' },
               { id: 'sales_return', label: 'সেলস রিটার্ন (ক্রেডিট নোট)' },
               { id: 'due_collection', label: 'বকেয়া আদায় (বিক্রয়)' },
               { id: 'due_payment', label: 'বকেয়া পরিশোধ (ক্রয়)' },
@@ -2542,7 +2718,12 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => setTxTypeFilter(tab.id as typeof txTypeFilter)}
+                onClick={() => {
+                  setTxTypeFilter(tab.id as typeof txTypeFilter);
+                  if (tab.id !== 'purchase_folders') {
+                    setSelectedPurchaseFolderKey(null);
+                  }
+                }}
                 className={`px-3 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   txTypeFilter === tab.id
                     ? 'bg-[#24CFA4] text-[#042A21] font-bold'
@@ -2564,11 +2745,521 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
               <span>{dateSortOrder === 'desc' ? 'তারিখ: নতুন → পুরাতন' : 'তারিখ: পুরাতন → নতুন'}</span>
             </button>
             <div className="text-xs text-emerald-300/75 whitespace-nowrap tabular-nums">
-              মোট {filteredTransactions.length}টি ইনভয়েস এন্ট্রি
+              {txTypeFilter === 'purchase_folders'
+                ? `মোট ${purchaseFoldersData.visibleFolders.length}টি কোম্পানি ফোল্ডার (${purchaseFoldersData.totals.invoiceCount}টি ক্রয়)`
+                : `মোট ${filteredTransactions.length}টি ইনভয়েস এন্ট্রি`}
             </div>
           </div>
         </div>
 
+        {txTypeFilter === 'purchase' && (
+          <div className="px-4 sm:px-5 py-2.5 bg-[#0E241E] border-b border-emerald-800/40 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="text-emerald-200/80">
+              কোম্পানির নাম অনুযায়ী ফোল্ডারে ক্রয়ের ইনভয়েস এবং তারিখ থেকে তারিখ পর্যন্ত মোট ক্রয়, টিপি ও ভ্যাট আলাদা দেখতে চান?
+            </span>
+            <button
+              type="button"
+              onClick={() => setTxTypeFilter('purchase_folders')}
+              className="px-3 py-1.5 bg-[#153D32] hover:bg-[#1B4E40] text-[#45EBBE] border border-emerald-700/60 rounded-lg font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <FolderOpen className="w-3.5 h-3.5" />
+              <span>কোম্পানির ক্রয় ফোল্ডার খুলুন →</span>
+            </button>
+          </div>
+        )}
+
+        {txTypeFilter === 'purchase_folders' ? (
+          <div className="p-4 sm:p-5 space-y-4 bg-[#0B1C17]">
+            {/* Date-From to Date-To Filter & Quick Range Bar */}
+            <div className="p-3.5 bg-[#112620] border border-emerald-800/50 rounded-xl flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="font-bold text-[#45EBBE]">তারিখ থেকে তারিখ পর্যন্ত:</span>
+                <div className="flex items-center gap-1.5 bg-[#0A1915] border border-emerald-800/60 px-2 py-1 rounded-lg">
+                  <span className="text-[11px] text-emerald-300/80 font-semibold">শুরু:</span>
+                  <input
+                    type="date"
+                    value={folderStartDate}
+                    onChange={(e) => setFolderStartDate(e.target.value)}
+                    aria-label="শুরুর তারিখ"
+                    className="bg-transparent text-white font-mono text-xs focus:outline-none [color-scheme:dark]"
+                  />
+                </div>
+                <span className="text-emerald-300/70 font-bold">→</span>
+                <div className="flex items-center gap-1.5 bg-[#0A1915] border border-emerald-800/60 px-2 py-1 rounded-lg">
+                  <span className="text-[11px] text-emerald-300/80 font-semibold">শেষ:</span>
+                  <input
+                    type="date"
+                    value={folderEndDate}
+                    onChange={(e) => setFolderEndDate(e.target.value)}
+                    aria-label="শেষের তারিখ"
+                    className="bg-transparent text-white font-mono text-xs focus:outline-none [color-scheme:dark]"
+                  />
+                </div>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFolderStartDate('');
+                      setFolderEndDate('');
+                    }}
+                    className={`px-2 py-1 rounded text-[11px] font-bold cursor-pointer ${
+                      !folderStartDate && !folderEndDate
+                        ? 'bg-[#24CFA4] text-[#042A21]'
+                        : 'bg-[#0A1915] text-emerald-200 border border-emerald-800/60 hover:text-white'
+                    }`}
+                  >
+                    সকল তারিখ
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const today = getTodayDateStr();
+                      setFolderStartDate(today);
+                      setFolderEndDate(today);
+                    }}
+                    className="px-2 py-1 rounded text-[11px] font-bold bg-[#0A1915] text-emerald-200 border border-emerald-800/60 hover:text-white cursor-pointer"
+                  >
+                    আজ
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const now = new Date();
+                      const mStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+                      setFolderStartDate(mStart);
+                      setFolderEndDate(getTodayDateStr());
+                    }}
+                    className="px-2 py-1 rounded text-[11px] font-bold bg-[#0A1915] text-emerald-200 border border-emerald-800/60 hover:text-white cursor-pointer"
+                  >
+                    চলতি মাস
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const now = new Date();
+                      const prevMonthEnd = new Date(now.getFullYear(), now.getMonth(), 0);
+                      const prevMonthStart = new Date(prevMonthEnd.getFullYear(), prevMonthEnd.getMonth(), 1);
+                      const fmt = (d: Date) =>
+                        `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+                      setFolderStartDate(fmt(prevMonthStart));
+                      setFolderEndDate(fmt(prevMonthEnd));
+                    }}
+                    className="px-2 py-1 rounded text-[11px] font-bold bg-[#0A1915] text-emerald-200 border border-emerald-800/60 hover:text-white cursor-pointer"
+                  >
+                    গত মাস
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                {purchaseFoldersData.allFolders.length > 0 && (
+                  <select
+                    value={selectedPurchaseFolderKey || ''}
+                    onChange={(e) => setSelectedPurchaseFolderKey(e.target.value || null)}
+                    aria-label="কোম্পানি ফোল্ডার নির্বাচন করুন"
+                    className="px-3 py-1.5 text-xs bg-[#0A1915] text-white border border-emerald-800/60 rounded-lg focus:outline-none focus:border-[#24CFA4]"
+                  >
+                    <option value="">📁 সকল কোম্পানি ফোল্ডার ({purchaseFoldersData.allFolders.length})</option>
+                    {purchaseFoldersData.allFolders.map((f) => (
+                      <option key={f.folderKey} value={f.folderKey}>
+                        {f.displayName} ({f.invoiceCount}টি)
+                      </option>
+                    ))}
+                  </select>
+                )}
+                {!purchaseFoldersData.activeFolder && (
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-emerald-300/60 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={purchaseFolderSearch}
+                      onChange={(e) => setPurchaseFolderSearch(e.target.value)}
+                      placeholder="কোম্পানি বা ইনভয়েস খুঁজুন..."
+                      className="pl-8 pr-3 py-1.5 text-xs bg-[#0A1915] text-white border border-emerald-800/60 rounded-lg placeholder-emerald-200/40 focus:outline-none focus:border-[#24CFA4]"
+                    />
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {purchaseFoldersData.activeFolder ? (
+              /* INSIDE SELECTED COMPANY FOLDER */
+              <div className="space-y-4">
+                <div className="p-4 bg-[#112620] border border-[#24CFA4]/40 rounded-xl flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedPurchaseFolderKey(null)}
+                      className="px-3 py-1.5 text-xs font-bold text-emerald-100 bg-[#0A1915] hover:bg-[#153D32] border border-emerald-800/60 rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                      <span>সকল ফোল্ডার</span>
+                    </button>
+                    <div className="p-2 rounded-xl bg-[#153D32] text-[#45EBBE] border border-emerald-700/50">
+                      <FolderOpen className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h3 className="text-base font-bold text-white flex items-center gap-2">
+                        <span>{purchaseFoldersData.activeFolder.displayName}</span>
+                        <span className="px-2 py-0.5 text-[10.5px] font-mono bg-[#0A1915] text-[#45EBBE] border border-emerald-800/60 rounded">
+                          {purchaseFoldersData.activeFolder.invoiceCount}টি ক্রয় ইনভয়েস
+                        </span>
+                      </h3>
+                      <p className="text-xs text-emerald-200/70 font-mono">
+                        {purchaseFoldersData.activeFolder.phone || 'সরবরাহকারী ফোল্ডার'}
+                        {(folderStartDate || folderEndDate) && (
+                          <span className="ml-2 text-[#45EBBE]">
+                            · সময়কাল: {folderStartDate || 'শুরু'} থেকে {folderEndDate || 'আজ'}
+                          </span>
+                        )}
+                      </p>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSupplierCompany(purchaseFoldersData.activeFolder!.displayName);
+                      if (purchaseFoldersData.activeFolder!.phone) {
+                        setSupplierPhone(purchaseFoldersData.activeFolder!.phone);
+                      }
+                      setEntryTab('purchase_entry');
+                      setPurchaseStep(1);
+                      invoiceBuilderRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }}
+                    className="px-3 py-1.5 text-xs font-extrabold bg-[#24CFA4] hover:bg-[#1EC097] text-[#042A21] rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>এই কোম্পানির নতুন ক্রয় এন্ট্রি</span>
+                  </button>
+                </div>
+
+                {/* Separate Summary Cards for Selected Company & Date Range: Total Purchase, Total TP, Total VAT, Paid, Due */}
+                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
+                  <div className="p-4 rounded-xl bg-[#112620] border border-sky-700/50">
+                    <div className="text-xs font-semibold text-sky-200/80">মোট ক্রয় (Total Purchase)</div>
+                    <div className="text-xl font-extrabold font-mono tabular-nums text-white mt-1">
+                      ৳{purchaseFoldersData.activeFolder.totalPurchase.toLocaleString('en-BD', { minimumFractionDigits: 2 })}
+                    </div>
+                    <div className="text-[11px] text-sky-300/75 mt-1 font-mono tabular-nums">
+                      সর্বমোট {purchaseFoldersData.activeFolder.invoiceCount}টি চালান
+                    </div>
+                  </div>
+
+                  <div className="p-4 rounded-xl bg-[#112620] border border-emerald-700/50">
+                    <div className="text-xs font-semibold text-emerald-200/80">মোট টিপি (Total TP)</div>
+                    <div className="text-xl font-extrabold font-mono tabular-nums text-[#45EBBE] mt-1">
+                      ৳{purchaseFoldersData.activeFolder.totalTp.toLocaleString('en-BD', { minimumFractionDigits: 2 })}
+                    </div>
+                    <div className="text-[11px] text-emerald-200/65 mt-1">
+                      ভ্যাট ছাড়া মূল ট্রেড প্রাইস
+                    </div>
+                  </div>
+
+                  <div className="p-4 rounded-xl bg-[#112620] border border-amber-700/50">
+                    <div className="text-xs font-semibold text-amber-200/85">মোট ভ্যাট (Total VAT)</div>
+                    <div className="text-xl font-extrabold font-mono tabular-nums text-amber-300 mt-1">
+                      ৳{purchaseFoldersData.activeFolder.totalVat.toLocaleString('en-BD', { minimumFractionDigits: 2 })}
+                    </div>
+                    <div className="text-[11px] text-amber-200/65 mt-1">
+                      পণ্য ও বোনাস ভ্যাটের যোগফল
+                    </div>
+                  </div>
+
+                  <div className="p-4 rounded-xl bg-[#112620] border border-emerald-800/50">
+                    <div className="text-xs font-semibold text-emerald-200/80">পরিশোধিত (Paid)</div>
+                    <div className="text-xl font-extrabold font-mono tabular-nums text-[#3BE5B9] mt-1">
+                      ৳{purchaseFoldersData.activeFolder.totalPaid.toLocaleString('en-BD', { minimumFractionDigits: 2 })}
+                    </div>
+                    <div className="text-[11px] text-emerald-200/65 mt-1">
+                      নগদ / ব্যাংক / বিকাশ জমা
+                    </div>
+                  </div>
+
+                  <div className="p-4 rounded-xl bg-[#112620] border border-rose-800/50">
+                    <div className="text-xs font-semibold text-rose-200/85">কোম্পানি বাকি (Due)</div>
+                    <div className="text-xl font-extrabold font-mono tabular-nums text-rose-400 mt-1">
+                      ৳{purchaseFoldersData.activeFolder.totalDue.toLocaleString('en-BD', { minimumFractionDigits: 2 })}
+                    </div>
+                    <div className="text-[11px] text-rose-200/65 mt-1">
+                      {purchaseFoldersData.activeFolder.totalDue > 0 ? 'বকেয়া পরিশোধ বাকি আছে' : 'কোনো বকেয়া নেই'}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Company Folder Invoices Table */}
+                <div className="bg-[#112620] border border-emerald-800/50 rounded-xl overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead className="bg-[#0E241E] border-b border-emerald-800/50">
+                      <tr className="text-xs font-semibold text-emerald-300/80">
+                        <th className="py-2.5 px-4">ইনভয়েস নং ও তারিখ</th>
+                        <th className="py-2.5 px-3">ওষুধের বিবরণ</th>
+                        <th className="py-2.5 px-3 text-right">মোট টিপি (৳)</th>
+                        <th className="py-2.5 px-3 text-right">মোট ভ্যাট (৳)</th>
+                        <th className="py-2.5 px-3 text-right">মোট ক্রয় (৳)</th>
+                        <th className="py-2.5 px-3 text-right">পরিশোধ (৳)</th>
+                        <th className="py-2.5 px-3 text-right">বাকি ও সমন্বয় (৳)</th>
+                        <th className="py-2.5 px-4 text-right">অ্যাকশন</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-emerald-800/40 text-sm">
+                      {purchaseFoldersData.activeFolder.invoices.map((tx) => {
+                        const parts = getPurchaseFinancialParts(tx);
+                        return (
+                          <tr key={tx.id} className="hover:bg-[#153D32]/35 transition-colors">
+                            <td className="py-2.5 px-4 font-mono tabular-nums text-xs">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setInvoicePrintWithPrice(true);
+                                  setPreviewInvoice(tx);
+                                }}
+                                className="font-bold text-sky-300 hover:underline cursor-pointer text-left"
+                              >
+                                {tx.invoiceNo}
+                              </button>
+                              <div className="text-emerald-300/75">{tx.dateStr}</div>
+                              <div className="text-[10px] text-emerald-300/60">+{tx.totalCount} পিস</div>
+                            </td>
+                            <td className="py-2.5 px-3 text-xs text-emerald-100 font-mono">
+                              <div className="space-y-0.5">
+                                {formatTransactionItemsList(tx.itemsSummary).map((line, idx) => (
+                                  <div key={idx} className="whitespace-nowrap">
+                                    {line}
+                                  </div>
+                                ))}
+                              </div>
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[#45EBBE] font-semibold">
+                              ৳{parts.totalTp.toFixed(2)}
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-mono tabular-nums text-amber-300 font-semibold">
+                              ৳{parts.totalVat.toFixed(2)}
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-mono tabular-nums text-white font-bold">
+                              ৳{parts.totalPurchase.toFixed(2)}
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[#3BE5B9]">
+                              ৳{parts.paidAmount.toFixed(2)}
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-mono tabular-nums">
+                              {tx.dueAmount > 0 ? (
+                                <div className="flex flex-col items-end">
+                                  <span className="text-rose-400 font-semibold">৳{tx.dueAmount.toFixed(2)}</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => openPaymentModal(tx)}
+                                    className="mt-1 px-2 py-0.5 text-[10px] font-bold text-white bg-rose-600 hover:bg-rose-500 rounded cursor-pointer inline-flex items-center gap-1"
+                                  >
+                                    <CreditCard className="w-2.5 h-2.5" />
+                                    <span>বকেয়া পরিশোধ</span>
+                                  </button>
+                                </div>
+                              ) : (
+                                <span className="text-emerald-300/60">৳0.00</span>
+                              )}
+                              {tx.reconciledIntoInvoiceNo && (
+                                <div className="mt-1 flex justify-end">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      openReconciledInvoiceTarget({
+                                        txId: tx.reconciledIntoTxId,
+                                        invoiceNo: tx.reconciledIntoInvoiceNo,
+                                      })
+                                    }
+                                    className="px-1.5 py-0.5 text-[9.5px] font-sans font-bold text-sky-200 bg-sky-950/70 hover:bg-sky-900/90 border border-sky-600/70 rounded whitespace-nowrap inline-flex items-center gap-1 cursor-pointer underline"
+                                    title="ক্লিক করে সমন্বয় করা ইনভয়েসটিতে যান"
+                                  >
+                                    <span>সমন্বয়: {tx.reconciledIntoInvoiceNo}</span>
+                                    <ExternalLink className="w-2.5 h-2.5 shrink-0" />
+                                  </button>
+                                </div>
+                              )}
+                              {tx.reconciledFromInvoices && tx.reconciledFromInvoices.length > 0 && (
+                                <div className="mt-1 flex flex-wrap justify-end gap-1">
+                                  {tx.reconciledFromInvoices.map((r) => (
+                                    <button
+                                      key={r.txId || r.invoiceNo}
+                                      type="button"
+                                      onClick={() =>
+                                        openReconciledInvoiceTarget({
+                                          txId: r.txId,
+                                          invoiceNo: r.invoiceNo,
+                                        })
+                                      }
+                                      className="px-1.5 py-0.5 text-[9.5px] font-sans font-bold text-[#45EBBE] bg-[#153D32] hover:bg-[#1B4E40] border border-emerald-600/70 rounded whitespace-nowrap inline-flex items-center gap-1 cursor-pointer underline"
+                                      title={`ক্লিক করে ${r.invoiceNo} ইনভয়েসে যান`}
+                                    >
+                                      <span>পূর্বের: {r.invoiceNo}</span>
+                                      <ExternalLink className="w-2.5 h-2.5 shrink-0" />
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+                            </td>
+                            <td className="py-2.5 px-4 text-right">
+                              <div className="flex items-center justify-end gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setInvoicePrintWithPrice(true);
+                                    setPreviewInvoice(tx);
+                                  }}
+                                  className="px-2.5 py-1 text-xs font-semibold rounded text-sky-200 bg-sky-950/60 hover:bg-sky-900/70 border border-sky-700/60 inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                                >
+                                  <FileText className="w-3.5 h-3.5" />
+                                  <span>ক্রয় ইনভয়েস</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleEditInvoiceAction(tx)}
+                                  className="px-2 py-1 text-xs font-semibold text-amber-200 bg-amber-950/60 hover:bg-amber-900/70 border border-amber-700/60 rounded inline-flex items-center gap-1 cursor-pointer"
+                                >
+                                  <Edit3 className="w-3.5 h-3.5" />
+                                  <span>এডিট</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => onDeleteTransaction(tx)}
+                                  className="p-1.5 text-emerald-300/70 hover:text-rose-300 bg-[#0E241E] hover:bg-rose-950/70 border border-emerald-800/50 rounded cursor-pointer"
+                                  title="ডিলিট করুন"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                    <tfoot className="bg-[#0E241E] border-t-2 border-emerald-700/60 font-mono tabular-nums text-xs font-extrabold">
+                      <tr>
+                        <td colSpan={2} className="py-3 px-4 font-sans text-[#45EBBE]">
+                          সর্বমোট ({purchaseFoldersData.activeFolder.invoiceCount}টি ইনভয়েস):
+                        </td>
+                        <td className="py-3 px-3 text-right text-[#45EBBE]">
+                          ৳{purchaseFoldersData.activeFolder.totalTp.toFixed(2)}
+                        </td>
+                        <td className="py-3 px-3 text-right text-amber-300">
+                          ৳{purchaseFoldersData.activeFolder.totalVat.toFixed(2)}
+                        </td>
+                        <td className="py-3 px-3 text-right text-white">
+                          ৳{purchaseFoldersData.activeFolder.totalPurchase.toFixed(2)}
+                        </td>
+                        <td className="py-3 px-3 text-right text-[#3BE5B9]">
+                          ৳{purchaseFoldersData.activeFolder.totalPaid.toFixed(2)}
+                        </td>
+                        <td className="py-3 px-3 text-right text-rose-400">
+                          ৳{purchaseFoldersData.activeFolder.totalDue.toFixed(2)}
+                        </td>
+                        <td />
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              </div>
+            ) : (
+              /* COMPANY PURCHASE FOLDERS GRID */
+              <div className="space-y-4">
+                {/* Aggregate All-Companies Period Strip */}
+                <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+                  <div className="p-3.5 rounded-xl bg-[#112620] border border-sky-700/50">
+                    <div className="text-[11px] font-semibold text-sky-200/80">সকল কোম্পানির মোট ক্রয়</div>
+                    <div className="text-lg font-extrabold font-mono tabular-nums text-white mt-0.5">
+                      ৳{purchaseFoldersData.totals.totalPurchase.toLocaleString('en-BD', { minimumFractionDigits: 2 })}
+                    </div>
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-[#112620] border border-emerald-700/50">
+                    <div className="text-[11px] font-semibold text-emerald-200/80">সকল কোম্পানির মোট টিপি (TP)</div>
+                    <div className="text-lg font-extrabold font-mono tabular-nums text-[#45EBBE] mt-0.5">
+                      ৳{purchaseFoldersData.totals.totalTp.toLocaleString('en-BD', { minimumFractionDigits: 2 })}
+                    </div>
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-[#112620] border border-amber-700/50">
+                    <div className="text-[11px] font-semibold text-amber-200/85">সকল কোম্পানির মোট ভ্যাট (VAT)</div>
+                    <div className="text-lg font-extrabold font-mono tabular-nums text-amber-300 mt-0.5">
+                      ৳{purchaseFoldersData.totals.totalVat.toLocaleString('en-BD', { minimumFractionDigits: 2 })}
+                    </div>
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-[#112620] border border-emerald-800/50">
+                    <div className="text-[11px] font-semibold text-emerald-200/80">মোট পরিশোধ</div>
+                    <div className="text-lg font-extrabold font-mono tabular-nums text-[#3BE5B9] mt-0.5">
+                      ৳{purchaseFoldersData.totals.totalPaid.toLocaleString('en-BD', { minimumFractionDigits: 2 })}
+                    </div>
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-[#112620] border border-rose-800/50">
+                    <div className="text-[11px] font-semibold text-rose-200/85">মোট কোম্পানি বাকি</div>
+                    <div className="text-lg font-extrabold font-mono tabular-nums text-rose-400 mt-0.5">
+                      ৳{purchaseFoldersData.totals.totalDue.toLocaleString('en-BD', { minimumFractionDigits: 2 })}
+                    </div>
+                  </div>
+                </div>
+
+                {purchaseFoldersData.visibleFolders.length === 0 ? (
+                  <div className="py-12 px-4 text-center bg-[#112620] border border-emerald-800/50 rounded-xl text-emerald-200/70 text-sm">
+                    নির্বাচিত তারিখ বা সার্চে কোনো কোম্পানির ক্রয় ইনভয়েস পাওয়া যায়নি।
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                    {purchaseFoldersData.visibleFolders.map((folder) => (
+                      <button
+                        key={folder.folderKey}
+                        type="button"
+                        onClick={() => setSelectedPurchaseFolderKey(folder.folderKey)}
+                        className="text-left p-4 rounded-xl bg-[#112620] hover:bg-[#15322A] border border-emerald-800/60 hover:border-[#24CFA4]/70 transition-all cursor-pointer group shadow-xs space-y-3"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div className="p-2 rounded-xl bg-[#153D32] text-[#45EBBE] group-hover:bg-[#24CFA4] group-hover:text-[#042A21] transition-colors shrink-0">
+                              <Folder className="w-5 h-5" />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="font-bold text-white text-sm truncate group-hover:text-[#45EBBE] transition-colors">
+                                {folder.displayName}
+                              </div>
+                              <div className="text-[11px] text-emerald-300/70 font-mono truncate">
+                                {folder.phone || 'কোম্পানি / সাপ্লায়ার'} · সর্বশেষ: {folder.latestDateStr}
+                              </div>
+                            </div>
+                          </div>
+                          <span className="px-2 py-0.5 text-[10.5px] font-mono font-bold bg-[#0A1915] text-[#45EBBE] border border-emerald-800/60 rounded shrink-0">
+                            {folder.invoiceCount}টি চালান
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-2 pt-2 border-t border-emerald-800/40 font-mono tabular-nums text-xs">
+                          <div>
+                            <div className="text-[10px] font-sans text-sky-200/75">মোট ক্রয়</div>
+                            <div className="font-bold text-white">৳{formatCleanMoney(folder.totalPurchase)}</div>
+                          </div>
+                          <div>
+                            <div className="text-[10px] font-sans text-emerald-200/75">মোট টিপি</div>
+                            <div className="font-bold text-[#45EBBE]">৳{formatCleanMoney(folder.totalTp)}</div>
+                          </div>
+                          <div>
+                            <div className="text-[10px] font-sans text-amber-200/80">মোট ভ্যাট</div>
+                            <div className="font-bold text-amber-300">৳{formatCleanMoney(folder.totalVat)}</div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between text-[11px] pt-1 border-t border-emerald-800/30">
+                          <span className={folder.totalDue > 0 ? 'font-mono font-bold text-rose-400' : 'text-emerald-300/70'}>
+                            {folder.totalDue > 0 ? `বাকি: ৳${formatCleanMoney(folder.totalDue)}` : '✓ সম্পূর্ণ পরিশোধিত'}
+                          </span>
+                          <span className="font-bold text-[#45EBBE] group-hover:underline">
+                            ফোল্ডার খুলুন →
+                          </span>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        ) : (
+        <>
         {/* Transactions Table */}
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
@@ -2724,9 +3415,23 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                         )}
                         {tx.reconciledIntoInvoiceNo && (
                           <div className="mt-1 flex flex-col items-end gap-0.5">
-                            <span className="px-1.5 py-0.5 text-[9.5px] font-sans font-bold text-sky-200 bg-sky-950/70 border border-sky-700/60 rounded whitespace-nowrap">
-                              সমন্বয় করা হয়েছে {tx.reconciledIntoInvoiceNo} নাম্বার ইনভয়েস এ
-                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openReconciledInvoiceTarget({
+                                  txId: tx.reconciledIntoTxId,
+                                  invoiceNo: tx.reconciledIntoInvoiceNo,
+                                })
+                              }
+                              className="px-1.5 py-0.5 text-[9.5px] font-sans font-bold text-sky-200 bg-sky-950/70 hover:bg-sky-900/90 border border-sky-600/70 rounded whitespace-nowrap inline-flex items-center gap-1 cursor-pointer transition-colors"
+                              title={`ক্লিক করে সমন্বয় করা ইনভয়েস (${tx.reconciledIntoInvoiceNo}) দেখুন`}
+                            >
+                              <span>
+                                সমন্বয় করা হয়েছে{' '}
+                                <span className="font-mono underline">{tx.reconciledIntoInvoiceNo}</span> নাম্বার ইনভয়েস এ
+                              </span>
+                              <ExternalLink className="w-2.5 h-2.5 shrink-0" />
+                            </button>
                             {tx.reconciledDueAmount !== undefined && tx.reconciledDueAmount > 0 && (
                               <span className="text-[9.5px] font-sans text-emerald-300/70">
                                 পূর্বের ৳{formatCleanMoney(tx.reconciledDueAmount)} Due বাদ
@@ -2735,10 +3440,26 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                           </div>
                         )}
                         {tx.reconciledFromInvoices && tx.reconciledFromInvoices.length > 0 && (
-                          <div className="mt-1 flex justify-end">
-                            <span className="px-1.5 py-0.5 text-[9.5px] font-sans font-bold text-[#45EBBE] bg-[#153D32] border border-emerald-700/60 rounded whitespace-nowrap">
-                              পূর্বের সমন্বয়: {tx.reconciledFromInvoices.map((r) => r.invoiceNo).join(', ')} (৳{formatCleanMoney(tx.reconciledDueAmount || 0)})
-                            </span>
+                          <div className="mt-1 flex flex-wrap justify-end gap-1">
+                            {tx.reconciledFromInvoices.map((r) => (
+                              <button
+                                key={r.txId || r.invoiceNo}
+                                type="button"
+                                onClick={() =>
+                                  openReconciledInvoiceTarget({
+                                    txId: r.txId,
+                                    invoiceNo: r.invoiceNo,
+                                  })
+                                }
+                                className="px-1.5 py-0.5 text-[9.5px] font-sans font-bold text-[#45EBBE] bg-[#153D32] hover:bg-[#1B4E40] border border-emerald-600/70 rounded whitespace-nowrap inline-flex items-center gap-1 cursor-pointer transition-colors"
+                                title={`ক্লিক করে ${r.invoiceNo} ইনভয়েস দেখুন`}
+                              >
+                                <span>
+                                  পূর্বের সমন্বয়: <span className="font-mono underline">{r.invoiceNo}</span> (৳{formatCleanMoney(r.amount)})
+                                </span>
+                                <ExternalLink className="w-2.5 h-2.5 shrink-0" />
+                              </button>
+                            ))}
                           </div>
                         )}
                       </td>
@@ -2867,6 +3588,8 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
               আরো ৪০টি দেখুন ({filteredTransactions.length - visibleTxCount} বাকি)
             </button>
           </div>
+        )}
+        </>
         )}
       </div>
 
@@ -4097,18 +4820,44 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
 
                                     {previewInvoice.reconciledIntoInvoiceNo && (
                                       <div className="p-1 rounded bg-indigo-50 border border-indigo-200 text-[9px] font-sans font-bold text-indigo-900">
-                                        ✓ সমন্বয়: <span className="font-mono underline">{previewInvoice.reconciledIntoInvoiceNo}</span>
+                                        ✓ সমন্বয়:{' '}
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            openReconciledInvoiceTarget({
+                                              txId: previewInvoice.reconciledIntoTxId,
+                                              invoiceNo: previewInvoice.reconciledIntoInvoiceNo,
+                                            })
+                                          }
+                                          className="font-mono underline hover:text-indigo-700 cursor-pointer print:no-underline"
+                                          title="ক্লিক করে সমন্বয় করা ইনভয়েসটিতে যান"
+                                        >
+                                          {previewInvoice.reconciledIntoInvoiceNo}
+                                        </button>
                                       </div>
                                     )}
 
                                     {previewInvoice.reconciledFromInvoices && previewInvoice.reconciledFromInvoices.length > 0 && (
-                                      <div className="pt-0.5 border-t border-slate-200 text-[9px] font-sans font-bold text-emerald-800">
-                                        ✓ পূর্বের সমন্বয়:{' '}
-                                        <span className="font-mono">
-                                          {previewInvoice.reconciledFromInvoices
-                                            .map((r) => `${r.invoiceNo} (৳${formatCleanMoney(r.amount)})`)
-                                            .join(', ')}
-                                        </span>
+                                      <div className="pt-0.5 border-t border-slate-200 text-[9px] font-sans font-bold text-emerald-800 flex flex-wrap items-center gap-1">
+                                        <span>✓ পূর্বের সমন্বয়:</span>
+                                        {previewInvoice.reconciledFromInvoices.map((r, idx) => (
+                                          <React.Fragment key={r.txId || r.invoiceNo}>
+                                            {idx > 0 && <span>,</span>}
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                openReconciledInvoiceTarget({
+                                                  txId: r.txId,
+                                                  invoiceNo: r.invoiceNo,
+                                                })
+                                              }
+                                              className="font-mono underline hover:text-emerald-600 cursor-pointer print:no-underline"
+                                              title={`ক্লিক করে ${r.invoiceNo} ইনভয়েস দেখুন`}
+                                            >
+                                              {r.invoiceNo} (৳{formatCleanMoney(r.amount)})
+                                            </button>
+                                          </React.Fragment>
+                                        ))}
                                       </div>
                                     )}
                                   </div>
@@ -4630,6 +5379,11 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
         inventory={inventory}
         shopProfile={shopProfile}
         canViewCostsAndProfit={canViewCostsAndProfit}
+        onSelectInvoice={(targetTx) => {
+          setIsMonthlyReportOpen(false);
+          setInvoicePrintWithPrice(true);
+          setPreviewInvoice(targetTx);
+        }}
       />
 
       {/* Sales Return / Credit Note Modal */}

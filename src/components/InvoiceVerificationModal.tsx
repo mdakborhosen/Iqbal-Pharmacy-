@@ -767,8 +767,50 @@ export const InvoiceVerificationModal: React.FC<InvoiceVerificationModalProps> =
                         {activeInvoice.reconciledIntoInvoiceNo && (
                           <div className="mt-1 p-1.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-900 font-sans font-bold text-[10.5px]">
                             ✓ সমন্বয় করা হয়েছে{' '}
-                            <span className="font-mono">{activeInvoice.reconciledIntoInvoiceNo}</span>{' '}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const normNo = (activeInvoice.reconciledIntoInvoiceNo || '').trim().toLowerCase();
+                                const target =
+                                  (activeInvoice.reconciledIntoTxId &&
+                                    localTransactions.find((t) => t.id === activeInvoice.reconciledIntoTxId)) ||
+                                  localTransactions.find(
+                                    (t) => (t.invoiceNo || '').trim().toLowerCase() === normNo
+                                  );
+                                if (target) setActiveInvoice(target);
+                              }}
+                              className="font-mono underline hover:text-indigo-700 cursor-pointer"
+                              title="ক্লিক করে সমন্বয় করা ইনভয়েসটিতে যান"
+                            >
+                              {activeInvoice.reconciledIntoInvoiceNo}
+                            </button>{' '}
                             নাম্বার ইনভয়েস এ
+                          </div>
+                        )}
+                        {activeInvoice.reconciledFromInvoices && activeInvoice.reconciledFromInvoices.length > 0 && (
+                          <div className="mt-1 p-1.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-900 font-sans font-bold text-[10.5px] flex flex-wrap items-center gap-1">
+                            <span>✓ পূর্বের সমন্বয়:</span>
+                            {activeInvoice.reconciledFromInvoices.map((r, idx) => (
+                              <React.Fragment key={r.txId || r.invoiceNo}>
+                                {idx > 0 && <span>,</span>}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const normNo = (r.invoiceNo || '').trim().toLowerCase();
+                                    const target =
+                                      (r.txId && localTransactions.find((t) => t.id === r.txId)) ||
+                                      localTransactions.find(
+                                        (t) => (t.invoiceNo || '').trim().toLowerCase() === normNo
+                                      );
+                                    if (target) setActiveInvoice(target);
+                                  }}
+                                  className="font-mono underline hover:text-emerald-700 cursor-pointer"
+                                  title={`ক্লিক করে ${r.invoiceNo} ইনভয়েস দেখুন`}
+                                >
+                                  {r.invoiceNo} (৳{formatCleanMoney(r.amount)})
+                                </button>
+                              </React.Fragment>
+                            ))}
                           </div>
                         )}
                       </div>

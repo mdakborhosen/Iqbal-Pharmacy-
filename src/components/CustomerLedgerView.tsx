@@ -8,6 +8,7 @@ import {
   CreditCard,
   Download,
   Edit3,
+  ExternalLink,
   HeartPulse,
   MessageCircle,
   Plus,
@@ -92,6 +93,7 @@ interface CustomerLedgerViewProps {
   }) => Promise<void>;
   onRepeatCustomerOrder?: (tx: Transaction) => void;
   onStartEditInvoice?: (tx: Transaction) => void;
+  onOpenInvoicePreview?: (tx: Transaction) => void;
   onDeleteTransaction: (tx: Transaction) => Promise<void>;
   appointments?: ClinicalAppointment[];
   onSaveAppointment?: (appt: Omit<ClinicalAppointment, 'id' | 'createdAtMs'>) => Promise<void> | void;
@@ -110,6 +112,7 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
   onPaySupplierDue,
   onRepeatCustomerOrder,
   onStartEditInvoice,
+  onOpenInvoicePreview,
   onDeleteTransaction,
   appointments = [],
   onSaveAppointment,
@@ -1531,16 +1534,56 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
                                 </div>
                                 {tx.reconciledIntoInvoiceNo && (
                                   <div className="mt-1 flex justify-end">
-                                    <span className="px-1.5 py-0.5 text-[9.5px] font-sans font-bold text-sky-200 bg-sky-950/60 border border-sky-700/60 rounded whitespace-nowrap">
-                                      সমন্বয় করা হয়েছে {tx.reconciledIntoInvoiceNo} নাম্বার ইনভয়েস এ
-                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const normNo = (tx.reconciledIntoInvoiceNo || '').trim().toLowerCase();
+                                        const target =
+                                          (tx.reconciledIntoTxId &&
+                                            transactions.find((t) => t.id === tx.reconciledIntoTxId)) ||
+                                          transactions.find(
+                                            (t) => (t.invoiceNo || '').trim().toLowerCase() === normNo
+                                          );
+                                        if (target && onOpenInvoicePreview) {
+                                          onOpenInvoicePreview(target);
+                                        }
+                                      }}
+                                      className="px-1.5 py-0.5 text-[9.5px] font-sans font-bold text-sky-200 bg-sky-950/60 hover:bg-sky-900/80 border border-sky-600/70 rounded whitespace-nowrap inline-flex items-center gap-1 cursor-pointer"
+                                      title={`ক্লিক করে ${tx.reconciledIntoInvoiceNo} ইনভয়েস দেখুন`}
+                                    >
+                                      <span>
+                                        সমন্বয় করা হয়েছে <span className="font-mono underline">{tx.reconciledIntoInvoiceNo}</span> নাম্বার ইনভয়েস এ
+                                      </span>
+                                      <ExternalLink className="w-2.5 h-2.5 shrink-0" />
+                                    </button>
                                   </div>
                                 )}
                                 {tx.reconciledFromInvoices && tx.reconciledFromInvoices.length > 0 && (
-                                  <div className="mt-1 flex justify-end">
-                                    <span className="px-1.5 py-0.5 text-[9.5px] font-sans font-bold text-[#45EBBE] bg-[#153D32] border border-emerald-700/60 rounded whitespace-nowrap">
-                                      পূর্বের সমন্বয়: {tx.reconciledFromInvoices.map((r) => r.invoiceNo).join(', ')}
-                                    </span>
+                                  <div className="mt-1 flex flex-wrap justify-end gap-1">
+                                    {tx.reconciledFromInvoices.map((r) => (
+                                      <button
+                                        key={r.txId || r.invoiceNo}
+                                        type="button"
+                                        onClick={() => {
+                                          const normNo = (r.invoiceNo || '').trim().toLowerCase();
+                                          const target =
+                                            (r.txId && transactions.find((t) => t.id === r.txId)) ||
+                                            transactions.find(
+                                              (t) => (t.invoiceNo || '').trim().toLowerCase() === normNo
+                                            );
+                                          if (target && onOpenInvoicePreview) {
+                                            onOpenInvoicePreview(target);
+                                          }
+                                        }}
+                                        className="px-1.5 py-0.5 text-[9.5px] font-sans font-bold text-[#45EBBE] bg-[#153D32] hover:bg-[#1B4E40] border border-emerald-600/70 rounded whitespace-nowrap inline-flex items-center gap-1 cursor-pointer"
+                                        title={`ক্লিক করে ${r.invoiceNo} ইনভয়েস দেখুন`}
+                                      >
+                                        <span>
+                                          পূর্বের সমন্বয়: <span className="font-mono underline">{r.invoiceNo}</span>
+                                        </span>
+                                        <ExternalLink className="w-2.5 h-2.5 shrink-0" />
+                                      </button>
+                                    ))}
                                   </div>
                                 )}
                               </td>
