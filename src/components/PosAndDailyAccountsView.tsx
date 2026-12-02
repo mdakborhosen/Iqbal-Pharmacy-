@@ -288,6 +288,13 @@ interface PosAndDailyAccountsViewProps {
     reason: string;
     refundMethod: Transaction['paymentMethod'];
   }) => Promise<Transaction | null>;
+  onCreatePurchaseReturn?: (params: {
+    originalTx: Transaction;
+    returnItems: Array<{ brandName: string; medicineId?: string; qty: number; unitPrice: number }>;
+    refundAmount: number;
+    reason: string;
+    refundMethod: Transaction['paymentMethod'];
+  }) => Promise<Transaction | null>;
   onRepeatCustomerOrder?: (tx: Transaction) => void;
   heldCarts?: HeldPosCart[];
   onHoldCurrentCart?: (label?: string) => void;
@@ -434,6 +441,7 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
   preselectedCustomerId,
   onClearPreselectedCustomer,
   onCreateSalesReturn,
+  onCreatePurchaseReturn,
   onRepeatCustomerOrder,
   heldCarts = [],
   onHoldCurrentCart,
@@ -617,7 +625,7 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
   const [startDateFilter, setStartDateFilter] = useState<string>(getTodayDateStr());
   const [endDateFilter, setEndDateFilter] = useState<string>(getTodayDateStr());
   const [txTypeFilter, setTxTypeFilter] = useState<
-    'ALL' | 'sale' | 'purchase' | 'purchase_folders' | 'sales_return' | 'due_collection' | 'due_payment'
+    'ALL' | 'sale' | 'purchase' | 'purchase_folders' | 'sales_return' | 'purchase_return' | 'due_collection' | 'due_payment'
   >('ALL');
   const [selectedPurchaseFolderKey, setSelectedPurchaseFolderKey] = useState<string | null>(null);
   const [purchaseFolderSearch, setPurchaseFolderSearch] = useState<string>('');
@@ -645,6 +653,21 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
       onClearPreselectedCustomer?.();
     }
   }, [preselectedCustomerId, onClearPreselectedCustomer]);
+
+  const prevAutoTierCustomerRef = useRef<string>('walk-in');
+  useEffect(() => {
+    if (!onChangePricingTier) return;
+    if (prevAutoTierCustomerRef.current === selectedCustomerId) return;
+    prevAutoTierCustomerRef.current = selectedCustomerId;
+    if (selectedCustomerId === 'walk-in') {
+      if (!editingInvoiceTx) onChangePricingTier('retail');
+      return;
+    }
+    const cust = customers.find((c) => c.id === selectedCustomerId);
+    if (cust?.pricingTier) {
+      onChangePricingTier(cust.pricingTier);
+    }
+  }, [selectedCustomerId, customers, editingInvoiceTx, onChangePricingTier]);
 
   useEffect(() => {
     if (externalPreviewInvoice) {
@@ -1591,6 +1614,9 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
       } else if (tx.txType === 'purchase') {
         totalPurchaseBill += tx.grandTotal || 0;
         purchaseCashPaid += tx.paidAmount || 0;
+      } else if (tx.txType === 'purchase_return') {
+        totalPurchaseBill -= Math.abs(tx.grandTotal || 0);
+        purchaseCashPaid -= Math.abs(tx.paidAmount || 0);
       }
     }
 
@@ -2715,7 +2741,8 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
               { id: 'sale', label: 'বিক্রয় ইনভয়েস (স্টক কমেছে)' },
               { id: 'purchase', label: 'ক্রয় ইনভয়েস (স্টক বেড়েছে)' },
               { id: 'purchase_folders', label: '📁 কোম্পানির ক্রয় ফোল্ডার' },
-              { id: 'sales_return', label: 'সেলস রিটার্ন (ক্রেডিট নোট)' },
+              { id: 'sales_return', label: 'সেলস রিটার্ন' },
+              { id: 'purchase_return', label: 'ক্রয় রিটার্ন (সাপ্লায়ার)' },
               { id: 'due_collection', label: 'বকেয়া আদায় (বিক্রয়)' },
               { id: 'due_payment', label: 'বকেয়া পরিশোধ (ক্রয়)' },
             ].map((tab) => (
@@ -3115,6 +3142,32 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                                   <FileText className="w-3.5 h-3.5" />
                                   <span>ক্রয় ইনভয়েস</span>
                                 </button>
+                                {onCreatePurchaseReturn && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const parsed = parseTransactionItemsDetailed(tx.itemsSummary || '', catalog);
+                                      const initMap: Record<number, number> = {};
+                                      parsed.forEach((p, idx) => {
+                                        if (
+                                          p.formPrefix !== 'due' &&
+                                          !isDueEntryItem({ brandName: p.cleanName || p.brandAndStrength, formPrefix: p.formPrefix })
+                                        ) {
+                                          initMap[idx] = 0;
+                                        }
+                                      });
+                                      setReturnQtyMap(initMap);
+                                      setReturnReason('মেয়াদোত্তীর্ণ / নষ্ট (সাপ্লায়ার ফেরত)');
+                                      setReturnMethod(tx.dueAmount > 0 ? 'due' : 'cash');
+                                      setReturnTargetTx(tx);
+                                    }}
+                                    className="px-2 py-1 text-xs font-semibold text-rose-200 bg-rose-950/60 hover:bg-rose-900/70 border border-rose-700/60 rounded inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                                    title="সাপ্লায়ারকে ক্রয় রিটার্ন (Expired / Damaged Return)"
+                                  >
+                                    <RotateCcw className="w-3.5 h-3.5" />
+                                    <span>রিটার্ন</span>
+                                  </button>
+                                )}
                                 <button
                                   type="button"
                                   onClick={() => handleEditInvoiceAction(tx)}
@@ -3341,6 +3394,13 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                               স্টক বৃদ্ধি (+{tx.totalCount} পিস)
                             </div>
                           </div>
+                        ) : tx.txType === 'purchase_return' ? (
+                          <div>
+                            <span className="font-bold text-orange-300">ক্রয় রিটার্ন (সাপ্লায়ার)</span>
+                            <div className="text-[11px] font-mono text-amber-300">
+                              স্টক ফেরত (-{tx.totalCount} পিস)
+                            </div>
+                          </div>
                         ) : dueTxKindMap.get(tx.id) === 'due_payment' ? (
                           <div>
                             <span className="font-bold text-rose-300">বকেয়া পরিশোধ</span>
@@ -3489,8 +3549,36 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                               ? 'বিক্রয় ইনভয়েস'
                               : tx.txType === 'sales_return'
                               ? 'ক্রেডিট নোট'
+                              : tx.txType === 'purchase_return'
+                              ? 'রিটার্ন চালান'
                               : 'রশিদ'}
                           </button>
+                          {tx.txType === 'purchase' && onCreatePurchaseReturn && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const parsed = parseTransactionItemsDetailed(tx.itemsSummary || '', catalog);
+                                const initMap: Record<number, number> = {};
+                                parsed.forEach((p, idx) => {
+                                  if (
+                                    p.formPrefix !== 'due' &&
+                                    !isDueEntryItem({ brandName: p.cleanName || p.brandAndStrength, formPrefix: p.formPrefix })
+                                  ) {
+                                    initMap[idx] = 0;
+                                  }
+                                });
+                                setReturnQtyMap(initMap);
+                                setReturnReason('মেয়াদোত্তীর্ণ / নষ্ট (সাপ্লায়ার ফেরত)');
+                                setReturnMethod(tx.dueAmount > 0 ? 'due' : 'cash');
+                                setReturnTargetTx(tx);
+                              }}
+                              className="px-2 py-1 text-xs font-semibold text-rose-200 bg-rose-950/60 hover:bg-rose-900/70 border border-rose-700/60 rounded transition-colors inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                              title="সাপ্লায়ারকে ক্রয় রিটার্ন (Expired / Damaged Return)"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" />
+                              রিটার্ন
+                            </button>
+                          )}
                           {tx.txType === 'sale' && onCreateSalesReturn && (
                             <button
                               type="button"
@@ -5106,6 +5194,38 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                 </>
               )}
             </button>
+            {((previewInvoice.txType === 'sale' && onCreateSalesReturn) ||
+              (previewInvoice.txType === 'purchase' && onCreatePurchaseReturn)) && (
+              <button
+                type="button"
+                onClick={() => {
+                  const target = previewInvoice;
+                  const parsed = parseTransactionItemsDetailed(target.itemsSummary || '', catalog);
+                  const initMap: Record<number, number> = {};
+                  parsed.forEach((p, idx) => {
+                    if (
+                      p.formPrefix !== 'due' &&
+                      !isDueEntryItem({ brandName: p.cleanName || p.brandAndStrength, formPrefix: p.formPrefix })
+                    ) {
+                      initMap[idx] = 0;
+                    }
+                  });
+                  setPreviewInvoice(null);
+                  setReturnQtyMap(initMap);
+                  setReturnReason(
+                    target.txType === 'purchase'
+                      ? 'মেয়াদোত্তীর্ণ / নষ্ট (সাপ্লায়ার ফেরত)'
+                      : 'কাস্টমার ফেরত (পণ্য অক্ষত)'
+                  );
+                  setReturnMethod(target.txType === 'purchase' && target.dueAmount > 0 ? 'due' : 'cash');
+                  setReturnTargetTx(target);
+                }}
+                className="px-3.5 py-2 text-xs font-bold text-rose-100 bg-rose-700 hover:bg-rose-600 border border-rose-500 rounded-lg flex items-center gap-1.5 cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>{previewInvoice.txType === 'purchase' ? 'ক্রয় রিটার্ন' : 'সেলস রিটার্ন'}</span>
+              </button>
+            )}
             {(previewInvoice.txType === 'sale' || previewInvoice.txType === 'purchase') && (
               <button
                 type="button"
@@ -5411,8 +5531,9 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
         }}
       />
 
-      {/* Sales Return / Credit Note Modal */}
-      {returnTargetTx && onCreateSalesReturn && (() => {
+      {/* Sales & Purchase Return Modal */}
+      {returnTargetTx && (returnTargetTx.txType === 'purchase' ? onCreatePurchaseReturn : onCreateSalesReturn) && (() => {
+        const isPurchaseRet = returnTargetTx.txType === 'purchase';
         const parsedLines = parseTransactionItemsDetailed(returnTargetTx.itemsSummary || '', catalog);
         const returnableLines = parsedLines
           .map((p, idx) => ({ p, idx }))
@@ -5437,10 +5558,14 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                 <div>
                   <h3 className="text-base font-bold text-white flex items-center gap-2">
                     <RotateCcw className="w-4 h-4 text-rose-300" />
-                    সেলস রিটার্ন / ক্রেডিট নোট ({returnTargetTx.invoiceNo})
+                    {isPurchaseRet
+                      ? `ক্রয় রিটার্ন / সাপ্লায়ার ফেরত (${returnTargetTx.invoiceNo})`
+                      : `সেলস রিটার্ন / ক্রেডিট নোট (${returnTargetTx.invoiceNo})`}
                   </h3>
                   <p className="text-xs text-emerald-300/75 mt-0.5">
-                    ক্রেতা: {returnTargetTx.partyName} · ফেরত দেওয়া ওষুধ সরাসরি স্টকে ফেরত যোগ হবে
+                    {isPurchaseRet
+                      ? `সাপ্লায়ার: ${returnTargetTx.partyName} · ফেরত দেওয়া ওষুধ বর্তমান স্টক থেকে বাদ যাবে`
+                      : `ক্রেতা: ${returnTargetTx.partyName} · ফেরত দেওয়া ওষুধ সরাসরি স্টকে ফেরত যোগ হবে`}
                   </p>
                 </div>
                 <button
@@ -5468,7 +5593,7 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                         <div className="min-w-0 flex-1">
                           <div className="font-bold text-white truncate">{p.cleanName || p.brandAndStrength}</div>
                           <div className="text-[11px] text-emerald-300/75 font-mono tabular-nums">
-                            বিক্রিত: {p.qty} পিস · দর ৳{formatCleanMoney(p.unitPrice || 0)}
+                            {isPurchaseRet ? 'ক্রয়কৃত' : 'বিক্রিত'}: {p.qty} পিস · দর ৳{formatCleanMoney(p.unitPrice || 0)}
                           </div>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
@@ -5520,9 +5645,25 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                     onChange={(e) => setReturnReason(e.target.value)}
                     className="w-full px-3 py-2 bg-[#0A1915] text-white border border-emerald-800/60 rounded-lg focus:outline-none focus:border-[#24CFA4]"
                   />
+                  {isPurchaseRet && (
+                    <div className="flex flex-wrap gap-1 mt-1.5">
+                      {['মেয়াদোত্তীর্ণ (Expired)', 'নষ্ট/ড্যামেজ', 'অতিরিক্ত স্টক ফেরত'].map((rPreset) => (
+                        <button
+                          key={rPreset}
+                          type="button"
+                          onClick={() => setReturnReason(rPreset)}
+                          className="px-1.5 py-0.5 text-[10px] font-semibold bg-[#0E241E] hover:bg-[#153D32] text-emerald-200 border border-emerald-800/60 rounded cursor-pointer"
+                        >
+                          {rPreset}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
                 <div>
-                  <label className="block text-emerald-200/80 mb-1">ফেরত মাধ্যম (Refund)</label>
+                  <label className="block text-emerald-200/80 mb-1">
+                    {isPurchaseRet ? 'টাকা সমন্বয় / ফেরত মাধ্যম' : 'ফেরত মাধ্যম (Refund)'}
+                  </label>
                   <select
                     value={returnMethod}
                     onChange={(e) => setReturnMethod(e.target.value as Transaction['paymentMethod'])}
@@ -5537,7 +5678,9 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
               </div>
 
               <div className="p-3 bg-[#0E241E] border border-emerald-800/50 rounded-lg flex items-center justify-between">
-                <span className="text-xs font-bold text-emerald-200">মোট ক্রেডিট নোট / ফেরত মূল্য:</span>
+                <span className="text-xs font-bold text-emerald-200">
+                  {isPurchaseRet ? 'মোট সাপ্লায়ার রিটার্ন মূল্য:' : 'মোট ক্রেডিট নোট / ফেরত মূল্য:'}
+                </span>
                 <span className="text-lg font-extrabold font-mono tabular-nums text-rose-300">
                   ৳{formatCleanMoney(roundedRefund)}
                 </span>
@@ -5571,13 +5714,21 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                     if (selectedItems.length === 0) return;
                     setSubmittingReturn(true);
                     try {
-                      const creditTx = await onCreateSalesReturn({
-                        originalTx: returnTargetTx,
-                        returnItems: selectedItems,
-                        refundAmount: roundedRefund,
-                        reason: returnReason.trim() || 'কাস্টমার ফেরত',
-                        refundMethod: returnMethod,
-                      });
+                      const creditTx = isPurchaseRet
+                        ? await onCreatePurchaseReturn?.({
+                            originalTx: returnTargetTx,
+                            returnItems: selectedItems,
+                            refundAmount: roundedRefund,
+                            reason: returnReason.trim() || 'সাপ্লায়ার ফেরত',
+                            refundMethod: returnMethod,
+                          })
+                        : await onCreateSalesReturn?.({
+                            originalTx: returnTargetTx,
+                            returnItems: selectedItems,
+                            refundAmount: roundedRefund,
+                            reason: returnReason.trim() || 'কাস্টমার ফেরত',
+                            refundMethod: returnMethod,
+                          });
                       setReturnTargetTx(null);
                       if (creditTx) {
                         setInvoicePrintWithPrice(true);
@@ -5589,7 +5740,11 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                   }}
                   className="px-4 py-2 text-xs font-extrabold bg-[#24CFA4] hover:bg-[#1EC097] text-[#042A21] rounded-lg cursor-pointer disabled:opacity-40"
                 >
-                  {submittingReturn ? 'প্রসেস হচ্ছে...' : 'রিটার্ন ও ক্রেডিট নোট নিশ্চিত করুন'}
+                  {submittingReturn
+                    ? 'প্রসেস হচ্ছে...'
+                    : isPurchaseRet
+                    ? 'ক্রয় রিটার্ন নিশ্চিত করুন'
+                    : 'রিটার্ন ও ক্রেডিট নোট নিশ্চিত করুন'}
                 </button>
               </div>
             </div>

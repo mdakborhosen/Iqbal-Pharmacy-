@@ -357,6 +357,10 @@ export function computeAnalyticsOverview(
       totalPurchases += tx.grandTotal || 0;
       day.purchases = Number((day.purchases + (tx.grandTotal || 0)).toFixed(2));
       dailyMap.set(key, day);
+    } else if (tx.txType === 'purchase_return') {
+      totalPurchases = Math.max(0, totalPurchases - Math.abs(tx.grandTotal || 0));
+      day.purchases = Number(Math.max(0, day.purchases - Math.abs(tx.grandTotal || 0)).toFixed(2));
+      dailyMap.set(key, day);
     } else if (tx.txType === 'sales_return') {
       totalReturns += Math.abs(tx.grandTotal || 0);
       day.sales = Number((day.sales - Math.abs(tx.grandTotal || 0)).toFixed(2));
@@ -451,6 +455,8 @@ export function computeExpectedCashForDate(
       cashDueCollected += tx.paidAmount || 0;
     } else if (tx.txType === 'purchase' || tx.txType === 'due_payment') {
       cashPurchasesPaid += tx.paidAmount || 0;
+    } else if (tx.txType === 'purchase_return') {
+      cashPurchasesPaid -= Math.abs(tx.paidAmount || 0);
     } else if (tx.txType === 'sales_return') {
       cashRefundsPaid += Math.abs(tx.paidAmount || 0);
     }

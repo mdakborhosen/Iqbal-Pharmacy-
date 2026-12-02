@@ -4570,12 +4570,23 @@ export default function App() {
       dosageForm: med.dosageForm,
     });
     const currentStock = getInventoryStockForMedicine(inventory, med);
-    const basePrice = invMatch ? invMatch.unitPrice : med.unitPrice;
+    const retailPrice = invMatch ? invMatch.unitPrice : med.unitPrice;
+    const explicitWholesale =
+      invMatch && typeof invMatch.wholesalePrice === 'number' && invMatch.wholesalePrice > 0
+        ? invMatch.wholesalePrice
+        : typeof med.wholesalePrice === 'number' && med.wholesalePrice > 0
+        ? med.wholesalePrice
+        : 0;
     const basePurPrice = invMatch
       ? invMatch.purchasePrice
       : typeof med.purchasePrice === 'number' && med.purchasePrice > 0
       ? med.purchasePrice
-      : Number((basePrice * 0.88).toFixed(2));
+      : Number((retailPrice * 0.88).toFixed(2));
+    const effectiveWholesale =
+      explicitWholesale > 0
+        ? explicitWholesale
+        : Math.max(basePurPrice, Number((retailPrice * 0.92).toFixed(2)));
+    const activeBasePrice = pricingTier === 'wholesale' ? effectiveWholesale : retailPrice;
 
     setPosCart((prev) => {
       const existing = prev.find((item) => item.medicineId === med.id);
@@ -4596,8 +4607,9 @@ export default function App() {
                 companyName: med.companyName,
                 strength: med.strength,
                 dosageForm: med.dosageForm,
-                unitPrice: basePrice,
-                originalUnitPrice: basePrice,
+                unitPrice: activeBasePrice,
+                wholesalePrice: effectiveWholesale,
+                originalUnitPrice: retailPrice,
                 purchasePrice: basePurPrice,
                 originalPurchasePrice: basePurPrice,
                 qty,
@@ -4609,7 +4621,35 @@ export default function App() {
       saveLocal(STORAGE_KEYS.POS_CART, next);
       return next;
     });
-    showToast(`${med.brandName} (${qty} পিস) বিক্রয় ইনভয়েসে যুক্ত হয়েছে`);
+    showToast(
+      `${med.brandName} (${qty} পিস${pricingTier === 'wholesale' ? ' · পাইকারি রেট' : ''}) বিক্রয় ইনভয়েসে যুক্ত হয়েছে`
+    );
+  };
+
+  const handleChangePricingTier = (nextTier: PricingTier) => {
+    setPricingTier(nextTier);
+    setPosCart((prev) => {
+      if (prev.length === 0) return prev;
+      const next = prev.map((item) => {
+        if (isDueEntryItem(item)) return item;
+        const retailVal =
+          typeof item.originalUnitPrice === 'number' && item.originalUnitPrice > 0
+            ? item.originalUnitPrice
+            : item.unitPrice;
+        const wholesaleVal =
+          typeof item.wholesalePrice === 'number' && item.wholesalePrice > 0
+            ? item.wholesalePrice
+            : Math.max(item.purchasePrice || 0, Number((retailVal * 0.92).toFixed(2)));
+        return {
+          ...item,
+          originalUnitPrice: retailVal,
+          wholesalePrice: wholesaleVal,
+          unitPrice: nextTier === 'wholesale' ? wholesaleVal : retailVal,
+        };
+      });
+      saveLocal(STORAGE_KEYS.POS_CART, next);
+      return next;
+    });
   };
 
   const handleUpdateCartQty = (medId: string, newQty: number) => {
@@ -5455,6 +5495,158 @@ export default function App() {
       amount: refundAmt,
     });
     showToast(`সেলস রিটার্ন (${invoiceNo}) সম্পন্ন এবং ফেরত ওষুধ স্টকে যুক্ত হয়েছে!`);
+    return returnTx;
+  };
+
+  const handleCreatePurchaseReturn = async (params: {
+    originalTx: Transaction;
+    returnItems: Array<{ brandName: string; medicineId?: string; qty: number; unitPrice: number }>;
+    refundAmount: number;
+    reason: string;
+    refundMethod: Transaction['paymentMethod'];
+  }): Promise<Transaction | null> => {
+    const validItems = params.returnItems.filter((it) => it.qty > 0);
+    if (validItems.length === 0) return null;
+
+    const nowMs = Date.now();
+    const txId = generateSafeId('tx_pret');
+    const invoiceNo = `PRET-${getTodayDateStr().replace(/-/g, '').slice(2)}-${generateSafeInvoiceSuffix()}`;
+    const refundAmt = sanitizeNumber(params.refundAmount, 0, Math.max(params.originalTx.grandTotal, params.refundAmount));
+    const totalCount = validItems.reduce((acc, it) => acc + it.qty, 0);
+    const itemsSummary = sanitizeString(
+      validItems
+        .map(
+          (it, idx) =>
+            `${idx + 1}. ret. ${it.brandName} × ${it.qty} pcs @ ৳${formatCleanMoney(it.unitPrice)} = ৳${formatCleanMoney(
+              it.qty * it.unitPrice
+            )} [ক্রয় ফেরত: ${params.reason}]`
+        )
+        .join('\n'),
+      10000
+    );
+
+    const returnTx: Transaction = {
+      id: txId,
+      shopId: effectiveShopId,
+      ownerId: effectiveCloudUid,
+      txType: 'purchase_return',
+      category: 'purchase_return',
+      invoiceNo,
+      dateStr: getTodayDateStr(),
+      partyId: params.originalTx.partyId || 'supplier',
+      partyName: params.originalTx.partyName,
+      partyPhone: params.originalTx.partyPhone || 'কোম্পানি ডিপো',
+      itemsSummary,
+      totalCount,
+      subTotal: refundAmt,
+      discount: 0,
+      grandTotal: refundAmt,
+      paidAmount: params.refundMethod === 'due' ? 0 : refundAmt,
+      dueAmount: params.refundMethod === 'due' ? refundAmt : 0,
+      paymentMethod: params.refundMethod,
+      staffName: sanitizeString(getOperatorName(activeStaff), 100),
+      staffRole: activeStaff.roleTitle === 'owner' ? 'owner' : 'staff',
+      counterName: sanitizeString(activeStaff.counterName, 60, 'কাউন্টার ১'),
+      returnForInvoiceNo: params.originalTx.invoiceNo,
+      returnForTxId: params.originalTx.id,
+      returnReason: params.reason,
+      updatedAtMs: nowMs,
+    };
+
+    const nextInv = inventory.map((inv) => ({ ...inv }));
+    const modifiedInv: InventoryItem[] = [];
+    for (const rItem of validItems) {
+      const matched = findMatchingInventoryRecord(nextInv, {
+        medicineId: rItem.medicineId,
+        brandName: rItem.brandName,
+        strength: '',
+        dosageForm: '',
+      });
+      if (matched) {
+        matched.id = getCanonicalDocId(matched.id, effectiveShopId);
+        matched.shopId = effectiveShopId;
+        matched.stockQty = sanitizeNumber(Math.max(0, matched.stockQty - rItem.qty), 0, 10000000);
+        matched.updatedAtMs = nowMs;
+        modifiedInv.push(matched);
+      }
+    }
+
+    if (modifiedInv.length > 0) {
+      setInventory(nextInv);
+      saveLocal(STORAGE_KEYS.INVENTORY, nextInv);
+      saveLocal(getScopedStorageKey(STORAGE_KEYS.INVENTORY, effectiveShopId), nextInv);
+    }
+
+    let updatedOriginalPurchaseTx: Transaction | null = null;
+    const baseTxList = transactions.map((t) => {
+      if (
+        params.refundMethod === 'due' &&
+        t.id === params.originalTx.id &&
+        (t.dueAmount || 0) > 0.009
+      ) {
+        const reduceAmt = Math.min(t.dueAmount, refundAmt);
+        const upd: Transaction = {
+          ...t,
+          dueAmount: Math.max(0, sanitizeNumber(t.dueAmount - reduceAmt)),
+          updatedAtMs: nowMs,
+        };
+        updatedOriginalPurchaseTx = upd;
+        return upd;
+      }
+      return t;
+    });
+
+    unmarkDeletedId(txId);
+    const nextTxList = sortTransactionsByDate([returnTx, ...baseTxList], 'desc');
+    setTransactions(nextTxList);
+    saveLocal(STORAGE_KEYS.TRANSACTIONS, nextTxList);
+    saveLocal(getScopedStorageKey(STORAGE_KEYS.TRANSACTIONS, effectiveShopId), nextTxList);
+
+    if (user || isCloudLoggedIn) {
+      const writes: Array<{ promise: Promise<unknown>; operationType: OperationType; path: string | null }> = [
+        {
+          promise: setDoc(
+            doc(db, 'transactions', getScopedFirestoreDocId(effectiveShopId, txId)),
+            buildTransactionCloudPayload(returnTx, effectiveCloudUid, effectiveShopId)
+          ),
+          operationType: OperationType.WRITE,
+          path: `transactions/${txId}`,
+        },
+        ...modifiedInv.map((invItem) => {
+          const canonInvId = getCanonicalDocId(invItem.id, effectiveShopId);
+          return {
+            promise: setDoc(
+              doc(db, 'inventory', getScopedFirestoreDocId(effectiveShopId, canonInvId)),
+              buildInventoryCloudPayload(invItem, effectiveCloudUid, effectiveShopId)
+            ),
+            operationType: OperationType.UPDATE,
+            path: `inventory/${canonInvId}`,
+          };
+        }),
+      ];
+      if (updatedOriginalPurchaseTx) {
+        const origUpd: Transaction = updatedOriginalPurchaseTx;
+        const canonOrigId = getCanonicalDocId(origUpd.id, effectiveShopId);
+        writes.push({
+          promise: setDoc(
+            doc(db, 'transactions', getScopedFirestoreDocId(effectiveShopId, canonOrigId)),
+            buildTransactionCloudPayload(origUpd, effectiveCloudUid, effectiveShopId)
+          ),
+          operationType: OperationType.UPDATE,
+          path: `transactions/${canonOrigId}`,
+        });
+      }
+      await fireAndRaceFirestoreWrites(writes, 1200);
+    }
+
+    recordAuditEvent({
+      actionType: 'purchase_return',
+      targetId: txId,
+      targetLabel: invoiceNo,
+      summary: `ক্রয় রিটার্ন / সাপ্লায়ার ফেরত (${invoiceNo} ← ${params.originalTx.invoiceNo}) · ৳${formatCleanMoney(refundAmt)}`,
+      amount: refundAmt,
+    });
+    showToast(`ক্রয় রিটার্ন (${invoiceNo}) সম্পন্ন এবং স্টক থেকে ${totalCount} পিস বাদ দেওয়া হয়েছে!`);
     return returnTx;
   };
 
@@ -10857,13 +11049,14 @@ export default function App() {
                   preselectedCustomerId={preselectedCustomerId}
                   onClearPreselectedCustomer={() => setPreselectedCustomerId(null)}
                   onCreateSalesReturn={handleCreateSalesReturn}
+                  onCreatePurchaseReturn={handleCreatePurchaseReturn}
                   onRepeatCustomerOrder={handleRepeatCustomerOrder}
                   heldCarts={heldCarts}
                   onHoldCurrentCart={handleHoldCurrentCart}
                   onResumeHeldCart={handleResumeHeldCart}
                   onDeleteHeldCart={handleDeleteHeldCart}
                   pricingTier={pricingTier}
-                  onChangePricingTier={setPricingTier}
+                  onChangePricingTier={handleChangePricingTier}
                   canViewCostsAndProfit={canViewCostsAndProfit}
                   onAddAiRxItemsToCart={handleAddAiRxItemsToCart}
                   externalPreviewInvoice={externalPreviewTx}
@@ -10910,11 +11103,12 @@ export default function App() {
                     setExternalPreviewTx(tx);
                     navigateToSection(
                       'pos_accounts',
-                      tx.txType === 'purchase' ? 'purchase_entry' : 'sale_pos',
+                      tx.txType === 'purchase' || tx.txType === 'purchase_return' ? 'purchase_entry' : 'sale_pos',
                       'daily-accounts-ledger'
                     );
                   }}
                   onDeleteTransaction={handleDeleteTransaction}
+                  onNavigate={navigateToSection}
                   appointments={appointments}
                   onSaveAppointment={handleSaveAppointment}
                   onUpdateAppointmentStatus={handleUpdateAppointmentStatus}
@@ -10956,6 +11150,7 @@ export default function App() {
                   onMarkAttendance={handleMarkAttendance}
                   accessibilityMode={accessibilityMode}
                   onToggleAccessibilityMode={handleToggleAccessibilityMode}
+                  onNavigate={navigateToSection}
                 />
               )}
               </div>

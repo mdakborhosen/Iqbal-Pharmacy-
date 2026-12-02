@@ -19,10 +19,8 @@ import {
   AlertCircle,
   X,
   Building2,
-  Sparkles,
   ShieldAlert,
   RotateCcw,
-  Send,
   FileSpreadsheet,
   Lock,
 } from 'lucide-react';
@@ -48,7 +46,6 @@ import {
   exportVatReturnCsv,
 } from '../utils/exportReports';
 import {
-  askPharmacyAssistantViaAi,
   fetchSnapshots,
   PharmacyPersistentState,
   restoreSnapshot,
@@ -82,7 +79,7 @@ export const AnalyticsAndChartsPanel: React.FC<AnalyticsAndChartsPanelProps> = (
   onStateRestored,
 }) => {
   const [activeTab, setActiveTab] = useState<
-    'overview' | 'stock_velocity' | 'companies' | 'forecast_risk' | 'vat_audit_backup' | 'ai_assistant'
+    'overview' | 'stock_velocity' | 'companies' | 'forecast_risk' | 'vat_audit_backup'
   >('overview');
   const [velocitySubTab, setVelocitySubTab] = useState<'fast' | 'slow' | 'dead'>('fast');
 
@@ -92,12 +89,6 @@ export const AnalyticsAndChartsPanel: React.FC<AnalyticsAndChartsPanelProps> = (
   const [restoringId, setRestoringId] = useState<string | null>(null);
   const [confirmRestoreId, setConfirmRestoreId] = useState<string | null>(null);
   const [snapshotFeedback, setSnapshotFeedback] = useState<string | null>(null);
-
-  // AI Assistant state
-  const [aiQuestion, setAiQuestion] = useState('');
-  const [aiLoading, setAiLoading] = useState(false);
-  const [aiError, setAiError] = useState<string | null>(null);
-  const [aiHistory, setAiHistory] = useState<Array<{ q: string; a: string }>>([]);
 
   const analytics = useMemo(
     () => computeAnalyticsOverview(transactions, inventory, catalog),
@@ -166,58 +157,6 @@ export const AnalyticsAndChartsPanel: React.FC<AnalyticsAndChartsPanelProps> = (
     }
   };
 
-  const handleAskAi = async (e: React.FormEvent, presetQ?: string) => {
-    e.preventDefault();
-    const q = (presetQ ?? aiQuestion).trim();
-    if (!q || aiLoading) return;
-    setAiLoading(true);
-    setAiError(null);
-    try {
-      const topSelling = analytics.fastMoving.slice(0, 8).map((f) => ({
-        brand: `${f.item.brandName} ${f.item.strength}`.trim(),
-        soldQty: f.soldQty,
-        revenue: f.revenue,
-        stockLeft: f.item.stockQty,
-      }));
-      const contextSummary: Record<string, unknown> = {
-        shopName,
-        totalSales: analytics.totalSales,
-        netSales,
-        totalReturns: analytics.totalReturns,
-        inventoryItemsCount: inventory.length,
-        topSellingMedicines: topSelling,
-        deadStockCount: analytics.deadStock.length,
-        highRiskExpiryCount: riskScores.filter((r) => r.riskScore >= 60).length,
-        anomalyCount: anomalies.length,
-        categorySales: analytics.categoryBreakdown,
-        seasonalDemandHints: seasonalForecasts.map((s) => ({
-          category: s.categoryBn,
-          season: s.seasonLabelBn,
-          recommendedReorderUnits: s.recommendedStockCount,
-        })),
-        ...(canViewCostsAndProfit
-          ? {
-              grossProfit: analytics.grossProfit,
-              profitMarginPct: analytics.profitMarginPct,
-              totalPurchases: analytics.totalPurchases,
-              totalOperatingExpenses: vatAndNetSummary.totalOperatingExpenses,
-              netProfitAfterExpenses: vatAndNetSummary.netProfitAfterExpenses,
-            }
-          : {
-              roleRestrictionNote:
-                'Purchase costs and profit figures are restricted for this staff role.',
-            }),
-      };
-      const answer = await askPharmacyAssistantViaAi(q, contextSummary);
-      setAiHistory((prev) => [{ q, a: answer }, ...prev]);
-      if (!presetQ) setAiQuestion('');
-    } catch (err: unknown) {
-      setAiError(err instanceof Error ? err.message : 'AI অ্যাসিস্ট্যান্ট উত্তর দিতে পারেনি।');
-    } finally {
-      setAiLoading(false);
-    }
-  };
-
   if (!isOpen) return null;
 
   return (
@@ -231,10 +170,10 @@ export const AnalyticsAndChartsPanel: React.FC<AnalyticsAndChartsPanelProps> = (
             </div>
             <div>
               <h2 className="text-base sm:text-lg font-extrabold text-white">
-                ব্যবসায়িক বিশ্লেষণ, পূর্বাভাস ও AI অ্যাসিস্ট্যান্ট
+                ব্যবসায়িক বিশ্লেষণ, পূর্বাভাস ও ভ্যাট রিপোর্ট
               </h2>
               <p className="text-xs text-emerald-200/70">
-                {shopName} · বিক্রয়, ভ্যাট, স্টক গতিবিধি, ঝুঁকি স্কোর ও স্মার্ট পরামর্শ
+                {shopName} · বিক্রয়, ভ্যাট, স্টক গতিবিধি, ঝুঁকি স্কোর ও ব্যাকআপ
               </p>
             </div>
           </div>
@@ -408,18 +347,6 @@ export const AnalyticsAndChartsPanel: React.FC<AnalyticsAndChartsPanelProps> = (
                   {anomalies.length}
                 </span>
               )}
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('ai_assistant')}
-              className={`px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
-                activeTab === 'ai_assistant'
-                  ? 'bg-[#24CFA4] text-[#042A21]'
-                  : 'text-emerald-200/80 hover:text-white'
-              }`}
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              AI অ্যাসিস্ট্যান্ট
             </button>
           </div>
 
@@ -946,78 +873,6 @@ export const AnalyticsAndChartsPanel: React.FC<AnalyticsAndChartsPanelProps> = (
                     </div>
                   )}
                 </div>
-              </div>
-            </div>
-          )}
-
-          {activeTab === 'ai_assistant' && (
-            <div className="bg-[#112620] border border-emerald-800/50 rounded-2xl p-4 space-y-4">
-              <div>
-                <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-[#45EBBE]" />
-                  ফার্মেসী AI বিজনেস অ্যাসিস্ট্যান্ট
-                </h3>
-                <p className="text-xs text-emerald-200/70">
-                  আপনার দোকানের বিক্রি, দ্রুত বিক্রি হওয়া ওষুধ, মেয়াদ ও স্টক সম্পর্কে বাংলা বা ইংরেজিতে প্রশ্ন করুন।
-                </p>
-              </div>
-
-              <div className="flex flex-wrap gap-1.5">
-                {[
-                  canViewCostsAndProfit
-                    ? 'গত মাসে কোন ক্যাটাগরি ও ওষুধে সবচেয়ে বেশি লাভ ও বিক্রি হয়েছে?'
-                    : 'সবচেয়ে বেশি বিক্রি হওয়া ওষুধগুলো কী কী?',
-                  'কোন ওষুধগুলো দ্রুত রি-অর্ডার করা জরুরি এবং মেয়াদ ঝুঁকি কেমন?',
-                  'ডেড স্টক কমাতে কী পদক্ষেপ নেওয়া উচিত?',
-                ].map((preset) => (
-                  <button
-                    key={preset}
-                    type="button"
-                    disabled={aiLoading}
-                    onClick={(e) => handleAskAi(e, preset)}
-                    className="px-2.5 py-1.5 rounded-lg bg-[#0A1915] hover:bg-[#153D32] border border-emerald-800/60 text-[11px] text-[#45EBBE] cursor-pointer text-left"
-                  >
-                    {preset}
-                  </button>
-                ))}
-              </div>
-
-              <form onSubmit={(e) => handleAskAi(e)} className="flex items-center gap-2">
-                <input
-                  type="text"
-                  value={aiQuestion}
-                  onChange={(e) => setAiQuestion(e.target.value)}
-                  placeholder="প্রশ্ন লিখুন... যেমন: কোন ওষুধগুলো রি-অর্ডার করা দরকার?"
-                  className="flex-1 px-3 py-2.5 text-xs bg-[#0A1915] border border-emerald-800/70 rounded-xl text-white placeholder:text-emerald-200/40 focus:border-[#24CFA4] focus:outline-none"
-                />
-                <button
-                  type="submit"
-                  disabled={aiLoading || !aiQuestion.trim()}
-                  className="px-4 py-2.5 bg-[#24CFA4] hover:bg-[#1EC097] text-[#042A21] text-xs font-extrabold rounded-xl flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                  <span>{aiLoading ? 'বিশ্লেষণ হচ্ছে...' : 'জিজ্ঞাসা করুন'}</span>
-                </button>
-              </form>
-
-              {aiError && (
-                <div className="p-3 rounded-xl bg-rose-950/60 border border-rose-700/60 text-xs text-rose-200">
-                  {aiError}
-                </div>
-              )}
-
-              <div className="space-y-3 max-h-64 overflow-y-auto">
-                {aiHistory.map((item, idx) => (
-                  <div
-                    key={idx}
-                    className="p-3.5 rounded-xl bg-[#0A1915] border border-emerald-800/60 space-y-2 text-xs"
-                  >
-                    <div className="font-bold text-[#45EBBE]">প্রশ্ন: {item.q}</div>
-                    <div className="text-emerald-50 whitespace-pre-wrap leading-relaxed">
-                      {item.a}
-                    </div>
-                  </div>
-                ))}
               </div>
             </div>
           )}

@@ -272,7 +272,7 @@ export interface Transaction {
   id: string;
   shopId?: string;
   ownerId: string;
-  txType: 'sale' | 'purchase' | 'due_payment' | 'due_collection' | 'sales_return' | 'expense' | 'stock_adjustment';
+  txType: 'sale' | 'purchase' | 'due_payment' | 'due_collection' | 'sales_return' | 'purchase_return' | 'expense' | 'stock_adjustment';
   invoiceNo: string;
   dateStr: string;
   timeStr?: string;
@@ -807,6 +807,7 @@ export interface AuditLogEntry {
     | 'sale_delete'
     | 'sales_return'
     | 'purchase_create'
+    | 'purchase_return'
     | 'due_settlement'
     | 'price_change'
     | 'stock_adjust'

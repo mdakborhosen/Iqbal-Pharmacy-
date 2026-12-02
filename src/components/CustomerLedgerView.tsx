@@ -95,6 +95,11 @@ interface CustomerLedgerViewProps {
   onStartEditInvoice?: (tx: Transaction) => void;
   onOpenInvoicePreview?: (tx: Transaction) => void;
   onDeleteTransaction: (tx: Transaction) => Promise<void>;
+  onNavigate?: (
+    section: 'dashboard' | 'pos_accounts' | 'inventory' | 'customer_ledger' | 'compare' | 'staff_shop' | 'public_portal',
+    subTab?: string,
+    scrollTargetId?: string
+  ) => void;
   appointments?: ClinicalAppointment[];
   onSaveAppointment?: (appt: Omit<ClinicalAppointment, 'id' | 'createdAtMs'>) => Promise<void> | void;
   onUpdateAppointmentStatus?: (id: string, status: ClinicalAppointment['status']) => Promise<void> | void;
@@ -114,6 +119,7 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
   onStartEditInvoice,
   onOpenInvoicePreview,
   onDeleteTransaction,
+  onNavigate,
   appointments = [],
   onSaveAppointment,
   onUpdateAppointmentStatus,
@@ -272,7 +278,9 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
     const targetNorm = activeSupplier.normalizedKey;
     return transactions
       .filter((tx) => {
-        if (getDueTransactionKind(tx, transactions) !== 'due_payment') return false;
+        const isPay = getDueTransactionKind(tx, transactions) === 'due_payment';
+        const isPurRet = tx.txType === 'purchase_return';
+        if (!isPay && !isPurRet) return false;
         const pNorm = (tx.partyName || '').replace(/(\s*\(ডিপো চালান\)\s*)+$/gi, '').trim().toLowerCase();
         return pNorm === targetNorm || (tx.itemsSummary || '').toLowerCase().includes(targetNorm);
       })
@@ -516,6 +524,19 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
     return getWhatsAppChatHref(digits, msg);
   }, [activeCustomer, customerHistory, shopName]);
 
+  const activeCustomerFollowUpWaHref = useMemo(() => {
+    if (!activeCustomer?.nextFollowUpDate) return '';
+    const digits = formatWhatsAppPhoneDigits(activeCustomer.phone);
+    if (!digits) return '';
+    const msg = [
+      `আসসালামু আলাইকুম ${activeCustomer.name},`,
+      `*${shopName}* ডেন্টাল ও ক্লিনিক থেকে ফলো-আপ রিমাইন্ডার।`,
+      `আপনার পরবর্তী চেকআপ / ভিজিটের নির্ধারিত তারিখ: *${activeCustomer.nextFollowUpDate}*।`,
+      `সময়মতো আসার জন্য অনুরোধ করা হলো। সিরিয়ালের জন্য রিপ্লাই দিন।`,
+    ].join('\n');
+    return getWhatsAppChatHref(digits, msg);
+  }, [activeCustomer, shopName]);
+
   return (
     <div className="space-y-5 text-emerald-50">
       {/* Top Mode Switcher: Customer Receivable vs Supplier Payable vs Clinic Appointments + CSV Export */}
@@ -690,37 +711,62 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
                       </div>
                     </div>
 
-                    {onUpdateAppointmentStatus && (
-                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                        {(
-                          [
-                            { id: 'waiting', label: 'অপেক্ষমান' },
-                            { id: 'in_consultation', label: 'ভেতরে' },
-                            { id: 'completed', label: 'সম্পন্ন' },
-                            { id: 'cancelled', label: 'বাতিল' },
-                          ] as const
-                        ).map((st) => (
-                          <button
-                            key={st.id}
-                            type="button"
-                            onClick={() => onUpdateAppointmentStatus(appt.id, st.id)}
-                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer border transition-colors ${
-                              appt.status === st.id
-                                ? st.id === 'completed'
-                                  ? 'bg-[#24CFA4] text-[#042A21] border-[#24CFA4]'
-                                  : st.id === 'in_consultation'
-                                  ? 'bg-sky-500 text-white border-sky-400'
-                                  : st.id === 'cancelled'
-                                  ? 'bg-rose-600 text-white border-rose-500'
-                                  : 'bg-amber-400 text-[#042A21] border-amber-300'
-                                : 'bg-[#0A1915] text-emerald-200/75 border-emerald-800/60 hover:text-white'
-                            }`}
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                      {(() => {
+                        const apptDigits = formatWhatsAppPhoneDigits(appt.patientPhone);
+                        if (!apptDigits) return null;
+                        const chamberLabel =
+                          appt.chamber === 'dental_care_1'
+                            ? 'ইকবাল ডেন্টাল কেয়ার-১'
+                            : appt.chamber === 'dental_care_2'
+                            ? 'ইকবাল ডেন্টাল কেয়ার-২'
+                            : shopName;
+                        const apptMsg = `আসসালামু আলাইকুম ${appt.patientName}, *${chamberLabel}*-এ আপনার সিরিয়াল নং #${appt.serialNo} (${appt.dateStr}) নিশ্চিত রয়েছে।`;
+                        return (
+                          <a
+                            href={getWhatsAppChatHref(apptDigits, apptMsg)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="px-2 py-1 rounded-lg bg-[#25D366] hover:bg-[#1ebe5d] text-white text-[11px] font-bold inline-flex items-center gap-1"
+                            title="WhatsApp-এ সিরিয়াল রিমাইন্ডার পাঠান"
                           >
-                            {st.label}
-                          </button>
-                        ))}
-                      </div>
-                    )}
+                            <MessageCircle className="w-3 h-3" />
+                            <span>WhatsApp</span>
+                          </a>
+                        );
+                      })()}
+                      {onUpdateAppointmentStatus && (
+                        <>
+                          {(
+                            [
+                              { id: 'waiting', label: 'অপেক্ষমান' },
+                              { id: 'in_consultation', label: 'ভেতরে' },
+                              { id: 'completed', label: 'সম্পন্ন' },
+                              { id: 'cancelled', label: 'বাতিল' },
+                            ] as const
+                          ).map((st) => (
+                            <button
+                              key={st.id}
+                              type="button"
+                              onClick={() => onUpdateAppointmentStatus(appt.id, st.id)}
+                              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer border transition-colors ${
+                                appt.status === st.id
+                                  ? st.id === 'completed'
+                                    ? 'bg-[#24CFA4] text-[#042A21] border-[#24CFA4]'
+                                    : st.id === 'in_consultation'
+                                    ? 'bg-sky-500 text-white border-sky-400'
+                                    : st.id === 'cancelled'
+                                    ? 'bg-rose-600 text-white border-rose-500'
+                                    : 'bg-amber-400 text-[#042A21] border-amber-300'
+                                  : 'bg-[#0A1915] text-emerald-200/75 border-emerald-800/60 hover:text-white'
+                              }`}
+                            >
+                              {st.label}
+                            </button>
+                          ))}
+                        </>
+                      )}
+                    </div>
                   </div>
                 ))
               )}
@@ -729,6 +775,33 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
         </div>
       ) : ledgerTab === 'supplier' ? (
         <div className="space-y-5">
+          {/* Supplier Quick Hub Navigation */}
+          {onNavigate && (
+            <div className="bg-[#112620] border border-emerald-800/50 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="text-emerald-200/80 font-medium">
+                সাপ্লায়ার ব্যবস্থাপনা, কোম্পানি-ভিত্তিক ক্রয় ফোল্ডার ও নতুন ক্রয় দ্রুত খুলুন:
+              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => onNavigate('pos_accounts', 'purchase_entry')}
+                  className="px-3 py-1.5 bg-[#24CFA4] hover:bg-[#1EC097] text-[#042A21] font-extrabold rounded-lg cursor-pointer inline-flex items-center gap-1"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>নতুন ক্রয় ও ফোল্ডার</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('staff_shop')}
+                  className="px-3 py-1.5 bg-[#0E241E] hover:bg-[#153D32] text-[#45EBBE] border border-emerald-700/60 font-bold rounded-lg cursor-pointer inline-flex items-center gap-1"
+                >
+                  <Building2 className="w-3.5 h-3.5" />
+                  <span>সাপ্লায়ার ফার্মেসী তালিকা</span>
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Supplier Payable Summary Strip */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
             <div className="bg-[#112620] border border-emerald-800/50 rounded-2xl p-4">
@@ -942,16 +1015,23 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
 
                       {supplierPaymentHistory.length > 0 && (
                         <div>
-                          <h3 className="text-xs font-bold text-emerald-200/85 mb-2">পূর্ববর্তী পরিশোধের ইতিহাস</h3>
+                          <h3 className="text-xs font-bold text-emerald-200/85 mb-2">পূর্ববর্তী পরিশোধ ও ক্রয় রিটার্ন ইতিহাস</h3>
                           <div className="space-y-1.5 max-h-48 overflow-y-auto">
                             {supplierPaymentHistory.map((p) => (
                               <div key={p.id} className="p-2.5 bg-[#0E241E] border border-emerald-800/50 rounded-xl flex items-center justify-between text-xs">
                                 <div>
                                   <span className="font-mono font-bold text-white">{p.invoiceNo}</span>
+                                  {p.txType === 'purchase_return' && (
+                                    <span className="ml-2 px-1.5 py-0.5 text-[10px] font-bold bg-orange-950/80 text-orange-300 border border-orange-700/50 rounded">
+                                      ক্রয় রিটার্ন
+                                    </span>
+                                  )}
                                   <span className="text-emerald-300/70 ml-2">{p.dateStr}</span>
                                   <div className="text-[11px] text-emerald-200/75">{p.itemsSummary}</div>
                                 </div>
-                                <span className="font-mono tabular-nums font-bold text-[#45EBBE]">৳{p.paidAmount.toFixed(2)}</span>
+                                <span className={`font-mono tabular-nums font-bold ${p.txType === 'purchase_return' ? 'text-orange-300' : 'text-[#45EBBE]'}`}>
+                                  ৳{(p.txType === 'purchase_return' ? p.grandTotal : p.paidAmount).toFixed(2)}
+                                </span>
                               </div>
                             ))}
                           </div>
@@ -1236,6 +1316,17 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
                             >
                               <MessageCircle className="w-3 h-3" />
                               <span>রিফিল রিমাইন্ডার</span>
+                            </a>
+                          )}
+                          {activeCustomerFollowUpWaHref && (
+                            <a
+                              href={activeCustomerFollowUpWaHref}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="px-2.5 py-1 bg-sky-950/80 hover:bg-sky-900/80 text-sky-200 border border-sky-700/60 text-[11px] font-bold rounded-lg inline-flex items-center gap-1"
+                            >
+                              <CalendarClock className="w-3 h-3" />
+                              <span>ফলো-আপ রিমাইন্ডার</span>
                             </a>
                           )}
                         </div>

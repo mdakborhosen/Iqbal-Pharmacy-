@@ -1763,50 +1763,6 @@ Return a strict JSON object with key "items": an array of objects:
     }
   });
 
-  // Authenticated AI Pharmacy Business Assistant (grounded strictly on summary metrics passed by role-authorized user)
-  app.post('/api/ai/assistant', requireServerAuth, aiRateLimiter, async (req: AuthedRequest, res) => {
-    try {
-      const rawQuestion = String(req.body?.question || '').trim().slice(0, 500);
-      const contextSummary = req.body?.contextSummary && typeof req.body.contextSummary === 'object'
-        ? JSON.stringify(req.body.contextSummary).slice(0, 8000)
-        : '{}';
-
-      if (!rawQuestion) {
-        res.status(400).json({ ok: false, error: 'অনুগ্রহ করে আপনার প্রশ্ন লিখুন।' });
-        return;
-      }
-
-      if (!process.env.GEMINI_API_KEY) {
-        res.status(500).json({ ok: false, error: 'GEMINI_API_KEY is not configured' });
-        return;
-      }
-
-      const ai = new GoogleGenAI({ httpOptions: { headers: { 'User-Agent': 'aistudio-build' } } });
-      const prompt = `তুমি "ইকবাল ফার্মেসী" ম্যানেজমেন্ট সফটওয়্যারের একজন নির্ভুল ও পেশাদার বাংলা অ্যাসিস্ট্যান্ট।
-ব্যবহারকারীর ভূমিকা: ${req.authUser?.operatorRole || 'staff'}।
-শুধুমাত্র নিচের প্রদত্ত ফার্মেসী ডেটা ব্যবহার করে সংক্ষেপে, স্পষ্টভাবে বাংলায় উত্তর দাও। প্রদত্ত ডেটায় কোনো তথ্য না থাকলে অনুমান করে সংখ্যা বানিও না — পরিষ্কার বলে দাও ডেটায় নেই। লাভ বা ক্রয়মূল্য সম্পর্কিত তথ্য যদি contextSummary-তে না থাকে, তাহলে জানাবে যে আপনার বর্তমান একাউন্ট রোলে ক্রয়মূল্য বা লাভের তথ্য দেখার অনুমতি নেই।
-
-ফার্মেসী ডেটা (JSON):
-${contextSummary}
-
-প্রশ্ন: ${rawQuestion}`;
-
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: [{ role: 'user', parts: [{ text: prompt }] }],
-        config: {
-          thinkingConfig: { thinkingBudget: 0 },
-        },
-      });
-
-      res.json({ ok: true, answer: (response.text || '').trim() || 'উত্তর তৈরি করা যায়নি।' });
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Assistant query failed';
-      console.error('Error in /api/ai/assistant:', err);
-      res.status(500).json({ ok: false, error: msg });
-    }
-  });
-
   // ============================================================================
   // Live MedEx (https://medex.com.bd/) Direct Search & Price Sync Engine
   // ============================================================================

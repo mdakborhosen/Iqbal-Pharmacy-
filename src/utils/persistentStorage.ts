@@ -741,23 +741,6 @@ export async function readPrescriptionViaAi(imageDataUrl: string): Promise<AiPre
   return Array.isArray(json.items) ? (json.items as AiPrescriptionItem[]) : [];
 }
 
-export async function askPharmacyAssistantViaAi(
-  question: string,
-  contextSummary: Record<string, unknown>
-): Promise<string> {
-  const res = await fetchWithTimeout(`${getApiBaseUrl()}/api/ai/assistant`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
-    body: JSON.stringify({ question, contextSummary }),
-  }, 20000);
-  notifyUnauthorizedIf401(res);
-  const json = await res.json().catch(() => null);
-  if (!res.ok || !json?.ok) {
-    throw new Error(json?.error || 'AI অ্যাসিস্ট্যান্ট থেকে উত্তর পাওয়া যায়নি।');
-  }
-  return String(json.answer || '').trim();
-}
-
 export function downloadPharmacyBackupJson(state: PharmacyPersistentState): void {
   const cleanState: PharmacyPersistentState = {
     ...state,

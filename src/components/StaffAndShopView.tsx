@@ -107,6 +107,11 @@ interface StaffAndShopViewProps {
   onMarkAttendance?: (rec: Omit<StaffAttendanceRecord, 'id' | 'updatedAtMs'>) => Promise<void> | void;
   accessibilityMode?: boolean;
   onToggleAccessibilityMode?: () => void;
+  onNavigate?: (
+    section: 'dashboard' | 'pos_accounts' | 'inventory' | 'customer_ledger' | 'compare' | 'staff_shop' | 'public_portal',
+    subTab?: string,
+    scrollTargetId?: string
+  ) => void;
 }
 
 export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
@@ -140,6 +145,7 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
   onMarkAttendance,
   accessibilityMode = false,
   onToggleAccessibilityMode,
+  onNavigate,
 }) => {
   // Navigation Sub-Tabs
   const isStrictOwnerBoot = isCloudLoggedIn && isStrictPlatformAdmin(cloudSession);
@@ -1291,14 +1297,34 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
               </p>
             </div>
 
-            <button
-              type="button"
-              onClick={openNewSupplierModal}
-              className="px-4 py-2 bg-[#24CFA4] hover:bg-[#1EC097] text-[#042A21] text-xs font-extrabold rounded-xl flex items-center gap-1.5 self-start sm:self-auto cursor-pointer shadow-xs whitespace-nowrap shrink-0"
-            >
-              <Plus className="w-4 h-4" />
-              <span>+ নতুন সাপ্লায়ার ফার্মেসী যোগ</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+              {onNavigate && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('customer_ledger')}
+                    className="px-3 py-2 bg-[#0E241E] hover:bg-[#153D32] text-[#45EBBE] border border-emerald-700/60 text-xs font-bold rounded-xl cursor-pointer whitespace-nowrap"
+                  >
+                    সাপ্লায়ার বাকি খাতা
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('pos_accounts', 'purchase_entry')}
+                    className="px-3 py-2 bg-[#0E241E] hover:bg-[#153D32] text-sky-200 border border-sky-700/60 text-xs font-bold rounded-xl cursor-pointer whitespace-nowrap"
+                  >
+                    ক্রয় ইনভয়েস ও ফোল্ডার
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                onClick={openNewSupplierModal}
+                className="px-4 py-2 bg-[#24CFA4] hover:bg-[#1EC097] text-[#042A21] text-xs font-extrabold rounded-xl flex items-center gap-1.5 cursor-pointer shadow-xs whitespace-nowrap shrink-0"
+              >
+                <Plus className="w-4 h-4" />
+                <span>+ নতুন সাপ্লায়ার ফার্মেসী যোগ</span>
+              </button>
+            </div>
           </div>
 
           <div className="relative">
@@ -1350,6 +1376,19 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
                   waNumber,
                   `আসসালামু আলাইকুম ${sp.name}, ${shopProfile.shopName || 'ইকবাল ফার্মেসী'} থেকে ঔষধের অর্ডার/তথ্যের জন্য যোগাযোগ করছি।`
                 );
+                const spNameLow = sp.name.trim().toLowerCase();
+                const spPurchaseStats = transactions.reduce(
+                  (acc, t) => {
+                    if (t.txType !== 'purchase') return acc;
+                    const tNorm = (t.partyName || '').replace(/\s*\(ডিপো চালান\)\s*$/, '').trim().toLowerCase();
+                    if (tNorm === spNameLow) {
+                      acc.totalPurchase += t.grandTotal || 0;
+                      acc.totalDue += t.dueAmount || 0;
+                    }
+                    return acc;
+                  },
+                  { totalPurchase: 0, totalDue: 0 }
+                );
 
                 return (
                   <div
@@ -1364,9 +1403,16 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
                           </div>
                           <div className="min-w-0">
                             <h4 className="font-bold text-white text-sm truncate">{sp.name}</h4>
-                            <span className="inline-block mt-0.5 px-2 py-0.5 text-[10px] font-bold bg-[#153D32] text-[#45EBBE] border border-emerald-700/50 rounded-full">
-                              সকল কোম্পানির ঔষধ
-                            </span>
+                            <div className="flex flex-wrap items-center gap-1 mt-0.5">
+                              <span className="inline-block px-2 py-0.5 text-[10px] font-bold bg-[#153D32] text-[#45EBBE] border border-emerald-700/50 rounded-full">
+                                সকল কোম্পানির ঔষধ
+                              </span>
+                              {spPurchaseStats.totalDue > 0 && (
+                                <span className="inline-block px-2 py-0.5 text-[10px] font-mono font-bold bg-rose-950/80 text-rose-300 border border-rose-700/50 rounded-full">
+                                  বকেয়া: ৳{Math.round(spPurchaseStats.totalDue)}
+                                </span>
+                              )}
+                            </div>
                           </div>
                         </div>
 
