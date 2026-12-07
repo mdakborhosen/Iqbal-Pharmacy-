@@ -81,6 +81,7 @@ import { calculateLoyaltyEarned, detectPharmacyAnomalies } from './utils/pharmac
 import { searchMedexLiveFromApi, syncMedexPricesFromApi } from './utils/medexLiveClient';
 import { isDueEntryItem, orderCartItemsWithDueLast } from './utils/whatsappShare';
 import {
+  adjustSupplierPayableDue,
   matchesSaleInvoiceParty,
   normalizeSupplierPartyName,
   propagateEditedInvoiceReconciliation,
@@ -6216,6 +6217,73 @@ export default function App() {
     showToast(`${params.supplierName}-কে ৳${formatCleanMoney(amt)} বকেয়া পরিশোধ সম্পন্ন হয়েছে!`);
   };
 
+  const handleAdjustSupplierDue = async (params: {
+    supplierName: string;
+    supplierPhone: string;
+    newTotalDue: number;
+  }) => {
+    const nowMs = Date.now();
+    const res = adjustSupplierPayableDue({
+      transactions,
+      supplierName: params.supplierName,
+      supplierPhone: params.supplierPhone,
+      newTotalDue: sanitizeNumber(params.newTotalDue, 0, 100000000),
+      shopId: effectiveShopId,
+      ownerId: effectiveCloudUid,
+      staffName: sanitizeString(getOperatorName(activeStaff), 100),
+      staffRole: activeStaff.roleTitle === 'owner' ? 'owner' : 'staff',
+      counterName: sanitizeString(activeStaff.counterName, 60, 'কাউন্টার ১'),
+      dateStr: getTodayDateStr(),
+      nowMs,
+      newAdjustmentTxId: generateSafeId('tx_sup_adj'),
+      newAdjustmentInvoiceNo: `ADJ-${getTodayDateStr().replace(/-/g, '').slice(2)}-${generateSafeInvoiceSuffix()}`,
+    });
+
+    if (res.modifiedTransactions.length === 0) {
+      return;
+    }
+
+    if (res.createdAdjustmentTx) {
+      unmarkDeletedId(res.createdAdjustmentTx.id);
+    }
+
+    const nextList = sortTransactionsByDate(res.nextTransactions, 'desc');
+    setTransactions(nextList);
+    saveLocal(STORAGE_KEYS.TRANSACTIONS, nextList);
+    saveLocal(getScopedStorageKey(STORAGE_KEYS.TRANSACTIONS, effectiveShopId), nextList);
+
+    if (user || isCloudLoggedIn) {
+      await fireAndRaceFirestoreWrites(
+        res.modifiedTransactions.map((invTx) => {
+          const canonInvTxId = getCanonicalDocId(invTx.id, effectiveShopId);
+          return {
+            promise: setDoc(
+              doc(db, 'transactions', getScopedFirestoreDocId(effectiveShopId, canonInvTxId)),
+              buildTransactionCloudPayload(invTx, effectiveCloudUid, effectiveShopId)
+            ),
+            operationType:
+              res.createdAdjustmentTx && canonInvTxId === getCanonicalDocId(res.createdAdjustmentTx.id, effectiveShopId)
+                ? OperationType.WRITE
+                : OperationType.UPDATE,
+            path: `transactions/${canonInvTxId}`,
+          };
+        }),
+        1200
+      );
+    }
+
+    recordAuditEvent({
+      actionType: 'due_settlement',
+      targetId: res.modifiedTransactions[0].id,
+      targetLabel: params.supplierName,
+      summary: `সাপ্লায়ার মোট প্রদেয় বিল এডিট (${params.supplierName}) · ৳${formatCleanMoney(res.oldTotalDue)} → ৳${formatCleanMoney(res.newTotalDue)}`,
+      amount: res.newTotalDue,
+    });
+    showToast(
+      `${params.supplierName}-এর মোট প্রদেয় বিল ৳${formatCleanMoney(res.oldTotalDue)} থেকে ৳${formatCleanMoney(res.newTotalDue)} এ আপডেট হয়েছে!`
+    );
+  };
+
   const handleCreateExpense = (exp: Omit<ShopExpense, 'id' | 'createdAtMs'>) => {
     const newExp: ShopExpense = {
       ...exp,
@@ -11311,6 +11379,7 @@ export default function App() {
                   onDeleteCustomer={handleDeleteCustomer}
                   onCollectDuePayment={handleCollectDuePayment}
                   onPaySupplierDue={handlePaySupplierDue}
+                  onAdjustSupplierDue={handleAdjustSupplierDue}
                   onRepeatCustomerOrder={handleRepeatCustomerOrder}
                   onStartEditInvoice={handleStartEditInvoice}
                   onOpenInvoicePreview={(tx) => {

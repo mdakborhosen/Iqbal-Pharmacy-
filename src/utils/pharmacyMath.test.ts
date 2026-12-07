@@ -11,6 +11,7 @@ import {
 } from '../data/bdMedicines';
 import { checkCartDrugSafety, classifyControlledDrug } from './drugSafety';
 import {
+  adjustSupplierPayableDue,
   getAllSupplierCompanySummaries,
   getAllSupplierDueSummaries,
   propagateEditedInvoiceReconciliation,
@@ -604,4 +605,95 @@ test('Canonical medicine deduplication keeps forms/strengths separate while coll
   // 5. Static catalog itself has zero duplicate canonical identities
   assert.equal(deduplicateCatalogItems(BD_MEDICINES_CATALOG).length, BD_MEDICINES_CATALOG.length);
 });
+
+test('adjustSupplierPayableDue decreases, increases, and zeroes supplier total payable due cleanly', () => {
+  const baseTxs: Transaction[] = [
+    {
+      id: 'tx-belal-new',
+      ownerId: 'o1',
+      txType: 'purchase',
+      invoiceNo: 'PUR-261207-334',
+      dateStr: '2026-12-07',
+      partyId: 'supplier-company',
+      partyName: 'Belal Pharmacy (ডিপো চালান)',
+      partyPhone: '+880 1765-542111',
+      itemsSummary: '1.cap...',
+      totalCount: 100,
+      subTotal: 8464,
+      discount: 0,
+      grandTotal: 8464,
+      paidAmount: 0,
+      dueAmount: 8464,
+      paymentMethod: 'due',
+      staffName: 'Owner',
+      staffRole: 'owner',
+      counterName: 'C1',
+    },
+    {
+      id: 'tx-belal-old-paid',
+      ownerId: 'o1',
+      txType: 'purchase',
+      invoiceNo: 'PUR-261201-100',
+      dateStr: '2026-12-01',
+      partyId: 'supplier-company',
+      partyName: 'Belal Pharmacy (ডিপো চালান)',
+      partyPhone: '+880 1765-542111',
+      itemsSummary: '1.tab...',
+      totalCount: 50,
+      subTotal: 5000,
+      discount: 0,
+      grandTotal: 5000,
+      paidAmount: 5000,
+      dueAmount: 0,
+      paymentMethod: 'cash',
+      staffName: 'Owner',
+      staffRole: 'owner',
+      counterName: 'C1',
+    },
+  ];
+
+  // 1. Decrease 8464 -> 8000
+  const dec = adjustSupplierPayableDue({
+    transactions: baseTxs,
+    supplierName: 'Belal Pharmacy',
+    supplierPhone: '+880 1765-542111',
+    newTotalDue: 8000,
+    nowMs: 1000,
+  });
+  assert.equal(dec.oldTotalDue, 8464);
+  assert.equal(dec.newTotalDue, 8000);
+  assert.equal(getAllSupplierCompanySummaries(dec.nextTransactions)[0].totalDue, 8000);
+  assert.equal(dec.modifiedTransactions[0].grandTotal, 8000);
+  assert.equal(dec.modifiedTransactions[0].paidAmount, 0);
+
+  // 2. Increase 8000 -> 9500
+  const inc = adjustSupplierPayableDue({
+    transactions: dec.nextTransactions,
+    supplierName: 'Belal Pharmacy',
+    supplierPhone: '+880 1765-542111',
+    newTotalDue: 9500,
+    nowMs: 2000,
+  });
+  assert.equal(inc.oldTotalDue, 8000);
+  assert.equal(inc.newTotalDue, 9500);
+  assert.equal(getAllSupplierCompanySummaries(inc.nextTransactions)[0].totalDue, 9500);
+  assert.equal(inc.modifiedTransactions[0].grandTotal, 9500);
+
+  // 3. Zero out 9500 -> 0, then increase back from 0 -> 1200
+  const zeroed = adjustSupplierPayableDue({
+    transactions: inc.nextTransactions,
+    supplierName: 'Belal Pharmacy',
+    newTotalDue: 0,
+    nowMs: 3000,
+  });
+  assert.equal(getAllSupplierCompanySummaries(zeroed.nextTransactions)[0].totalDue, 0);
+  const reAdded = adjustSupplierPayableDue({
+    transactions: zeroed.nextTransactions,
+    supplierName: 'Belal Pharmacy',
+    newTotalDue: 1200,
+    nowMs: 4000,
+  });
+  assert.equal(getAllSupplierCompanySummaries(reAdded.nextTransactions)[0].totalDue, 1200);
+});
+
 

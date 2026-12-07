@@ -865,3 +865,182 @@ export function propagateEditedInvoiceReconciliation(params: {
     ),
   };
 }
+
+export function adjustSupplierPayableDue(params: {
+  transactions: Transaction[];
+  supplierName: string;
+  supplierPhone?: string;
+  newTotalDue: number;
+  shopId?: string;
+  ownerId?: string;
+  staffName?: string;
+  staffRole?: 'owner' | 'staff';
+  counterName?: string;
+  dateStr?: string;
+  nowMs?: number;
+  newAdjustmentTxId?: string;
+  newAdjustmentInvoiceNo?: string;
+}): {
+  nextTransactions: Transaction[];
+  modifiedTransactions: Transaction[];
+  createdAdjustmentTx?: Transaction;
+  oldTotalDue: number;
+  newTotalDue: number;
+} {
+  const targetNorm = normalizeSupplierPartyName(params.supplierName);
+  const targetDue = Math.max(0, Number((Number.isFinite(params.newTotalDue) ? params.newTotalDue : 0).toFixed(2)));
+  const nowMs = params.nowMs ?? Date.now();
+  const shopId = params.shopId || '';
+
+  const supplierPurchaseIndices: number[] = [];
+  let oldTotalDue = 0;
+
+  for (let i = 0; i < params.transactions.length; i++) {
+    const tx = params.transactions[i];
+    if (tx.txType === 'purchase' && normalizeSupplierPartyName(tx.partyName) === targetNorm) {
+      supplierPurchaseIndices.push(i);
+      if ((tx.dueAmount || 0) > 0.009) {
+        oldTotalDue = Number((oldTotalDue + (tx.dueAmount || 0)).toFixed(2));
+      }
+    }
+  }
+
+  if (Math.abs(targetDue - oldTotalDue) < 0.005) {
+    return {
+      nextTransactions: params.transactions,
+      modifiedTransactions: [],
+      oldTotalDue,
+      newTotalDue: oldTotalDue,
+    };
+  }
+
+  const nextTransactions = params.transactions.map((t) => ({ ...t }));
+  const modifiedTransactions: Transaction[] = [];
+
+  if (targetDue < oldTotalDue) {
+    let remainingReduction = Number((oldTotalDue - targetDue).toFixed(2));
+    const unpaidIndices = supplierPurchaseIndices
+      .filter((idx) => (nextTransactions[idx].dueAmount || 0) > 0.009)
+      .sort((aIdx, bIdx) =>
+        compareTransactionsByDate(nextTransactions[aIdx], nextTransactions[bIdx], 'desc')
+      );
+
+    for (const idx of unpaidIndices) {
+      if (remainingReduction <= 0.005) break;
+      const t = nextTransactions[idx];
+      const currentDue = Math.max(0, Number((t.dueAmount || 0).toFixed(2)));
+      const reduceBy = Math.min(currentDue, remainingReduction);
+      const nextDue = Math.max(0, Number((currentDue - reduceBy).toFixed(2)));
+      const paidAmt = Math.max(0, Number((t.paidAmount || 0).toFixed(2)));
+      const nextGrand = Math.max(
+        paidAmt,
+        Number(((t.grandTotal || 0) - reduceBy).toFixed(2))
+      );
+      const nextSub = Math.max(
+        paidAmt,
+        Number(((t.subTotal ?? t.grandTotal ?? 0) - reduceBy).toFixed(2))
+      );
+
+      const updated: Transaction = {
+        ...t,
+        subTotal: nextSub,
+        grandTotal: nextGrand,
+        dueAmount: nextDue,
+        paymentMethod:
+          nextDue <= 0.009 && t.paymentMethod === 'due'
+            ? paidAmt > 0
+              ? 'cash'
+              : t.paymentMethod
+            : t.paymentMethod,
+        updatedAtMs: nowMs,
+      };
+      nextTransactions[idx] = updated;
+      modifiedTransactions.push(updated);
+      remainingReduction = Number((remainingReduction - reduceBy).toFixed(2));
+    }
+
+    return {
+      nextTransactions,
+      modifiedTransactions,
+      oldTotalDue,
+      newTotalDue: targetDue,
+    };
+  }
+
+  // targetDue > oldTotalDue: increase due on the most recent active purchase challan, or create an opening balance challan
+  const increaseBy = Number((targetDue - oldTotalDue).toFixed(2));
+  const sortedPurchaseIndices = [...supplierPurchaseIndices].sort((aIdx, bIdx) =>
+    compareTransactionsByDate(nextTransactions[aIdx], nextTransactions[bIdx], 'desc')
+  );
+
+  const targetIdx =
+    sortedPurchaseIndices.find((idx) => (nextTransactions[idx].dueAmount || 0) > 0.009) ??
+    sortedPurchaseIndices.find((idx) => !nextTransactions[idx].reconciledIntoInvoiceNo) ??
+    sortedPurchaseIndices[0];
+
+  if (targetIdx !== undefined) {
+    const t = nextTransactions[targetIdx];
+    const nextDue = Number(((t.dueAmount || 0) + increaseBy).toFixed(2));
+    const nextGrand = Number(((t.grandTotal || 0) + increaseBy).toFixed(2));
+    const nextSub = Number(((t.subTotal ?? t.grandTotal ?? 0) + increaseBy).toFixed(2));
+    const paidAmt = Math.max(0, Number((t.paidAmount || 0).toFixed(2)));
+
+    const updated: Transaction = {
+      ...t,
+      subTotal: nextSub,
+      grandTotal: nextGrand,
+      dueAmount: nextDue,
+      paymentMethod:
+        nextDue > 0.009 && paidAmt === 0
+          ? 'due'
+          : t.paymentMethod,
+      updatedAtMs: nowMs,
+    };
+    nextTransactions[targetIdx] = updated;
+    modifiedTransactions.push(updated);
+
+    return {
+      nextTransactions,
+      modifiedTransactions,
+      oldTotalDue,
+      newTotalDue: targetDue,
+    };
+  }
+
+  const adjId = params.newAdjustmentTxId || `tx_sup_adj_${nowMs}`;
+  const dateKey = (params.dateStr || new Date().toISOString().slice(0, 10)).replace(/-/g, '').slice(2);
+  const adjInvNo = params.newAdjustmentInvoiceNo || `ADJ-${dateKey}-${String(nowMs).slice(-3)}`;
+  const cleanName = stripSupplierDepotSuffix(params.supplierName) || params.supplierName;
+  const createdAdjustmentTx: Transaction = {
+    id: adjId,
+    ...(shopId ? { shopId } : {}),
+    ownerId: params.ownerId || 'shared_iqbal_pharmacy',
+    txType: 'purchase',
+    invoiceNo: adjInvNo,
+    dateStr: params.dateStr || new Date().toISOString().slice(0, 10),
+    partyId: 'supplier-company',
+    partyName: `${cleanName} (ডিপো চালান)`,
+    partyPhone: params.supplierPhone || 'কোম্পানি ডিপো',
+    itemsSummary: `1.due.পূর্বের/সমন্বিত প্রদেয় বিল (৳${formatCleanMoney(increaseBy)}) × 1=${formatCleanMoney(increaseBy)} [নন-স্টক/শুধু-বিল]`,
+    totalCount: 1,
+    subTotal: increaseBy,
+    discount: 0,
+    grandTotal: increaseBy,
+    paidAmount: 0,
+    dueAmount: increaseBy,
+    paymentMethod: 'due',
+    staffName: params.staffName || 'Owner',
+    staffRole: params.staffRole || 'owner',
+    counterName: params.counterName || 'কাউন্টার ১',
+    updatedAtMs: nowMs,
+  };
+
+  return {
+    nextTransactions: [createdAdjustmentTx, ...nextTransactions],
+    modifiedTransactions: [createdAdjustmentTx],
+    createdAdjustmentTx,
+    oldTotalDue,
+    newTotalDue: targetDue,
+  };
+}
+

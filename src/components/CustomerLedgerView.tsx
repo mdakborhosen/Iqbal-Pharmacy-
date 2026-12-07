@@ -4,6 +4,7 @@ import {
   BookOpen,
   Building2,
   CalendarClock,
+  Check,
   CheckCircle2,
   CreditCard,
   Download,
@@ -97,6 +98,11 @@ interface CustomerLedgerViewProps {
     note: string;
     invoiceTx?: Transaction;
   }) => Promise<void>;
+  onAdjustSupplierDue?: (params: {
+    supplierName: string;
+    supplierPhone: string;
+    newTotalDue: number;
+  }) => Promise<void>;
   onRepeatCustomerOrder?: (tx: Transaction) => void;
   onStartEditInvoice?: (tx: Transaction) => void;
   onOpenInvoicePreview?: (tx: Transaction) => void;
@@ -123,6 +129,7 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
   onDeleteCustomer,
   onCollectDuePayment,
   onPaySupplierDue,
+  onAdjustSupplierDue,
   onRepeatCustomerOrder,
   onStartEditInvoice,
   onOpenInvoicePreview,
@@ -199,6 +206,9 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
   const [supPayNote, setSupPayNote] = useState('কোম্পানি/সাপ্লায়ার বকেয়া পরিশোধ');
   const [payingSupplier, setPayingSupplier] = useState(false);
   const [supPaySuccessMsg, setSupPaySuccessMsg] = useState('');
+  const [editingSupDueKey, setEditingSupDueKey] = useState<string | null>(null);
+  const [supDueEditStr, setSupDueEditStr] = useState('');
+  const [savingSupDueEdit, setSavingSupDueEdit] = useState(false);
 
   useEffect(() => {
     if (initialTab) {
@@ -533,6 +543,34 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
       setTimeout(() => setSupPaySuccessMsg(''), 3000);
     } finally {
       setPayingSupplier(false);
+    }
+  };
+
+  const handleSaveSupplierDueEdit = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!activeSupplier || !onAdjustSupplierDue || savingSupDueEdit) return;
+    const parsed = parseFloat(supDueEditStr);
+    if (Number.isNaN(parsed) || parsed < 0) return;
+    const targetDue = Number(parsed.toFixed(2));
+    if (Math.abs(targetDue - activeSupplier.totalDue) < 0.005) {
+      setEditingSupDueKey(null);
+      return;
+    }
+    setSavingSupDueEdit(true);
+    try {
+      await onAdjustSupplierDue({
+        supplierName: activeSupplier.displayName,
+        supplierPhone: activeSupplier.phone || 'কোম্পানি ডিপো',
+        newTotalDue: targetDue,
+      });
+      setEditingSupDueKey(null);
+      setSupPayAmountStr('');
+      setSupPaySuccessMsg(
+        `মোট প্রদেয় বিল আপডেট হয়েছে: ৳${formatCleanMoney(targetDue)}`
+      );
+      setTimeout(() => setSupPaySuccessMsg(''), 3000);
+    } finally {
+      setSavingSupDueEdit(false);
     }
   };
 
@@ -996,28 +1034,94 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
                           </div>
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
-                          <div
-                            className={`px-3.5 py-2 bg-[#0A1915] border rounded-xl text-right font-mono tabular-nums ${
-                              activeSupplier.totalDue > 0.009
-                                ? 'border-rose-800/60'
-                                : 'border-emerald-700/60'
-                            }`}
-                          >
-                            <div
-                              className={`text-[10px] font-sans ${
-                                activeSupplier.totalDue > 0.009 ? 'text-rose-300' : 'text-emerald-300'
+                          {editingSupDueKey === activeSupplier.normalizedKey && onAdjustSupplierDue ? (
+                            <form
+                              onSubmit={handleSaveSupplierDueEdit}
+                              className="px-3 py-2 bg-[#0A1915] border border-[#24CFA4] rounded-xl space-y-1.5"
+                            >
+                              <div className="text-[10px] font-sans font-semibold text-[#45EBBE]">
+                                মোট প্রদেয় বিল পরিবর্তন (কমানো/বাড়ানো)
+                              </div>
+                              <div className="flex items-center gap-1.5">
+                                <span className="text-xs font-mono text-emerald-200/80">৳</span>
+                                <input
+                                  type="number"
+                                  step="any"
+                                  min="0"
+                                  inputMode="decimal"
+                                  autoFocus
+                                  required
+                                  value={supDueEditStr}
+                                  onChange={(e) => setSupDueEditStr(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Escape') {
+                                      e.preventDefault();
+                                      setEditingSupDueKey(null);
+                                    }
+                                  }}
+                                  className="w-28 px-2 py-1 text-sm font-mono font-extrabold tabular-nums bg-[#112620] text-white border border-emerald-700/70 rounded-lg focus:border-[#24CFA4] focus:outline-none"
+                                />
+                                <button
+                                  type="submit"
+                                  disabled={savingSupDueEdit}
+                                  title="সংরক্ষণ করুন"
+                                  className="p-1.5 bg-[#24CFA4] hover:bg-[#1EC097] text-[#042A21] rounded-lg cursor-pointer disabled:opacity-50"
+                                >
+                                  <Check className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingSupDueKey(null)}
+                                  title="বাতিল করুন"
+                                  className="p-1.5 bg-[#153D32] hover:bg-rose-900/60 text-emerald-200 hover:text-rose-200 rounded-lg cursor-pointer"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </form>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={!onAdjustSupplierDue}
+                              onClick={() => {
+                                if (!onAdjustSupplierDue) return;
+                                setSupDueEditStr(String(activeSupplier.totalDue));
+                                setEditingSupDueKey(activeSupplier.normalizedKey);
+                              }}
+                              title={
+                                onAdjustSupplierDue
+                                  ? 'ক্লিক করে মোট প্রদেয় বিল এডিট (কমানো/বাড়ানো) করুন'
+                                  : undefined
+                              }
+                              className={`px-3.5 py-2 bg-[#0A1915] border rounded-xl text-right font-mono tabular-nums transition-colors ${
+                                activeSupplier.totalDue > 0.009
+                                  ? 'border-rose-800/60'
+                                  : 'border-emerald-700/60'
+                              } ${
+                                onAdjustSupplierDue
+                                  ? 'hover:border-[#24CFA4]/80 hover:bg-[#102620] cursor-pointer group'
+                                  : ''
                               }`}
                             >
-                              মোট প্রদেয় বাকি
-                            </div>
-                            <div
-                              className={`text-base font-extrabold ${
-                                activeSupplier.totalDue > 0.009 ? 'text-rose-400' : 'text-[#45EBBE]'
-                              }`}
-                            >
-                              ৳{formatCleanMoney(activeSupplier.totalDue)}
-                            </div>
-                          </div>
+                              <div
+                                className={`text-[10px] font-sans flex items-center justify-end gap-1 ${
+                                  activeSupplier.totalDue > 0.009 ? 'text-rose-300' : 'text-emerald-300'
+                                }`}
+                              >
+                                <span>মোট প্রদেয় বাকি</span>
+                                {onAdjustSupplierDue && (
+                                  <Edit3 className="w-2.5 h-2.5 opacity-75 group-hover:opacity-100 text-[#45EBBE]" />
+                                )}
+                              </div>
+                              <div
+                                className={`text-base font-extrabold ${
+                                  activeSupplier.totalDue > 0.009 ? 'text-rose-400' : 'text-[#45EBBE]'
+                                }`}
+                              >
+                                ৳{formatCleanMoney(activeSupplier.totalDue)}
+                              </div>
+                            </button>
+                          )}
                           {waDigits && (
                             <a
                               href={getWhatsAppChatHref(waDigits, waMsg)}
