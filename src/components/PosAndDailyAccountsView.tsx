@@ -2229,6 +2229,11 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
               <p className="text-[11px] text-amber-200/80">
                 আইটেম, পরিমাণ বা মূল্য পরিবর্তন করে নিচে সংরক্ষণ করলে স্টক স্বয়ংক্রিয়ভাবে সমন্বয় হবে।
               </p>
+              {editingInvoiceTx.reconciledIntoInvoiceNo && (
+                <p className="text-[11px] font-semibold text-[#45EBBE]">
+                  এই ইনভয়েসের বকেয়া {editingInvoiceTx.reconciledIntoInvoiceNo}-এ সমন্বিত আছে—এটির Due পরিবর্তন করলে পরবর্তী ওই ইনভয়েসের Due স্বয়ংক্রিয়ভাবে আপডেট হবে।
+                </p>
+              )}
             </div>
             <button
               type="button"

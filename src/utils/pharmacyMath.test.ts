@@ -5,6 +5,7 @@ import { checkCartDrugSafety, classifyControlledDrug } from './drugSafety';
 import {
   getAllSupplierCompanySummaries,
   getAllSupplierDueSummaries,
+  propagateEditedInvoiceReconciliation,
   reconcilePreviousInvoicesForOrder,
   restoreReconciledInvoicesOnDelete,
 } from './dueReconciliation';
@@ -253,4 +254,167 @@ test('Supplier company summary includes all purchase challans (paid, reconciled,
   assert.equal(allCompanies[1].displayName, 'Square Pharmaceuticals');
   assert.equal(allCompanies[1].totalDue, 0);
   assert.equal(allCompanies[1].totalInvoiceCount, 1);
+});
+
+test('Editing previous invoice propagates Due decrease, increase, payoff, and chained invoices to subsequent reconciled invoices', () => {
+  const txA: Transaction = {
+    id: 'tx-a',
+    ownerId: 'o1',
+    txType: 'purchase',
+    invoiceNo: 'PUR-1',
+    dateStr: '2026-12-01',
+    partyId: 'supplier-company',
+    partyName: 'Belal Pharmacy (ডিপো চালান)',
+    partyPhone: '01700',
+    itemsSummary: '1.cap.Seclo 20 mg (৳500) × 10=5000',
+    totalCount: 10,
+    subTotal: 5000,
+    discount: 0,
+    grandTotal: 5000,
+    paidAmount: 0,
+    dueAmount: 0,
+    reconciledDueAmount: 5000,
+    reconciledIntoTxId: 'tx-b',
+    reconciledIntoInvoiceNo: 'PUR-2',
+    paymentMethod: 'due',
+    staffName: 'Owner',
+    staffRole: 'owner',
+    counterName: 'C1',
+  };
+
+  const txB: Transaction = {
+    id: 'tx-b',
+    ownerId: 'o1',
+    txType: 'purchase',
+    invoiceNo: 'PUR-2',
+    dateStr: '2026-12-05',
+    partyId: 'supplier-company',
+    partyName: 'Belal Pharmacy (ডিপো চালান)',
+    partyPhone: '01700',
+    itemsSummary: '1.tab.Napa (৳100) × 20=2000\n2.due.Due (৳5000) × 1=5000 [নন-স্টক/শুধু-বিল]',
+    totalCount: 20,
+    subTotal: 7000,
+    discount: 0,
+    grandTotal: 7000,
+    paidAmount: 0,
+    dueAmount: 0,
+    reconciledDueAmount: 5000,
+    reconciledFromInvoices: [{ txId: 'tx-a', invoiceNo: 'PUR-1', amount: 5000 }],
+    reconciledIntoTxId: 'tx-c',
+    reconciledIntoInvoiceNo: 'PUR-3',
+    paymentMethod: 'due',
+    staffName: 'Owner',
+    staffRole: 'owner',
+    counterName: 'C1',
+  };
+
+  const txC: Transaction = {
+    id: 'tx-c',
+    ownerId: 'o1',
+    txType: 'purchase',
+    invoiceNo: 'PUR-3',
+    dateStr: '2026-12-07',
+    partyId: 'supplier-company',
+    partyName: 'Belal Pharmacy (ডিপো চালান)',
+    partyPhone: '01700',
+    itemsSummary: '1.tab.Ace (৳100) × 10=1000\n2.due.Due (৳7000) × 1=7000 [নন-স্টক/শুধু-বিল]',
+    totalCount: 10,
+    subTotal: 8000,
+    discount: 0,
+    grandTotal: 8000,
+    paidAmount: 500,
+    dueAmount: 7500,
+    reconciledDueAmount: 7000,
+    reconciledFromInvoices: [{ txId: 'tx-b', invoiceNo: 'PUR-2', amount: 7000 }],
+    paymentMethod: 'due',
+    staffName: 'Owner',
+    staffRole: 'owner',
+    counterName: 'C1',
+  };
+
+  // 1. Decrease PUR-1 from 5000 -> 3500 (e.g. paid 1500 during edit)
+  const editedADecreased: Transaction = {
+    ...txA,
+    paidAmount: 1500,
+    dueAmount: 3500,
+    reconciledDueAmount: undefined,
+    reconciledIntoTxId: undefined,
+    reconciledIntoInvoiceNo: undefined,
+  };
+  const decRes = propagateEditedInvoiceReconciliation({
+    transactions: [txC, txB, editedADecreased],
+    oldTx: txA,
+    editedTx: editedADecreased,
+  });
+
+  assert.equal(decRes.updatedEditedTx.dueAmount, 0);
+  assert.equal(decRes.updatedEditedTx.reconciledIntoInvoiceNo, 'PUR-2');
+  assert.equal(decRes.updatedEditedTx.reconciledDueAmount, 3500);
+
+  const bAfterDec = decRes.nextTransactions.find((t) => t.id === 'tx-b')!;
+  assert.equal(bAfterDec.subTotal, 5500);
+  assert.equal(bAfterDec.grandTotal, 5500);
+  assert.equal(bAfterDec.reconciledDueAmount, 3500);
+  assert.equal(bAfterDec.dueAmount, 0);
+  assert.ok(bAfterDec.itemsSummary.includes('2.due.Due (৳3500) × 1=3500'));
+
+  const cAfterDec = decRes.nextTransactions.find((t) => t.id === 'tx-c')!;
+  assert.equal(cAfterDec.subTotal, 6500);
+  assert.equal(cAfterDec.grandTotal, 6500);
+  assert.equal(cAfterDec.dueAmount, 6000);
+  assert.equal(cAfterDec.reconciledDueAmount, 5500);
+  assert.ok(cAfterDec.itemsSummary.includes('2.due.Due (৳5500) × 1=5500'));
+
+  // 2. Increase PUR-1 from 3500 -> 4500 (items edited up to 6000 with 1500 paid)
+  const bPrev = { ...bAfterDec };
+  const aPrev = { ...decRes.updatedEditedTx };
+  const editedAIncreased: Transaction = {
+    ...aPrev,
+    subTotal: 6000,
+    grandTotal: 6000,
+    paidAmount: 1500,
+    dueAmount: 4500,
+    reconciledDueAmount: undefined,
+    reconciledIntoTxId: undefined,
+    reconciledIntoInvoiceNo: undefined,
+  };
+  const incRes = propagateEditedInvoiceReconciliation({
+    transactions: [cAfterDec, bPrev, editedAIncreased],
+    oldTx: aPrev,
+    editedTx: editedAIncreased,
+  });
+
+  const bAfterInc = incRes.nextTransactions.find((t) => t.id === 'tx-b')!;
+  const cAfterInc = incRes.nextTransactions.find((t) => t.id === 'tx-c')!;
+  assert.equal(bAfterInc.grandTotal, 6500);
+  assert.equal(cAfterInc.grandTotal, 7500);
+  assert.equal(cAfterInc.dueAmount, 7000);
+  assert.ok(bAfterInc.itemsSummary.includes('2.due.Due (৳4500) × 1=4500'));
+  assert.ok(cAfterInc.itemsSummary.includes('2.due.Due (৳6500) × 1=6500'));
+
+  // 3. Fully pay off PUR-1 (due = 0) -> PUR-2 drops empty due line & removes ref cleanly
+  const aBeforePayoff = { ...incRes.updatedEditedTx };
+  const editedAPayoff: Transaction = {
+    ...aBeforePayoff,
+    paidAmount: 6000,
+    dueAmount: 0,
+    reconciledDueAmount: undefined,
+    reconciledIntoTxId: undefined,
+    reconciledIntoInvoiceNo: undefined,
+  };
+  const payOffRes = propagateEditedInvoiceReconciliation({
+    transactions: [cAfterInc, bAfterInc, editedAPayoff],
+    oldTx: aBeforePayoff,
+    editedTx: editedAPayoff,
+  });
+
+  assert.equal(payOffRes.updatedEditedTx.reconciledIntoTxId, undefined);
+  const bAfterPayoff = payOffRes.nextTransactions.find((t) => t.id === 'tx-b')!;
+  assert.equal(bAfterPayoff.grandTotal, 2000);
+  assert.equal(bAfterPayoff.reconciledFromInvoices, undefined);
+  assert.equal(bAfterPayoff.itemsSummary, '1.tab.Napa (৳100) × 20=2000');
+
+  const cAfterPayoff = payOffRes.nextTransactions.find((t) => t.id === 'tx-c')!;
+  assert.equal(cAfterPayoff.grandTotal, 3000);
+  assert.equal(cAfterPayoff.dueAmount, 2500);
 });

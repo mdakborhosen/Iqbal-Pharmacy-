@@ -83,6 +83,7 @@ import { isDueEntryItem, orderCartItemsWithDueLast } from './utils/whatsappShare
 import {
   matchesSaleInvoiceParty,
   normalizeSupplierPartyName,
+  propagateEditedInvoiceReconciliation,
   reconcilePreviousInvoicesForOrder,
   restoreReconciledInvoicesOnDelete,
 } from './utils/dueReconciliation';
@@ -6646,12 +6647,25 @@ export default function App() {
     }
 
     unmarkDeletedId(txId);
+    const baseSaleTransactions = existingEditedTx
+      ? saleReconcile.nextTransactions.map((t) =>
+          getCanonicalDocId(t.id, effectiveShopId) === txId ? newTx : t
+        )
+      : [newTx, ...saleReconcile.nextTransactions];
+
+    const salePropagation = existingEditedTx
+      ? propagateEditedInvoiceReconciliation({
+          transactions: baseSaleTransactions,
+          oldTx: existingEditedTx,
+          editedTx: newTx,
+          shopId: effectiveShopId,
+          nowMs,
+        })
+      : null;
+
+    const finalSaleTx = salePropagation ? salePropagation.updatedEditedTx : newTx;
     const nextSaleTransactions = sortTransactionsByDate(
-      existingEditedTx
-        ? saleReconcile.nextTransactions.map((t) =>
-            getCanonicalDocId(t.id, effectiveShopId) === txId ? newTx : t
-          )
-        : [newTx, ...saleReconcile.nextTransactions],
+      salePropagation ? salePropagation.nextTransactions : baseSaleTransactions,
       'desc'
     );
     setTransactions(nextSaleTransactions);
@@ -6662,7 +6676,7 @@ export default function App() {
     saveLocal(STORAGE_KEYS.INVENTORY, nextInventoryList);
     saveLocal(getScopedStorageKey(STORAGE_KEYS.INVENTORY, effectiveShopId), nextInventoryList);
 
-    // Update Customer Ledger (reversing old invoice customer amounts if editing, then applying new)
+    // Update Customer Ledger (reversing old invoice customer amounts if editing, then applying new + downstream deltas)
     const updatedCustomersForCloud: Customer[] = [];
     const oldCustId =
       existingEditedTx && existingEditedTx.partyId && existingEditedTx.partyId !== 'walk-in'
@@ -6672,12 +6686,21 @@ export default function App() {
       params.customerId && params.customerId !== 'walk-in'
         ? getCanonicalDocId(params.customerId, effectiveShopId)
         : null;
+    const downstreamCustDeltaMap = new Map<string, number>();
+    if (salePropagation) {
+      for (const d of salePropagation.downstreamCustomerDueDeltas) {
+        downstreamCustDeltaMap.set(d.partyId, d.dueDelta);
+      }
+    }
 
-    if (oldCustId || newCustId) {
+    if (oldCustId || newCustId || downstreamCustDeltaMap.size > 0) {
       setCustomers((prev) => {
         const next = prev.map((c) => {
           const canonCId = getCanonicalDocId(c.id, effectiveShopId);
-          if (canonCId !== oldCustId && canonCId !== newCustId) return c;
+          const dsDelta = downstreamCustDeltaMap.get(canonCId) || 0;
+          if (canonCId !== oldCustId && canonCId !== newCustId && Math.abs(dsDelta) < 0.009) {
+            return c;
+          }
 
           let purchased = c.totalPurchased;
           let paid = c.totalPaid;
@@ -6685,10 +6708,14 @@ export default function App() {
           let nextLoyalty = c.loyaltyPoints || 0;
 
           if (existingEditedTx && canonCId === oldCustId) {
-            const oldRec = existingEditedTx.reconciledDueAmount || 0;
-            purchased = Math.max(0, purchased - Math.max(0, existingEditedTx.grandTotal - oldRec));
+            const oldRecInward = existingEditedTx.reconciledFromInvoices?.length
+              ? existingEditedTx.reconciledFromInvoices.reduce((s, r) => s + (r.amount || 0), 0)
+              : !existingEditedTx.reconciledIntoTxId
+              ? existingEditedTx.reconciledDueAmount || 0
+              : 0;
+            purchased = Math.max(0, purchased - Math.max(0, existingEditedTx.grandTotal - oldRecInward));
             paid = Math.max(0, paid - existingEditedTx.paidAmount);
-            due = Math.max(0, due + oldRec - existingEditedTx.dueAmount);
+            due = Math.max(0, due + oldRecInward - existingEditedTx.dueAmount);
             nextLoyalty = Math.max(
               0,
               nextLoyalty -
@@ -6699,10 +6726,14 @@ export default function App() {
 
           if (canonCId === newCustId) {
             const newRec = saleReconcile.reconciledTotal || 0;
-            purchased += Math.max(0, grandTotal - newRec);
-            paid += paidAmount;
-            due = Math.max(0, due - newRec + dueAmount);
+            purchased += Math.max(0, finalSaleTx.grandTotal - newRec);
+            paid += finalSaleTx.paidAmount;
+            due = Math.max(0, due - newRec + finalSaleTx.dueAmount);
             nextLoyalty = Math.max(0, nextLoyalty + loyaltyPointsEarned - loyaltyPointsRedeemed);
+          }
+
+          if (Math.abs(dsDelta) >= 0.009) {
+            due = Math.max(0, due + dsDelta);
           }
 
           const updatedC: Customer = {
@@ -6725,16 +6756,20 @@ export default function App() {
     }
 
     if (user || isCloudLoggedIn) {
+      const modifiedSaleTxList = [
+        ...saleReconcile.modifiedOldInvoices,
+        ...(salePropagation ? salePropagation.modifiedDownstreamInvoices : []),
+      ];
       const saleWrites: Array<{ promise: Promise<unknown>; operationType: OperationType; path: string | null }> = [
         {
           promise: setDoc(
             doc(db, 'transactions', getScopedFirestoreDocId(effectiveShopId, txId)),
-            buildTransactionCloudPayload(newTx, effectiveCloudUid, effectiveShopId)
+            buildTransactionCloudPayload(finalSaleTx, effectiveCloudUid, effectiveShopId)
           ),
           operationType: OperationType.WRITE,
           path: `transactions/${txId}`,
         },
-        ...saleReconcile.modifiedOldInvoices.map((oldInv) => {
+        ...modifiedSaleTxList.map((oldInv) => {
           const canonOldId = getCanonicalDocId(oldInv.id, effectiveShopId);
           return {
             promise: setDoc(
@@ -6778,8 +6813,8 @@ export default function App() {
       actionType: existingEditedTx ? 'sale_edit' : 'sale_create',
       targetId: txId,
       targetLabel: invoiceNo,
-      summary: `${existingEditedTx ? 'বিক্রয় ইনভয়েস এডিট' : 'নতুন বিক্রয় ইনভয়েস'} (${invoiceNo}) · ${newTx.partyName} · ৳${formatCleanMoney(grandTotal)}`,
-      amount: grandTotal,
+      summary: `${existingEditedTx ? 'বিক্রয় ইনভয়েস এডিট' : 'নতুন বিক্রয় ইনভয়েস'} (${invoiceNo}) · ${finalSaleTx.partyName} · ৳${formatCleanMoney(finalSaleTx.grandTotal)}`,
+      amount: finalSaleTx.grandTotal,
     });
     const soldStockCount = posCart
       .filter((i) => !isDueEntryItem(i) && i.updateStock !== false)
@@ -6789,9 +6824,13 @@ export default function App() {
       saleReconcile.reconciledTotal > 0
         ? ` ও পূর্বের ${saleReconcile.reconciledRefs.length}টি ইনভয়েসের ৳${formatCleanMoney(saleReconcile.reconciledTotal)} সমন্বয় হয়েছে`
         : '';
+    const dsSaleNote =
+      salePropagation && salePropagation.modifiedDownstreamInvoices.length > 0
+        ? ` ও পরবর্তী সমন্বিত ইনভয়েস (${salePropagation.modifiedDownstreamInvoices.map((d) => d.invoiceNo).join(', ')})-এর Due আপডেট হয়েছে`
+        : '';
     showToast(
       existingEditedTx
-        ? `বিক্রয় ইনভয়েস (${invoiceNo}) সফলভাবে এডিট হয়েছে${recSaleNote}!`
+        ? `বিক্রয় ইনভয়েস (${invoiceNo}) সফলভাবে এডিট হয়েছে${recSaleNote}${dsSaleNote}!`
         : soldStockCount > 0
         ? `বিক্রয় ইনভয়েস (${invoiceNo}) তৈরি হয়েছে ও স্টক থেকে -${soldStockCount} পিস কমানো হয়েছে${nonStockSoldCount > 0 ? ` (${nonStockSoldCount}টি নন-স্টক আইটেম)` : ''}${recSaleNote}!`
         : `বিক্রয় ইনভয়েস (${invoiceNo}) তৈরি হয়েছে${recSaleNote}!`
@@ -7140,12 +7179,25 @@ export default function App() {
     }
 
     unmarkDeletedId(txId);
+    const basePurTransactions = existingEditedTx
+      ? purReconcile.nextTransactions.map((t) =>
+          getCanonicalDocId(t.id, effectiveShopId) === txId ? newTx : t
+        )
+      : [newTx, ...purReconcile.nextTransactions];
+
+    const purPropagation = existingEditedTx
+      ? propagateEditedInvoiceReconciliation({
+          transactions: basePurTransactions,
+          oldTx: existingEditedTx,
+          editedTx: newTx,
+          shopId: effectiveShopId,
+          nowMs,
+        })
+      : null;
+
+    const finalPurTx = purPropagation ? purPropagation.updatedEditedTx : newTx;
     const nextPurTransactions = sortTransactionsByDate(
-      existingEditedTx
-        ? purReconcile.nextTransactions.map((t) =>
-            getCanonicalDocId(t.id, effectiveShopId) === txId ? newTx : t
-          )
-        : [newTx, ...purReconcile.nextTransactions],
+      purPropagation ? purPropagation.nextTransactions : basePurTransactions,
       'desc'
     );
     setTransactions(nextPurTransactions);
@@ -7157,16 +7209,20 @@ export default function App() {
     saveLocal(getScopedStorageKey(STORAGE_KEYS.INVENTORY, effectiveShopId), nextInventoryList);
 
     if (user || isCloudLoggedIn) {
+      const modifiedPurTxList = [
+        ...purReconcile.modifiedOldInvoices,
+        ...(purPropagation ? purPropagation.modifiedDownstreamInvoices : []),
+      ];
       const purchaseWrites: Array<{ promise: Promise<unknown>; operationType: OperationType; path: string | null }> = [
         {
           promise: setDoc(
             doc(db, 'transactions', getScopedFirestoreDocId(effectiveShopId, txId)),
-            buildTransactionCloudPayload(newTx, effectiveCloudUid, effectiveShopId)
+            buildTransactionCloudPayload(finalPurTx, effectiveCloudUid, effectiveShopId)
           ),
           operationType: OperationType.WRITE,
           path: `transactions/${txId}`,
         },
-        ...purReconcile.modifiedOldInvoices.map((oldInv) => {
+        ...modifiedPurTxList.map((oldInv) => {
           const canonOldId = getCanonicalDocId(oldInv.id, effectiveShopId);
           return {
             promise: setDoc(
@@ -7199,8 +7255,8 @@ export default function App() {
       actionType: 'purchase_create',
       targetId: txId,
       targetLabel: invoiceNo,
-      summary: `ক্রয় ইনভয়েস (${invoiceNo}) · ${newTx.partyName} · ৳${formatCleanMoney(newTx.grandTotal)}`,
-      amount: newTx.grandTotal,
+      summary: `ক্রয় ইনভয়েস (${invoiceNo}) · ${finalPurTx.partyName} · ৳${formatCleanMoney(finalPurTx.grandTotal)}`,
+      amount: finalPurTx.grandTotal,
     });
     const addedStockCount = purchaseCart
       .filter((i) => !isDueEntryItem(i) && i.updateStock !== false)
@@ -7213,14 +7269,18 @@ export default function App() {
       purReconcile.reconciledTotal > 0
         ? ` ও পূর্বের ${purReconcile.reconciledRefs.length}টি ইনভয়েসের ৳${formatCleanMoney(purReconcile.reconciledTotal)} বকেয়া সমন্বয় হয়েছে`
         : '';
+    const dsPurNote =
+      purPropagation && purPropagation.modifiedDownstreamInvoices.length > 0
+        ? ` ও পরবর্তী সমন্বিত ইনভয়েস (${purPropagation.modifiedDownstreamInvoices.map((d) => d.invoiceNo).join(', ')})-এর Due আপডেট হয়েছে`
+        : '';
     showToast(
       existingEditedTx
-        ? `ক্রয় ইনভয়েস (${invoiceNo}) সফলভাবে এডিট হয়েছে${totalBonusCount > 0 ? ` (বোনাস +${totalBonusCount} পিস সহ)` : ''}${recPurNote}!`
+        ? `ক্রয় ইনভয়েস (${invoiceNo}) সফলভাবে এডিট হয়েছে${totalBonusCount > 0 ? ` (বোনাস +${totalBonusCount} পিস সহ)` : ''}${recPurNote}${dsPurNote}!`
         : addedStockCount > 0
         ? `ক্রয় ইনভয়েস (${invoiceNo}) তৈরি হয়েছে ও স্টকে +${addedStockCount} পিস যুক্ত হয়েছে${totalBonusCount > 0 ? ` (বোনাস +${totalBonusCount} পিস ফ্রি)` : ''}${nonStockPurCount > 0 ? ` (${nonStockPurCount}টি নন-স্টক আইটেম)` : ''}${recPurNote}!`
         : `ক্রয় ইনভয়েস (${invoiceNo}) তৈরি হয়েছে${recPurNote}!`
     );
-    return newTx;
+    return finalPurTx;
   };
 
   // Edit & Delete Transaction Handlers
@@ -7252,28 +7312,114 @@ export default function App() {
       updatedAtMs: nowMs,
     };
 
-    setTransactions((prev) => {
-      const next = sortTransactionsByDate(
-        prev.map((t) => (getCanonicalDocId(t.id, effectiveShopId) === canonTxId ? updatedTxObj : t)),
-        'desc'
-      );
-      saveLocal(STORAGE_KEYS.TRANSACTIONS, next);
-      saveLocal(getScopedStorageKey(STORAGE_KEYS.TRANSACTIONS, effectiveShopId), next);
-      return next;
+    const baseList = transactions.map((t) =>
+      getCanonicalDocId(t.id, effectiveShopId) === canonTxId ? updatedTxObj : t
+    );
+    const propagation = propagateEditedInvoiceReconciliation({
+      transactions: baseList,
+      oldTx: existingTx,
+      editedTx: updatedTxObj,
+      shopId: effectiveShopId,
+      nowMs,
     });
+    const finalUpdatedTx = propagation.updatedEditedTx;
+    const nextList = sortTransactionsByDate(propagation.nextTransactions, 'desc');
+
+    setTransactions(nextList);
+    saveLocal(STORAGE_KEYS.TRANSACTIONS, nextList);
+    saveLocal(getScopedStorageKey(STORAGE_KEYS.TRANSACTIONS, effectiveShopId), nextList);
+
+    const updatedCustomersFromVoucher: Customer[] = [];
+    if (existingTx.txType === 'sale') {
+      const targetCustId =
+        existingTx.partyId && existingTx.partyId !== 'walk-in'
+          ? getCanonicalDocId(existingTx.partyId, effectiveShopId)
+          : null;
+      const dsDeltaMap = new Map<string, number>();
+      for (const d of propagation.downstreamCustomerDueDeltas) {
+        dsDeltaMap.set(d.partyId, d.dueDelta);
+      }
+      const ownPurchasedDelta = finalUpdatedTx.grandTotal - existingTx.grandTotal;
+      const ownPaidDelta = finalUpdatedTx.paidAmount - existingTx.paidAmount;
+      const ownDueDelta = finalUpdatedTx.dueAmount - existingTx.dueAmount;
+
+      if (
+        (targetCustId &&
+          (Math.abs(ownPurchasedDelta) >= 0.009 ||
+            Math.abs(ownPaidDelta) >= 0.009 ||
+            Math.abs(ownDueDelta) >= 0.009)) ||
+        dsDeltaMap.size > 0
+      ) {
+        setCustomers((prev) => {
+          const nextC = prev.map((c) => {
+            const cCanon = getCanonicalDocId(c.id, effectiveShopId);
+            const dsDelta = dsDeltaMap.get(cCanon) || 0;
+            if (cCanon !== targetCustId && Math.abs(dsDelta) < 0.009) return c;
+            const updC: Customer = {
+              ...c,
+              id: cCanon,
+              shopId: effectiveShopId,
+              totalPurchased: sanitizeNumber(
+                Math.max(0, c.totalPurchased + (cCanon === targetCustId ? ownPurchasedDelta : 0))
+              ),
+              totalPaid: sanitizeNumber(
+                Math.max(0, c.totalPaid + (cCanon === targetCustId ? ownPaidDelta : 0))
+              ),
+              totalDue: sanitizeNumber(
+                Math.max(0, c.totalDue + (cCanon === targetCustId ? ownDueDelta : 0) + dsDelta)
+              ),
+              updatedAtMs: nowMs,
+            };
+            updatedCustomersFromVoucher.push(updC);
+            return updC;
+          });
+          saveLocal(STORAGE_KEYS.CUSTOMERS, nextC);
+          saveLocal(getScopedStorageKey(STORAGE_KEYS.CUSTOMERS, effectiveShopId), nextC);
+          return nextC;
+        });
+      }
+    }
 
     if (user || isCloudLoggedIn) {
-      await fireAndRaceFirestoreWrite(
-        setDoc(
-          doc(db, 'transactions', getScopedFirestoreDocId(effectiveShopId, canonTxId)),
-          buildTransactionCloudPayload(updatedTxObj, effectiveCloudUid, effectiveShopId)
-        ),
-        OperationType.UPDATE,
-        `transactions/${canonTxId}`,
-        1200
-      );
+      const voucherWrites: Array<{ promise: Promise<unknown>; operationType: OperationType; path: string | null }> = [
+        {
+          promise: setDoc(
+            doc(db, 'transactions', getScopedFirestoreDocId(effectiveShopId, canonTxId)),
+            buildTransactionCloudPayload(finalUpdatedTx, effectiveCloudUid, effectiveShopId)
+          ),
+          operationType: OperationType.UPDATE,
+          path: `transactions/${canonTxId}`,
+        },
+        ...propagation.modifiedDownstreamInvoices.map((dsTx) => {
+          const canonDsId = getCanonicalDocId(dsTx.id, effectiveShopId);
+          return {
+            promise: setDoc(
+              doc(db, 'transactions', getScopedFirestoreDocId(effectiveShopId, canonDsId)),
+              buildTransactionCloudPayload(dsTx, effectiveCloudUid, effectiveShopId)
+            ),
+            operationType: OperationType.UPDATE,
+            path: `transactions/${canonDsId}`,
+          };
+        }),
+        ...updatedCustomersFromVoucher.map((cObj) => {
+          const canonCustId = getCanonicalDocId(cObj.id, effectiveShopId);
+          return {
+            promise: setDoc(
+              doc(db, 'customers', getScopedFirestoreDocId(effectiveShopId, canonCustId)),
+              buildCustomerCloudPayload(cObj, effectiveCloudUid, effectiveShopId)
+            ),
+            operationType: OperationType.WRITE,
+            path: `customers/${canonCustId}`,
+          };
+        }),
+      ];
+      await fireAndRaceFirestoreWrites(voucherWrites, 1200);
     }
-    showToast(`ভাউচার (${existingTx.invoiceNo}) সফলভাবে এডিট করা হয়েছে!`);
+    const dsNote =
+      propagation.modifiedDownstreamInvoices.length > 0
+        ? ` ও সমন্বিত ইনভয়েস (${propagation.modifiedDownstreamInvoices.map((d) => d.invoiceNo).join(', ')})-এর Due আপডেট হয়েছে`
+        : '';
+    showToast(`ভাউচার (${existingTx.invoiceNo}) সফলভাবে এডিট করা হয়েছে${dsNote}!`);
   };
 
   // Payment / Collection handler for full or partial due of any Purchase (বকেয়া পরিশোধ) or Sale (বকেয়া আদায়) invoice

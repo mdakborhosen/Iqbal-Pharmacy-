@@ -1,4 +1,4 @@
-import { computePurchaseItemMetrics } from '../data/bdMedicines';
+import { computePurchaseItemMetrics, formatCleanMoney } from '../data/bdMedicines';
 import {
   compareTransactionsByDate,
   getDueTransactionKind,
@@ -7,6 +7,7 @@ import {
   ReconciledInvoiceRef,
   Transaction,
 } from '../types';
+import { roundFinalBillAmount } from './pharmacyIntelligence';
 import { isDueEntryItem } from './whatsappShare';
 
 export interface SupplierDueSummary {
@@ -516,4 +517,351 @@ export function restoreReconciledInvoicesOnDelete(params: {
     });
 
   return { nextTransactions, modifiedSourceInvoices };
+}
+
+function adjustDueLinesInItemsSummary(itemsSummary: string, delta: number): string {
+  if (Math.abs(delta) < 0.009) return itemsSummary;
+  const rawLines = (itemsSummary || '')
+    .split(/\r?\n/)
+    .filter((l) => l.trim().length > 0);
+  const dueRegex =
+    /^(\d+)\.([a-z\s/]+)\.(.+?)\s*\(৳([\d.]+)\)\s*[×x*]\s*(\d+)\s*=\s*([\d.]+)(.*)$/i;
+
+  const dueLineIndices: number[] = [];
+  for (let i = 0; i < rawLines.length; i++) {
+    const line = rawLines[i];
+    const m = line.match(dueRegex);
+    if (m) {
+      const formPrefix = m[2].trim().toLowerCase();
+      const label = m[3].trim();
+      if (
+        formPrefix === 'due' ||
+        /^(due|previous\s*due|prev\s*due|বকেয়া|পূর্বের\s*বকেয়া)$/i.test(label)
+      ) {
+        dueLineIndices.push(i);
+      }
+    }
+  }
+
+  if (dueLineIndices.length === 0) {
+    if (delta > 0.009) {
+      const amtStr = formatCleanMoney(delta);
+      return [
+        ...rawLines,
+        `${rawLines.length + 1}.due.Due (৳${amtStr}) × 1=${amtStr} [নন-স্টক/শুধু-বিল]`,
+      ].join('\n');
+    }
+    return itemsSummary;
+  }
+
+  let remainingDelta = Number(delta.toFixed(2));
+  const indicesToRemove = new Set<number>();
+
+  if (remainingDelta > 0.009) {
+    const targetIdx = dueLineIndices[dueLineIndices.length - 1];
+    const m = rawLines[targetIdx].match(dueRegex);
+    if (m) {
+      const serial = m[1];
+      const label = m[3].trim() || 'Due';
+      const oldUnit = parseFloat(m[4]) || 0;
+      const oldQty = Math.max(1, parseInt(m[5], 10) || 1);
+      const oldTotal = parseFloat(m[6]) || oldUnit * oldQty;
+      const tail = m[7] || '';
+      const nextTotal = Number((oldTotal + remainingDelta).toFixed(2));
+      const amtStr = formatCleanMoney(nextTotal);
+      rawLines[targetIdx] = `${serial}.due.${label} (৳${amtStr}) × 1=${amtStr}${tail}`;
+    }
+  } else if (remainingDelta < -0.009) {
+    let toDeduct = Math.abs(remainingDelta);
+    for (let k = dueLineIndices.length - 1; k >= 0 && toDeduct > 0.009; k--) {
+      const idx = dueLineIndices[k];
+      const m = rawLines[idx].match(dueRegex);
+      if (!m) continue;
+      const serial = m[1];
+      const label = m[3].trim() || 'Due';
+      const oldUnit = parseFloat(m[4]) || 0;
+      const oldQty = Math.max(1, parseInt(m[5], 10) || 1);
+      const oldTotal = parseFloat(m[6]) || oldUnit * oldQty;
+      const tail = m[7] || '';
+      const take = Math.min(oldTotal, toDeduct);
+      const nextTotal = Math.max(0, Number((oldTotal - take).toFixed(2)));
+      toDeduct = Number((toDeduct - take).toFixed(2));
+
+      if (nextTotal <= 0.009 && rawLines.length - indicesToRemove.size > 1) {
+        indicesToRemove.add(idx);
+      } else {
+        const amtStr = formatCleanMoney(nextTotal);
+        rawLines[idx] = `${serial}.due.${label} (৳${amtStr}) × 1=${amtStr}${tail}`;
+      }
+    }
+  }
+
+  const finalLines = rawLines.filter((_, idx) => !indicesToRemove.has(idx));
+  if (indicesToRemove.size > 0) {
+    return finalLines.map((ln, idx) => ln.replace(/^\d+\./, `${idx + 1}.`)).join('\n');
+  }
+  return finalLines.join('\n');
+}
+
+export interface PropagateReconciliationResult {
+  nextTransactions: Transaction[];
+  updatedEditedTx: Transaction;
+  modifiedDownstreamInvoices: Transaction[];
+  downstreamCustomerDueDeltas: Array<{ partyId: string; dueDelta: number }>;
+}
+
+/**
+ * When a previous invoice (oldTx -> editedTx) is edited and its unpaid balance changes,
+ * automatically propagates that change to any subsequent invoice(s) where oldTx was reconciled,
+ * updating their Due item line, subTotal, grandTotal, dueAmount, reconciledDueAmount, and refs.
+ */
+export function propagateEditedInvoiceReconciliation(params: {
+  transactions: Transaction[];
+  oldTx: Transaction;
+  editedTx: Transaction;
+  shopId?: string;
+  nowMs?: number;
+}): PropagateReconciliationResult {
+  const { transactions, oldTx, editedTx, shopId = '', nowMs = Date.now() } = params;
+  const cloned: Transaction[] = transactions.map((t) => ({
+    ...t,
+    reconciledFromInvoices: t.reconciledFromInvoices
+      ? t.reconciledFromInvoices.map((r) => ({ ...r }))
+      : undefined,
+  }));
+  const modifiedMap = new Map<string, Transaction>();
+  const customerDueDeltaMap = new Map<string, number>();
+  const visited = new Set<string>();
+
+  const editedCanonId = getCanonicalDocIdSimple(editedTx.id, shopId);
+  const editedIdx = cloned.findIndex(
+    (t) => getCanonicalDocIdSimple(t.id, shopId) === editedCanonId
+  );
+  if (editedIdx >= 0) {
+    cloned[editedIdx] = {
+      ...editedTx,
+      reconciledFromInvoices: editedTx.reconciledFromInvoices
+        ? editedTx.reconciledFromInvoices.map((r) => ({ ...r }))
+        : undefined,
+    };
+  }
+
+  const processNode = (
+    prevTxBeforeEdit: Transaction,
+    currTxAfterEdit: Transaction
+  ): Transaction => {
+    const srcCanonId = getCanonicalDocIdSimple(currTxAfterEdit.id, shopId);
+    if (visited.has(srcCanonId)) return currTxAfterEdit;
+    visited.add(srcCanonId);
+
+    const downstreamMatches: Array<{ txIdx: number; refIdx: number; oldAmount: number }> = [];
+    for (let i = 0; i < cloned.length; i++) {
+      const candidate = cloned[i];
+      if (getCanonicalDocIdSimple(candidate.id, shopId) === srcCanonId) continue;
+      const refs = candidate.reconciledFromInvoices;
+      if (!refs || refs.length === 0) continue;
+      const refIdx = refs.findIndex(
+        (r) => getCanonicalDocIdSimple(r.txId, shopId) === srcCanonId
+      );
+      if (refIdx >= 0) {
+        downstreamMatches.push({
+          txIdx: i,
+          refIdx,
+          oldAmount: Number((refs[refIdx].amount || 0).toFixed(2)),
+        });
+      }
+    }
+
+    if (downstreamMatches.length === 0) {
+      return currTxAfterEdit;
+    }
+
+    downstreamMatches.sort((a, b) => {
+      const txA = cloned[a.txIdx];
+      const txB = cloned[b.txIdx];
+      const d = parseTxDateMs(txA.dateStr) - parseTxDateMs(txB.dateStr);
+      if (d !== 0) return d;
+      return (txA.updatedAtMs || 0) - (txB.updatedAtMs || 0);
+    });
+
+    const oldAbsorbedTotal = Number(
+      downstreamMatches.reduce((sum, m) => sum + m.oldAmount, 0).toFixed(2)
+    );
+    const rawNewBalance = Math.max(
+      0,
+      Number(((currTxAfterEdit.grandTotal || 0) - (currTxAfterEdit.paidAmount || 0)).toFixed(2))
+    );
+
+    const wasFullyReconciled = (prevTxBeforeEdit.dueAmount || 0) <= 0.009;
+    const targetAbsorbedTotal = wasFullyReconciled
+      ? rawNewBalance
+      : Math.min(oldAbsorbedTotal, rawNewBalance);
+
+    const newAmounts = downstreamMatches.map((m) => m.oldAmount);
+    const diff = Number((targetAbsorbedTotal - oldAbsorbedTotal).toFixed(2));
+
+    if (diff > 0.009) {
+      const preferredIntoCanon = prevTxBeforeEdit.reconciledIntoTxId
+        ? getCanonicalDocIdSimple(prevTxBeforeEdit.reconciledIntoTxId, shopId)
+        : '';
+      let targetMatchIdx = downstreamMatches.findIndex(
+        (m) => getCanonicalDocIdSimple(cloned[m.txIdx].id, shopId) === preferredIntoCanon
+      );
+      if (targetMatchIdx < 0) targetMatchIdx = downstreamMatches.length - 1;
+      newAmounts[targetMatchIdx] = Number((newAmounts[targetMatchIdx] + diff).toFixed(2));
+    } else if (diff < -0.009) {
+      let toReduce = Math.abs(diff);
+      for (let j = downstreamMatches.length - 1; j >= 0 && toReduce > 0.009; j--) {
+        const take = Math.min(newAmounts[j], toReduce);
+        newAmounts[j] = Number((newAmounts[j] - take).toFixed(2));
+        toReduce = Number((toReduce - take).toFixed(2));
+      }
+    }
+
+    const actualNewAbsorbedTotal = Number(
+      newAmounts.reduce((sum, amt) => sum + amt, 0).toFixed(2)
+    );
+
+    const updatedSrc: Transaction = {
+      ...currTxAfterEdit,
+      dueAmount: Math.max(0, Number((rawNewBalance - actualNewAbsorbedTotal).toFixed(2))),
+      updatedAtMs: nowMs,
+    };
+
+    const hasOwnFromRefs = Boolean(updatedSrc.reconciledFromInvoices?.length);
+    if (actualNewAbsorbedTotal > 0.009) {
+      let activeMatch = downstreamMatches[downstreamMatches.length - 1];
+      for (let j = downstreamMatches.length - 1; j >= 0; j--) {
+        if (newAmounts[j] > 0.009) {
+          activeMatch = downstreamMatches[j];
+          break;
+        }
+      }
+      const targetDownstream = cloned[activeMatch.txIdx];
+      updatedSrc.reconciledIntoTxId = getCanonicalDocIdSimple(targetDownstream.id, shopId);
+      updatedSrc.reconciledIntoInvoiceNo = targetDownstream.invoiceNo;
+      if (!hasOwnFromRefs) {
+        updatedSrc.reconciledDueAmount = actualNewAbsorbedTotal;
+      }
+    } else {
+      updatedSrc.reconciledIntoTxId = undefined;
+      updatedSrc.reconciledIntoInvoiceNo = undefined;
+      if (!hasOwnFromRefs) {
+        updatedSrc.reconciledDueAmount = undefined;
+      }
+    }
+
+    const srcIdxInCloned = cloned.findIndex(
+      (t) => getCanonicalDocIdSimple(t.id, shopId) === srcCanonId
+    );
+    if (srcIdxInCloned >= 0) {
+      cloned[srcIdxInCloned] = updatedSrc;
+    }
+
+    for (let j = 0; j < downstreamMatches.length; j++) {
+      const m = downstreamMatches[j];
+      const delta = Number((newAmounts[j] - m.oldAmount).toFixed(2));
+      if (Math.abs(delta) < 0.009) {
+        const dsOld = cloned[m.txIdx];
+        if (
+          dsOld.reconciledFromInvoices &&
+          dsOld.reconciledFromInvoices[m.refIdx]?.invoiceNo !== updatedSrc.invoiceNo
+        ) {
+          const nextRefs = dsOld.reconciledFromInvoices.map((r, idx) =>
+            idx === m.refIdx ? { ...r, invoiceNo: updatedSrc.invoiceNo } : r
+          );
+          const dsPatched: Transaction = {
+            ...dsOld,
+            reconciledFromInvoices: nextRefs,
+            updatedAtMs: nowMs,
+          };
+          cloned[m.txIdx] = dsPatched;
+          modifiedMap.set(getCanonicalDocIdSimple(dsPatched.id, shopId), dsPatched);
+        }
+        continue;
+      }
+
+      const dsOldSnapshot: Transaction = {
+        ...cloned[m.txIdx],
+        reconciledFromInvoices: cloned[m.txIdx].reconciledFromInvoices
+          ? cloned[m.txIdx].reconciledFromInvoices!.map((r) => ({ ...r }))
+          : undefined,
+      };
+      const dsCanonId = getCanonicalDocIdSimple(dsOldSnapshot.id, shopId);
+
+      const nextRefs = (dsOldSnapshot.reconciledFromInvoices || [])
+        .map((r, idx) => {
+          if (idx !== m.refIdx) return r;
+          return {
+            ...r,
+            invoiceNo: updatedSrc.invoiceNo,
+            amount: newAmounts[j],
+          };
+        })
+        .filter((r) => r.amount > 0.009);
+
+      const nextReconciledDueTotal = Number(
+        nextRefs.reduce((sum, r) => sum + (r.amount || 0), 0).toFixed(2)
+      );
+
+      const nextItemsSummary = adjustDueLinesInItemsSummary(dsOldSnapshot.itemsSummary, delta);
+      const nextSubTotal = Math.max(0, Number(((dsOldSnapshot.subTotal || 0) + delta).toFixed(2)));
+      const rawGrand = Math.max(
+        0,
+        Number(((dsOldSnapshot.grandTotal || 0) + delta).toFixed(2))
+      );
+      const nextGrandTotal =
+        dsOldSnapshot.txType === 'sale' ? roundFinalBillAmount(rawGrand) : rawGrand;
+      const nextDueAmount = Math.max(
+        0,
+        Number((nextGrandTotal - (dsOldSnapshot.paidAmount || 0)).toFixed(2))
+      );
+
+      const dsUpdatedRaw: Transaction = {
+        ...dsOldSnapshot,
+        itemsSummary: nextItemsSummary,
+        subTotal: nextSubTotal,
+        grandTotal: nextGrandTotal,
+        dueAmount: nextDueAmount,
+        reconciledFromInvoices: nextRefs.length > 0 ? nextRefs : undefined,
+        reconciledDueAmount:
+          nextReconciledDueTotal > 0.009 ? nextReconciledDueTotal : undefined,
+        updatedAtMs: nowMs,
+      };
+
+      cloned[m.txIdx] = dsUpdatedRaw;
+      const dsFinal = processNode(dsOldSnapshot, dsUpdatedRaw);
+      cloned[m.txIdx] = dsFinal;
+      modifiedMap.set(dsCanonId, dsFinal);
+
+      if (dsFinal.txType === 'sale' && dsFinal.partyId && dsFinal.partyId !== 'walk-in') {
+        const custCanon = getCanonicalDocIdSimple(dsFinal.partyId, shopId);
+        const dueChange = Number(
+          ((dsFinal.dueAmount || 0) - (dsOldSnapshot.dueAmount || 0)).toFixed(2)
+        );
+        if (Math.abs(dueChange) >= 0.009) {
+          customerDueDeltaMap.set(
+            custCanon,
+            Number(((customerDueDeltaMap.get(custCanon) || 0) + dueChange).toFixed(2))
+          );
+        }
+      }
+    }
+
+    return updatedSrc;
+  };
+
+  const finalEditedTx = processNode(oldTx, editedTx);
+  if (editedIdx >= 0) {
+    cloned[editedIdx] = finalEditedTx;
+  }
+
+  return {
+    nextTransactions: cloned,
+    updatedEditedTx: finalEditedTx,
+    modifiedDownstreamInvoices: Array.from(modifiedMap.values()),
+    downstreamCustomerDueDeltas: Array.from(customerDueDeltaMap.entries()).map(
+      ([partyId, dueDelta]) => ({ partyId, dueDelta })
+    ),
+  };
 }
