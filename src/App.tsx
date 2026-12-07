@@ -1390,6 +1390,8 @@ export default function App() {
   // Active Invoice being edited through the full New-Invoice Builder
   const [editingInvoiceTx, setEditingInvoiceTx] = useState<Transaction | null>(null);
   const [externalPreviewTx, setExternalPreviewTx] = useState<Transaction | null>(null);
+  const [ledgerInitialTab, setLedgerInitialTab] = useState<'customer' | 'supplier' | 'appointments' | undefined>(undefined);
+  const [ledgerInitialSupplierKey, setLedgerInitialSupplierKey] = useState<string>('');
 
   // Active POS / Daily Accounts tab controlled across the application
   const [posActiveTab, setPosActiveTab] = useState<'sale_pos' | 'purchase_entry'>('sale_pos');
@@ -1404,6 +1406,18 @@ export default function App() {
       setActiveSection(sec);
       if (subTab === 'sale_pos' || subTab === 'purchase_entry') {
         setPosActiveTab(subTab);
+      }
+      if (sec === 'customer_ledger') {
+        if (subTab === 'customer' || subTab === 'supplier' || subTab === 'appointments') {
+          setLedgerInitialTab(subTab);
+          setLedgerInitialSupplierKey('');
+        } else if (subTab && subTab.startsWith('supplier:')) {
+          setLedgerInitialTab('supplier');
+          setLedgerInitialSupplierKey(subTab.slice('supplier:'.length));
+        } else {
+          setLedgerInitialTab(undefined);
+          setLedgerInitialSupplierKey('');
+        }
       }
       setPosFocusMode(scrollTargetId === 'daily-accounts-ledger' ? 'ledger' : 'pos');
     });
@@ -11061,6 +11075,9 @@ export default function App() {
                   onAddAiRxItemsToCart={handleAddAiRxItemsToCart}
                   externalPreviewInvoice={externalPreviewTx}
                   onClearExternalPreviewInvoice={() => setExternalPreviewTx(null)}
+                  onOpenSupplierLedger={(companyName) =>
+                    navigateToSection('customer_ledger', `supplier:${companyName}`)
+                  }
                 />
               )}
 
@@ -11112,6 +11129,8 @@ export default function App() {
                   appointments={appointments}
                   onSaveAppointment={handleSaveAppointment}
                   onUpdateAppointmentStatus={handleUpdateAppointmentStatus}
+                  initialTab={ledgerInitialTab}
+                  initialSupplierKey={ledgerInitialSupplierKey}
                 />
               )}
 

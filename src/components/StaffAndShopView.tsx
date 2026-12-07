@@ -1302,7 +1302,7 @@ export const StaffAndShopView: React.FC<StaffAndShopViewProps> = ({
                 <>
                   <button
                     type="button"
-                    onClick={() => onNavigate('customer_ledger')}
+                    onClick={() => onNavigate('customer_ledger', 'supplier')}
                     className="px-3 py-2 bg-[#0E241E] hover:bg-[#153D32] text-[#45EBBE] border border-emerald-700/60 text-xs font-bold rounded-xl cursor-pointer whitespace-nowrap"
                   >
                     সাপ্লায়ার বাকি খাতা

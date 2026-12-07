@@ -2,7 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { InventoryItem, Transaction } from '../types';
 import { checkCartDrugSafety, classifyControlledDrug } from './drugSafety';
-import { reconcilePreviousInvoicesForOrder, restoreReconciledInvoicesOnDelete } from './dueReconciliation';
+import {
+  getAllSupplierCompanySummaries,
+  getAllSupplierDueSummaries,
+  reconcilePreviousInvoicesForOrder,
+  restoreReconciledInvoicesOnDelete,
+} from './dueReconciliation';
 import {
   calculateLoyaltyEarned,
   checkCustomerCreditLimit,
@@ -162,4 +167,90 @@ test('Customer credit limit and loyalty point calculation', () => {
 
   assert.equal(calculateLoyaltyEarned(540), 5);
   assert.equal(calculateLoyaltyEarned(90), 0);
+});
+
+test('Supplier company summary includes all purchase challans (paid, reconciled, and unpaid)', () => {
+  const txList: Transaction[] = [
+    {
+      id: 'tx-pur-1',
+      ownerId: 'o1',
+      txType: 'purchase',
+      invoiceNo: 'PUR-261207-334',
+      dateStr: '2026-12-07',
+      partyId: 'supplier-company',
+      partyName: 'Belal Pharmacy (ডিপো চালান)',
+      partyPhone: '+880 1765-542111',
+      itemsSummary: '1.cap...',
+      totalCount: 1039,
+      subTotal: 11479,
+      discount: 0,
+      grandTotal: 11479,
+      paidAmount: 0,
+      dueAmount: 11479,
+      paymentMethod: 'due',
+      staffName: 'Owner',
+      staffRole: 'owner',
+      counterName: 'C1',
+    },
+    {
+      id: 'tx-pur-2',
+      ownerId: 'o1',
+      txType: 'purchase',
+      invoiceNo: 'PUR-261207-262',
+      dateStr: '2026-12-06',
+      partyId: 'supplier-company',
+      partyName: 'Belal Pharmacy (ডিপো চালান)',
+      partyPhone: '+880 1765-542111',
+      itemsSummary: '1.cap...',
+      totalCount: 721,
+      subTotal: 5000,
+      discount: 0,
+      grandTotal: 5000,
+      paidAmount: 0,
+      dueAmount: 0,
+      reconciledIntoInvoiceNo: 'PUR-261207-334',
+      paymentMethod: 'due',
+      staffName: 'Owner',
+      staffRole: 'owner',
+      counterName: 'C1',
+    },
+    {
+      id: 'tx-pur-3',
+      ownerId: 'o1',
+      txType: 'purchase',
+      invoiceNo: 'PUR-261201-101',
+      dateStr: '2026-12-01',
+      partyId: 'supplier-company',
+      partyName: 'Square Pharmaceuticals (ডিপো চালান)',
+      partyPhone: '01700000000',
+      itemsSummary: '1.tab...',
+      totalCount: 100,
+      subTotal: 2000,
+      discount: 0,
+      grandTotal: 2000,
+      paidAmount: 2000,
+      dueAmount: 0,
+      paymentMethod: 'cash',
+      staffName: 'Owner',
+      staffRole: 'owner',
+      counterName: 'C1',
+    },
+  ];
+
+  const dueOnly = getAllSupplierDueSummaries(txList);
+  assert.equal(dueOnly.length, 1);
+  assert.equal(dueOnly[0].invoices.length, 1);
+
+  const allCompanies = getAllSupplierCompanySummaries(txList);
+  assert.equal(allCompanies.length, 2);
+  assert.equal(allCompanies[0].displayName, 'Belal Pharmacy');
+  assert.equal(allCompanies[0].totalInvoiceCount, 2);
+  assert.equal(allCompanies[0].unpaidInvoiceCount, 1);
+  assert.deepEqual(
+    allCompanies[0].allPurchaseInvoices.map((i) => i.invoiceNo),
+    ['PUR-261207-334', 'PUR-261207-262']
+  );
+  assert.equal(allCompanies[1].displayName, 'Square Pharmaceuticals');
+  assert.equal(allCompanies[1].totalDue, 0);
+  assert.equal(allCompanies[1].totalInvoiceCount, 1);
 });

@@ -306,6 +306,7 @@ interface PosAndDailyAccountsViewProps {
   onAddAiRxItemsToCart?: (items: AiPrescriptionItem[]) => Promise<void> | void;
   externalPreviewInvoice?: Transaction | null;
   onClearExternalPreviewInvoice?: () => void;
+  onOpenSupplierLedger?: (companyName: string) => void;
 }
 
 const CUSTOM_PRODUCT_FORMS = [
@@ -453,6 +454,7 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
   onAddAiRxItemsToCart,
   externalPreviewInvoice,
   onClearExternalPreviewInvoice,
+  onOpenSupplierLedger,
 }) => {
   const [isMonthlyReportOpen, setIsMonthlyReportOpen] = useState(false);
   const invoiceBuilderRef = useRef<HTMLDivElement | null>(null);
@@ -2698,7 +2700,7 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
               ৳{dailyMetrics.totalCashIn.toLocaleString('en-BD', { minimumFractionDigits: 2 })}
             </div>
             <div className="text-xs text-emerald-200/70 mt-1 font-mono tabular-nums">
-              নগদ মেমো: ৳{dailyMetrics.salesCashCollected} · বকেয়া আদায়: ৳{dailyMetrics.dueCollectedLater}
+              নগদ মেমো: ৳{formatCleanMoney(dailyMetrics.salesCashCollected)} · বকেয়া আদায়: ৳{formatCleanMoney(dailyMetrics.dueCollectedLater)}
             </div>
           </div>
 
@@ -2716,7 +2718,7 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
               ৳{dailyMetrics.totalPurchaseBill.toLocaleString('en-BD', { minimumFractionDigits: 2 })}
             </div>
             <div className="text-xs text-emerald-200/70 mt-1 font-mono tabular-nums">
-              নগদ ক্রয়: ৳{dailyMetrics.purchaseCashPaid} · বকেয়া পরিশোধ: ৳{dailyMetrics.purchaseDuePaidLater}
+              নগদ ক্রয়: ৳{formatCleanMoney(dailyMetrics.purchaseCashPaid)} · বকেয়া পরিশোধ: ৳{formatCleanMoney(dailyMetrics.purchaseDuePaidLater)}
             </div>
           </div>
 
@@ -2947,22 +2949,34 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSupplierCompany(purchaseFoldersData.activeFolder!.displayName);
-                      if (purchaseFoldersData.activeFolder!.phone) {
-                        setSupplierPhone(purchaseFoldersData.activeFolder!.phone);
-                      }
-                      setEntryTab('purchase_entry');
-                      setPurchaseStep(1);
-                      invoiceBuilderRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                    }}
-                    className="px-3 py-1.5 text-xs font-extrabold bg-[#24CFA4] hover:bg-[#1EC097] text-[#042A21] rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>এই কোম্পানির নতুন ক্রয় এন্ট্রি</span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {onOpenSupplierLedger && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenSupplierLedger(purchaseFoldersData.activeFolder!.displayName)}
+                        className="px-3 py-1.5 text-xs font-bold bg-[#0A1915] hover:bg-[#153D32] text-[#45EBBE] border border-emerald-700/60 rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        <span>সাপ্লায়ার খাতা ও সব চালান</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSupplierCompany(purchaseFoldersData.activeFolder!.displayName);
+                        if (purchaseFoldersData.activeFolder!.phone) {
+                          setSupplierPhone(purchaseFoldersData.activeFolder!.phone);
+                        }
+                        setEntryTab('purchase_entry');
+                        setPurchaseStep(1);
+                        invoiceBuilderRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                      }}
+                      className="px-3 py-1.5 text-xs font-extrabold bg-[#24CFA4] hover:bg-[#1EC097] text-[#042A21] rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>এই কোম্পানির নতুন ক্রয় এন্ট্রি</span>
+                    </button>
+                  </div>
                 </div>
 
                 {/* Separate Summary Cards for Selected Company & Date Range: Total Purchase, Total TP, Total VAT, Paid, Due */}
@@ -3417,7 +3431,21 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
                         </div>
                       </td>
                       <td className="py-2.5 px-3">
-                        <div className="font-medium text-white text-xs">{tx.partyName}</div>
+                        {onOpenSupplierLedger &&
+                        (tx.txType === 'purchase' ||
+                          tx.txType === 'purchase_return' ||
+                          dueTxKindMap.get(tx.id) === 'due_payment') ? (
+                          <button
+                            type="button"
+                            onClick={() => onOpenSupplierLedger(stripSupplierDepotSuffix(tx.partyName))}
+                            className="font-medium text-white hover:text-[#45EBBE] hover:underline text-xs text-left cursor-pointer"
+                            title="ক্লিক করে সাপ্লায়ার খাতায় এই কোম্পানির সব চালান দেখুন"
+                          >
+                            {tx.partyName}
+                          </button>
+                        ) : (
+                          <div className="font-medium text-white text-xs">{tx.partyName}</div>
+                        )}
                         <div className="text-xs text-emerald-300/75 font-mono tabular-nums">
                           {tx.partyPhone}
                         </div>

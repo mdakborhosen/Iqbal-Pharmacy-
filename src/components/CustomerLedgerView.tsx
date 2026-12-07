@@ -1,4 +1,4 @@
-import React, { useDeferredValue, useMemo, useRef, useState } from 'react';
+import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   BookOpen,
@@ -9,6 +9,7 @@ import {
   Download,
   Edit3,
   ExternalLink,
+  FileText,
   HeartPulse,
   MessageCircle,
   Plus,
@@ -42,7 +43,12 @@ import {
   SupplierPharmacy,
   Transaction,
 } from '../types';
-import { getAllSupplierDueSummaries, SupplierDueSummary } from '../utils/dueReconciliation';
+import {
+  getAllSupplierCompanySummaries,
+  getAllSupplierDueSummaries,
+  normalizeSupplierPartyName,
+  SupplierCompanySummary,
+} from '../utils/dueReconciliation';
 import { exportCustomerDueCsv, exportSupplierDueCsv } from '../utils/exportReports';
 import { extractPatientVitalsHistory } from '../utils/pharmacyIntelligence';
 import { generateSafeId } from '../utils/safeId';
@@ -103,6 +109,8 @@ interface CustomerLedgerViewProps {
   appointments?: ClinicalAppointment[];
   onSaveAppointment?: (appt: Omit<ClinicalAppointment, 'id' | 'createdAtMs'>) => Promise<void> | void;
   onUpdateAppointmentStatus?: (id: string, status: ClinicalAppointment['status']) => Promise<void> | void;
+  initialTab?: 'customer' | 'supplier' | 'appointments';
+  initialSupplierKey?: string;
 }
 
 export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
@@ -123,8 +131,12 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
   appointments = [],
   onSaveAppointment,
   onUpdateAppointmentStatus,
+  initialTab,
+  initialSupplierKey,
 }) => {
-  const [ledgerTab, setLedgerTab] = useState<'customer' | 'supplier' | 'appointments'>('customer');
+  const [ledgerTab, setLedgerTab] = useState<'customer' | 'supplier' | 'appointments'>(
+    initialTab || 'customer'
+  );
   const [searchQuery, setSearchQuery] = useState('');
   const deferredSearchQuery = useDeferredValue(searchQuery);
   const [dueFilter, setDueFilter] = useState<'ALL' | 'DUE_ONLY'>('ALL');
@@ -177,12 +189,31 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
 
   // Supplier Payable Ledger states
   const [supSearch, setSupSearch] = useState('');
-  const [selectedSupplierKey, setSelectedSupplierKey] = useState<string>('');
+  const [supFilter, setSupFilter] = useState<'ALL' | 'DUE_ONLY'>('ALL');
+  const [supInvoiceFilter, setSupInvoiceFilter] = useState<'ALL' | 'DUE_ONLY'>('ALL');
+  const [selectedSupplierKey, setSelectedSupplierKey] = useState<string>(
+    initialSupplierKey ? normalizeSupplierPartyName(initialSupplierKey) : ''
+  );
   const [supPayAmountStr, setSupPayAmountStr] = useState('');
   const [supPayMethod, setSupPayMethod] = useState<Transaction['paymentMethod']>('cash');
   const [supPayNote, setSupPayNote] = useState('কোম্পানি/সাপ্লায়ার বকেয়া পরিশোধ');
   const [payingSupplier, setPayingSupplier] = useState(false);
   const [supPaySuccessMsg, setSupPaySuccessMsg] = useState('');
+
+  useEffect(() => {
+    if (initialTab) {
+      setLedgerTab(initialTab);
+    }
+  }, [initialTab]);
+
+  useEffect(() => {
+    if (initialSupplierKey) {
+      setLedgerTab('supplier');
+      setSupFilter('ALL');
+      setSupInvoiceFilter('ALL');
+      setSelectedSupplierKey(normalizeSupplierPartyName(initialSupplierKey));
+    }
+  }, [initialSupplierKey]);
 
   const filteredCustomers = useMemo(() => {
     const q = deferredSearchQuery.trim().toLowerCase();
@@ -234,30 +265,38 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
     return { totalDueAll, totalPurchasedAll, totalPaidAll, dueCustCount };
   }, [customers]);
 
-  // Supplier Payable computations
+  // Supplier Payable & All Challan computations
   const supplierDueSummaries = useMemo(
     () => getAllSupplierDueSummaries(transactions),
     [transactions]
   );
 
+  const supplierCompanySummaries = useMemo(
+    () => getAllSupplierCompanySummaries(transactions),
+    [transactions]
+  );
+
   const filteredSuppliers = useMemo(() => {
     const q = supSearch.trim().toLowerCase();
-    if (!q) return supplierDueSummaries;
-    return supplierDueSummaries.filter(
-      (s) =>
+    return supplierCompanySummaries.filter((s) => {
+      if (supFilter === 'DUE_ONLY' && s.totalDue <= 0.009) return false;
+      if (!q) return true;
+      return (
         s.displayName.toLowerCase().includes(q) ||
-        s.phone.toLowerCase().includes(q)
-    );
-  }, [supplierDueSummaries, supSearch]);
+        s.phone.toLowerCase().includes(q) ||
+        s.allPurchaseInvoices.some((inv) => (inv.invoiceNo || '').toLowerCase().includes(q))
+      );
+    });
+  }, [supplierCompanySummaries, supFilter, supSearch]);
 
-  const activeSupplier: SupplierDueSummary | null = useMemo(() => {
+  const activeSupplier: SupplierCompanySummary | null = useMemo(() => {
     return (
-      supplierDueSummaries.find((s) => s.normalizedKey === selectedSupplierKey) ||
+      supplierCompanySummaries.find((s) => s.normalizedKey === selectedSupplierKey) ||
       filteredSuppliers[0] ||
-      supplierDueSummaries[0] ||
+      supplierCompanySummaries[0] ||
       null
     );
-  }, [supplierDueSummaries, selectedSupplierKey, filteredSuppliers]);
+  }, [supplierCompanySummaries, selectedSupplierKey, filteredSuppliers]);
 
   const supplierPayableTotals = useMemo(() => {
     let totalPayable = 0;
@@ -281,7 +320,7 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
         const isPay = getDueTransactionKind(tx, transactions) === 'due_payment';
         const isPurRet = tx.txType === 'purchase_return';
         if (!isPay && !isPurRet) return false;
-        const pNorm = (tx.partyName || '').replace(/(\s*\(ডিপো চালান\)\s*)+$/gi, '').trim().toLowerCase();
+        const pNorm = normalizeSupplierPartyName(tx.partyName || '');
         return pNorm === targetNorm || (tx.itemsSummary || '').toLowerCase().includes(targetNorm);
       })
       .sort((a, b) => compareTransactionsByDate(a, b, 'desc'));
@@ -827,23 +866,59 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
             {/* Left 5 Cols: Supplier List */}
             <div className="lg:col-span-5 bg-[#112620] border border-emerald-800/50 rounded-2xl overflow-hidden">
-              <div className="p-4 border-b border-emerald-800/50 bg-[#0E241E]">
-                <h2 className="text-sm font-bold text-white mb-2">সাপ্লায়ার ও কোম্পানি বাকি তালিকা</h2>
+              <div className="p-4 border-b border-emerald-800/50 bg-[#0E241E] space-y-2.5">
+                <h2 className="text-sm font-bold text-white">সাপ্লায়ার ও কোম্পানি তালিকা</h2>
                 <div className="relative">
                   <Search className="w-4 h-4 text-emerald-400/60 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="text"
                     value={supSearch}
                     onChange={(e) => setSupSearch(e.target.value)}
-                    placeholder="কোম্পানি বা ডিপোর নাম খুঁজুন..."
-                    className="w-full pl-9 pr-3 py-2 text-xs bg-[#0A1915] text-white border border-emerald-800/60 rounded-xl focus:border-[#24CFA4] focus:outline-none"
+                    placeholder="কোম্পানি, ডিপো বা চালান নং খুঁজুন..."
+                    className="w-full pl-9 pr-8 py-2 text-xs bg-[#0A1915] text-white border border-emerald-800/60 rounded-xl focus:border-[#24CFA4] focus:outline-none"
                   />
+                  {supSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setSupSearch('')}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-emerald-300/60 hover:text-white rounded-full cursor-pointer"
+                      aria-label="সার্চ মুছে ফেলুন"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+                <div className="flex items-center gap-1 bg-[#0A1915] border border-emerald-800/50 p-1 rounded-xl">
+                  <button
+                    type="button"
+                    onClick={() => setSupFilter('ALL')}
+                    className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition-colors cursor-pointer ${
+                      supFilter === 'ALL'
+                        ? 'bg-[#24CFA4] text-[#042A21]'
+                        : 'text-emerald-200/70 hover:text-white'
+                    }`}
+                  >
+                    সকল কোম্পানি ({supplierCompanySummaries.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSupFilter('DUE_ONLY')}
+                    className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition-colors cursor-pointer ${
+                      supFilter === 'DUE_ONLY'
+                        ? 'bg-rose-600 text-white'
+                        : 'text-emerald-200/70 hover:text-white'
+                    }`}
+                  >
+                    বকেয়া আছে ({supplierPayableTotals.supplierCount})
+                  </button>
                 </div>
               </div>
               <div className="divide-y divide-emerald-800/40 max-h-[500px] overflow-y-auto">
                 {filteredSuppliers.length === 0 ? (
                   <div className="py-12 px-4 text-center text-xs text-emerald-200/60">
-                    কোনো অপরিশোধিত সাপ্লায়ার বাকি নেই।
+                    {supFilter === 'DUE_ONLY'
+                      ? 'কোনো অপরিশোধিত সাপ্লায়ার বাকি নেই।'
+                      : 'কোনো সাপ্লায়ার বা ক্রয় চালান পাওয়া যায়নি।'}
                   </div>
                 ) : (
                   filteredSuppliers.map((sup) => {
@@ -860,14 +935,26 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
                           <div className="min-w-0">
                             <div className="font-bold text-sm text-white truncate">{sup.displayName}</div>
                             <div className="text-xs font-mono text-emerald-300/75 mt-0.5">
-                              {sup.phone || 'ফোন যুক্ত নেই'} · {sup.invoiceCount}টি চালান
+                              {sup.phone || 'ফোন যুক্ত নেই'} · মোট {sup.totalInvoiceCount}টি চালান
+                              {sup.unpaidInvoiceCount > 0 ? ` (${sup.unpaidInvoiceCount}টি বাকি)` : ''}
                             </div>
                           </div>
                           <div className="text-right font-mono tabular-nums shrink-0">
-                            <div className="text-[11px] text-emerald-200/60">প্রদেয় বাকি</div>
-                            <div className="text-sm font-bold text-rose-400">
-                              ৳{formatCleanMoney(sup.totalDue)}
-                            </div>
+                            {sup.totalDue > 0.009 ? (
+                              <>
+                                <div className="text-[11px] font-sans text-emerald-200/60">প্রদেয় বাকি</div>
+                                <div className="text-sm font-bold text-rose-400">
+                                  ৳{formatCleanMoney(sup.totalDue)}
+                                </div>
+                              </>
+                            ) : (
+                              <>
+                                <div className="text-[10.5px] font-sans text-[#45EBBE]">পরিশোধিত</div>
+                                <div className="text-xs font-semibold text-emerald-200/75">
+                                  ৳{formatCleanMoney(sup.totalPurchaseBill)}
+                                </div>
+                              </>
+                            )}
                           </div>
                         </div>
                       </div>
@@ -877,7 +964,7 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
               </div>
             </div>
 
-            {/* Right 7 Cols: Supplier Detail & Pay Due */}
+            {/* Right 7 Cols: Supplier Detail, All Challans & Pay Due */}
             <div className="lg:col-span-7 bg-[#112620] border border-emerald-800/50 rounded-2xl overflow-hidden">
               {activeSupplier ? (() => {
                 const matchedSup = findMatchingSupplierPharmacy(
@@ -889,8 +976,13 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
                 const waMsg = [
                   `*${shopName}* — সাপ্লায়ার বকেয়া বিবরণী`,
                   `প্রতিষ্ঠান: ${activeSupplier.displayName}`,
-                  `বর্তমান বকেয়া: ৳${formatCleanMoney(activeSupplier.totalDue)} (${activeSupplier.invoiceCount}টি চালান)`,
+                  `বর্তমান বকেয়া: ৳${formatCleanMoney(activeSupplier.totalDue)} (${activeSupplier.unpaidInvoiceCount}টি চালান)`,
                 ].join('\n');
+
+                const displayedInvoices =
+                  supInvoiceFilter === 'DUE_ONLY'
+                    ? activeSupplier.invoices
+                    : activeSupplier.allPurchaseInvoices;
 
                 return (
                   <div>
@@ -900,13 +992,29 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
                           <div className="text-xs font-semibold text-[#45EBBE]">সাপ্লায়ার পেয়্যাবল (Payable) খাতা</div>
                           <h2 className="text-xl font-bold text-white mt-0.5">{activeSupplier.displayName}</h2>
                           <div className="text-xs text-emerald-200/75 mt-0.5 font-mono">
-                            {waPhone || 'ফোন নম্বর যুক্ত নেই'} · {activeSupplier.invoiceCount}টি বকেয়া চালান
+                            {waPhone || 'ফোন নম্বর যুক্ত নেই'} · মোট {activeSupplier.totalInvoiceCount}টি চালান ({activeSupplier.unpaidInvoiceCount}টি বকেয়া) · মোট ক্রয় ৳{formatCleanMoney(activeSupplier.totalPurchaseBill)}
                           </div>
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
-                          <div className="px-3.5 py-2 bg-[#0A1915] border border-rose-800/60 rounded-xl text-right font-mono tabular-nums">
-                            <div className="text-[10px] font-sans text-rose-300">মোট প্রদেয় বাকি</div>
-                            <div className="text-base font-extrabold text-rose-400">
+                          <div
+                            className={`px-3.5 py-2 bg-[#0A1915] border rounded-xl text-right font-mono tabular-nums ${
+                              activeSupplier.totalDue > 0.009
+                                ? 'border-rose-800/60'
+                                : 'border-emerald-700/60'
+                            }`}
+                          >
+                            <div
+                              className={`text-[10px] font-sans ${
+                                activeSupplier.totalDue > 0.009 ? 'text-rose-300' : 'text-emerald-300'
+                              }`}
+                            >
+                              মোট প্রদেয় বাকি
+                            </div>
+                            <div
+                              className={`text-base font-extrabold ${
+                                activeSupplier.totalDue > 0.009 ? 'text-rose-400' : 'text-[#45EBBE]'
+                              }`}
+                            >
                               ৳{formatCleanMoney(activeSupplier.totalDue)}
                             </div>
                           </div>
@@ -924,7 +1032,7 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
                         </div>
                       </div>
 
-                      {onPaySupplierDue && activeSupplier.totalDue > 0 && (
+                      {onPaySupplierDue && activeSupplier.totalDue > 0.009 && (
                         <form onSubmit={handleSupplierPaySubmit} className="pt-3 border-t border-emerald-800/50 flex flex-col sm:flex-row items-stretch sm:items-end gap-2.5">
                           <div className="flex-1">
                             <label className="block text-xs font-semibold text-emerald-100 mb-1">
@@ -975,42 +1083,138 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
 
                     <div className="p-4 space-y-4">
                       <div>
-                        <h3 className="text-xs font-bold text-white mb-2">বকেয়া ক্রয় চালানসমূহ ({activeSupplier.invoices.length}টি)</h3>
-                        <div className="overflow-x-auto border border-emerald-800/50 rounded-xl">
-                          <table className="w-full text-left border-collapse text-xs">
-                            <thead className="bg-[#0A1915] text-emerald-300/80 border-b border-emerald-800/50">
-                              <tr>
-                                <th className="py-2 px-3">তারিখ ও চালান</th>
-                                <th className="py-2 px-3 text-right">মোট বিল</th>
-                                <th className="py-2 px-3 text-right">পরিশোধিত</th>
-                                <th className="py-2 px-3 text-right">বাকি</th>
-                                <th className="py-2 px-3 text-right">দ্রুত</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-emerald-800/40">
-                              {activeSupplier.invoices.map((inv) => (
-                                <tr key={inv.id} className="hover:bg-[#0E241E]">
-                                  <td className="py-2 px-3 font-mono tabular-nums">
-                                    <div className="font-bold text-white">{inv.invoiceNo}</div>
-                                    <div className="text-emerald-300/70">{inv.dateStr}</div>
-                                  </td>
-                                  <td className="py-2 px-3 text-right font-mono tabular-nums">৳{inv.grandTotal.toFixed(2)}</td>
-                                  <td className="py-2 px-3 text-right font-mono tabular-nums text-[#3BE5B9]">৳{inv.paidAmount.toFixed(2)}</td>
-                                  <td className="py-2 px-3 text-right font-mono tabular-nums font-bold text-rose-400">৳{inv.dueAmount.toFixed(2)}</td>
-                                  <td className="py-2 px-3 text-right">
-                                    <button
-                                      type="button"
-                                      onClick={() => setSupPayAmountStr(String(inv.dueAmount))}
-                                      className="px-2 py-1 text-[10.5px] font-bold bg-[#153D32] hover:bg-[#1B4E40] text-[#45EBBE] rounded cursor-pointer"
-                                    >
-                                      এই চালান দিন
-                                    </button>
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
+                        <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                          <h3 className="text-xs font-bold text-white">
+                            কোম্পানির ক্রয় চালানসমূহ ({displayedInvoices.length}টি)
+                          </h3>
+                          <div className="inline-flex items-center gap-1 bg-[#0A1915] border border-emerald-800/60 p-0.5 rounded-lg text-[11px]">
+                            <button
+                              type="button"
+                              onClick={() => setSupInvoiceFilter('ALL')}
+                              className={`px-2.5 py-1 rounded font-bold cursor-pointer transition-colors ${
+                                supInvoiceFilter === 'ALL'
+                                  ? 'bg-[#24CFA4] text-[#042A21]'
+                                  : 'text-emerald-200/75 hover:text-white'
+                              }`}
+                            >
+                              সকল চালান ({activeSupplier.allPurchaseInvoices.length})
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setSupInvoiceFilter('DUE_ONLY')}
+                              className={`px-2.5 py-1 rounded font-bold cursor-pointer transition-colors ${
+                                supInvoiceFilter === 'DUE_ONLY'
+                                  ? 'bg-rose-600 text-white'
+                                  : 'text-emerald-200/75 hover:text-white'
+                              }`}
+                            >
+                              বকেয়া ({activeSupplier.unpaidInvoiceCount})
+                            </button>
+                          </div>
                         </div>
+
+                        {displayedInvoices.length === 0 ? (
+                          <div className="p-6 text-center text-xs text-emerald-200/60 border border-emerald-800/50 rounded-xl bg-[#0E241E]">
+                            {supInvoiceFilter === 'DUE_ONLY'
+                              ? 'এই কোম্পানির কোনো বকেয়া চালান নেই।'
+                              : 'এই কোম্পানির কোনো ক্রয় চালান পাওয়া যায়নি।'}
+                          </div>
+                        ) : (
+                          <div className="overflow-x-auto border border-emerald-800/50 rounded-xl">
+                            <table className="w-full text-left border-collapse text-xs">
+                              <thead className="bg-[#0A1915] text-emerald-300/80 border-b border-emerald-800/50">
+                                <tr>
+                                  <th className="py-2 px-3">তারিখ ও চালান</th>
+                                  <th className="py-2 px-3 text-right">মোট বিল</th>
+                                  <th className="py-2 px-3 text-right">পরিশোধিত</th>
+                                  <th className="py-2 px-3 text-right">বাকি / অবস্থা</th>
+                                  <th className="py-2 px-3 text-right">চালান</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-emerald-800/40">
+                                {displayedInvoices.map((inv) => {
+                                  const isDue = (inv.dueAmount || 0) > 0.009;
+                                  return (
+                                    <tr key={inv.id} className="hover:bg-[#0E241E]">
+                                      <td className="py-2 px-3">
+                                        <div className="flex items-center gap-1.5 flex-wrap">
+                                          {onOpenInvoicePreview ? (
+                                            <button
+                                              type="button"
+                                              onClick={() => onOpenInvoicePreview(inv)}
+                                              className="font-mono font-bold text-[#45EBBE] hover:underline cursor-pointer text-left"
+                                              title="চালান প্রিভিউ ও প্রিন্ট দেখুন"
+                                            >
+                                              {inv.invoiceNo}
+                                            </button>
+                                          ) : (
+                                            <span className="font-mono font-bold text-white">{inv.invoiceNo}</span>
+                                          )}
+                                          {inv.reconciledIntoInvoiceNo && (
+                                            <span className="px-1.5 py-0.5 text-[9.5px] font-semibold bg-sky-950/80 text-sky-200 border border-sky-700/60 rounded">
+                                              সমন্বিত → {inv.reconciledIntoInvoiceNo}
+                                            </span>
+                                          )}
+                                        </div>
+                                        <div className="text-emerald-300/70 font-mono text-[11px]">{inv.dateStr}</div>
+                                        {inv.itemsSummary && (
+                                          <div className="text-[10.5px] text-emerald-200/65 line-clamp-1 max-w-[220px] mt-0.5">
+                                            {inv.itemsSummary}
+                                          </div>
+                                        )}
+                                      </td>
+                                      <td className="py-2 px-3 text-right font-mono tabular-nums whitespace-nowrap">
+                                        ৳{formatCleanMoney(inv.grandTotal)}
+                                      </td>
+                                      <td className="py-2 px-3 text-right font-mono tabular-nums text-[#3BE5B9] whitespace-nowrap">
+                                        ৳{formatCleanMoney(inv.paidAmount)}
+                                      </td>
+                                      <td className="py-2 px-3 text-right font-mono tabular-nums whitespace-nowrap">
+                                        {isDue ? (
+                                          <span className="font-bold text-rose-400">
+                                            ৳{formatCleanMoney(inv.dueAmount)}
+                                          </span>
+                                        ) : inv.reconciledIntoInvoiceNo ? (
+                                          <span className="px-1.5 py-0.5 text-[10px] font-sans font-bold bg-amber-950/70 text-amber-300 border border-amber-700/50 rounded">
+                                            সমন্বিত (৳0)
+                                          </span>
+                                        ) : (
+                                          <span className="px-1.5 py-0.5 text-[10px] font-sans font-bold bg-emerald-950/70 text-[#45EBBE] border border-emerald-700/50 rounded">
+                                            পরিশোধিত
+                                          </span>
+                                        )}
+                                      </td>
+                                      <td className="py-2 px-3 text-right whitespace-nowrap">
+                                        <div className="inline-flex items-center justify-end gap-1">
+                                          {onOpenInvoicePreview && (
+                                            <button
+                                              type="button"
+                                              onClick={() => onOpenInvoicePreview(inv)}
+                                              className="px-2 py-1 text-[10.5px] font-bold bg-[#0A1915] hover:bg-[#153D32] text-[#45EBBE] border border-emerald-700/60 rounded inline-flex items-center gap-1 cursor-pointer"
+                                              title="চালান দেখুন ও প্রিন্ট করুন"
+                                            >
+                                              <FileText className="w-3 h-3" />
+                                              <span>দেখুন</span>
+                                            </button>
+                                          )}
+                                          {isDue && (
+                                            <button
+                                              type="button"
+                                              onClick={() => setSupPayAmountStr(String(inv.dueAmount))}
+                                              className="px-2 py-1 text-[10.5px] font-bold bg-[#153D32] hover:bg-[#1B4E40] text-[#45EBBE] rounded cursor-pointer"
+                                            >
+                                              এই চালান দিন
+                                            </button>
+                                          )}
+                                        </div>
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
                       </div>
 
                       {supplierPaymentHistory.length > 0 && (
@@ -1018,7 +1222,13 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
                           <h3 className="text-xs font-bold text-emerald-200/85 mb-2">পূর্ববর্তী পরিশোধ ও ক্রয় রিটার্ন ইতিহাস</h3>
                           <div className="space-y-1.5 max-h-48 overflow-y-auto">
                             {supplierPaymentHistory.map((p) => (
-                              <div key={p.id} className="p-2.5 bg-[#0E241E] border border-emerald-800/50 rounded-xl flex items-center justify-between text-xs">
+                              <div
+                                key={p.id}
+                                onClick={() => onOpenInvoicePreview?.(p)}
+                                className={`p-2.5 bg-[#0E241E] border border-emerald-800/50 rounded-xl flex items-center justify-between text-xs ${
+                                  onOpenInvoicePreview ? 'cursor-pointer hover:border-[#24CFA4]/60 transition-colors' : ''
+                                }`}
+                              >
                                 <div>
                                   <span className="font-mono font-bold text-white">{p.invoiceNo}</span>
                                   {p.txType === 'purchase_return' && (
@@ -1030,7 +1240,7 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
                                   <div className="text-[11px] text-emerald-200/75">{p.itemsSummary}</div>
                                 </div>
                                 <span className={`font-mono tabular-nums font-bold ${p.txType === 'purchase_return' ? 'text-orange-300' : 'text-[#45EBBE]'}`}>
-                                  ৳{(p.txType === 'purchase_return' ? p.grandTotal : p.paidAmount).toFixed(2)}
+                                  ৳{formatCleanMoney(p.txType === 'purchase_return' ? p.grandTotal : p.paidAmount)}
                                 </span>
                               </div>
                             ))}
@@ -1042,7 +1252,7 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
                 );
               })() : (
                 <div className="p-12 text-center text-sm text-emerald-200/60">
-                  সব সাপ্লায়ার বকেয়া পরিশোধিত রয়েছে।
+                  এখনো কোনো সাপ্লায়ার বা ক্রয় চালান যুক্ত হয়নি।
                 </div>
               )}
             </div>

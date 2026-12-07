@@ -1,5 +1,12 @@
 import { computePurchaseItemMetrics } from '../data/bdMedicines';
-import { parseTxDateMs, PurchaseCartItem, ReconciledInvoiceRef, Transaction } from '../types';
+import {
+  compareTransactionsByDate,
+  getDueTransactionKind,
+  parseTxDateMs,
+  PurchaseCartItem,
+  ReconciledInvoiceRef,
+  Transaction,
+} from '../types';
 import { isDueEntryItem } from './whatsappShare';
 
 export interface SupplierDueSummary {
@@ -112,6 +119,90 @@ export function getAllSupplierDueSummaries(
     });
   }
   return results.sort((a, b) => b.totalDue - a.totalDue);
+}
+
+export interface SupplierCompanySummary extends SupplierDueSummary {
+  totalPurchaseBill: number;
+  totalPaidAmount: number;
+  totalInvoiceCount: number;
+  unpaidInvoiceCount: number;
+  allPurchaseInvoices: Transaction[];
+}
+
+export function getAllSupplierCompanySummaries(
+  transactions: Transaction[],
+  excludeTxId?: string,
+  shopId = ''
+): SupplierCompanySummary[] {
+  const exCanon = excludeTxId ? getCanonicalDocIdSimple(excludeTxId, shopId) : '';
+  const map = new Map<string, SupplierCompanySummary>();
+
+  const ensureEntry = (rawName: string, rawPhone?: string): SupplierCompanySummary | null => {
+    const norm = normalizeSupplierPartyName(rawName);
+    if (!norm) return null;
+    const cleanName = stripSupplierDepotSuffix(rawName);
+    let existing = map.get(norm);
+    if (!existing) {
+      existing = {
+        normalizedKey: norm,
+        displayName: cleanName,
+        phone: rawPhone && rawPhone !== 'কোম্পানি ডিপো' ? rawPhone : '',
+        totalDue: 0,
+        invoiceCount: 0,
+        invoices: [],
+        totalPurchaseBill: 0,
+        totalPaidAmount: 0,
+        totalInvoiceCount: 0,
+        unpaidInvoiceCount: 0,
+        allPurchaseInvoices: [],
+      };
+      map.set(norm, existing);
+    } else if (!existing.phone && rawPhone && rawPhone !== 'কোম্পানি ডিপো') {
+      existing.phone = rawPhone;
+    }
+    return existing;
+  };
+
+  for (const tx of transactions) {
+    if (exCanon && getCanonicalDocIdSimple(tx.id, shopId) === exCanon) continue;
+
+    if (tx.txType === 'purchase') {
+      const entry = ensureEntry(tx.partyName, tx.partyPhone);
+      if (!entry) continue;
+
+      entry.totalPurchaseBill = Number((entry.totalPurchaseBill + (tx.grandTotal || 0)).toFixed(2));
+      entry.totalPaidAmount = Number((entry.totalPaidAmount + (tx.paidAmount || 0)).toFixed(2));
+      entry.totalInvoiceCount += 1;
+      entry.allPurchaseInvoices.push(tx);
+
+      if ((tx.dueAmount || 0) > 0.009) {
+        entry.totalDue = Number((entry.totalDue + (tx.dueAmount || 0)).toFixed(2));
+        entry.invoiceCount += 1;
+        entry.unpaidInvoiceCount += 1;
+        entry.invoices.push(tx);
+      }
+    } else if (
+      tx.txType === 'purchase_return' ||
+      getDueTransactionKind(tx, transactions) === 'due_payment'
+    ) {
+      ensureEntry(tx.partyName, tx.partyPhone);
+    }
+  }
+
+  const results = Array.from(map.values());
+  for (const summary of results) {
+    summary.invoices.sort((a, b) => {
+      const d = parseTxDateMs(a.dateStr) - parseTxDateMs(b.dateStr);
+      if (d !== 0) return d;
+      return (a.updatedAtMs || 0) - (b.updatedAtMs || 0);
+    });
+    summary.allPurchaseInvoices.sort((a, b) => compareTransactionsByDate(a, b, 'desc'));
+  }
+
+  return results.sort((a, b) => {
+    if (b.totalDue !== a.totalDue) return b.totalDue - a.totalDue;
+    return b.totalPurchaseBill - a.totalPurchaseBill;
+  });
 }
 
 export function matchesSaleInvoiceParty(
