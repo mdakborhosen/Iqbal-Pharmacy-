@@ -3731,8 +3731,8 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
 
       {/* Edit Transaction Modal */}
       {editingTx && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4 no-print">
-          <div className="bg-[#112620] text-emerald-50 border border-emerald-800/60 rounded-xl max-w-lg w-full p-6 shadow-2xl">
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain no-print">
+          <div className="bg-[#112620] text-emerald-50 border border-emerald-800/60 rounded-xl max-w-lg w-full p-5 sm:p-6 shadow-2xl my-auto max-h-[90dvh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-emerald-800/50">
               <h3 className="text-base font-bold text-white">
                 লেনদেন / ইনভয়েস এন্ট্রি এডিট করুন ({editingTx.invoiceNo})
@@ -5327,8 +5327,8 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
         const isPurchaseDueModal = selectedPaymentInvoice.txType === 'purchase';
         const actionWordBn = isPurchaseDueModal ? 'পরিশোধ' : 'আদায়';
         return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4 overflow-y-auto">
-          <div className="bg-[#112620] text-emerald-50 rounded-xl shadow-2xl max-w-md w-full p-5 space-y-4 border border-emerald-800/60">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto overscroll-contain">
+          <div className="bg-[#112620] text-emerald-50 rounded-xl shadow-2xl max-w-md w-full p-5 space-y-4 border border-emerald-800/60 my-auto max-h-[90dvh] overflow-y-auto">
             <div className="flex items-center justify-between border-b pb-3 border-emerald-800/50">
               <div className="flex items-center gap-2">
                 <CreditCard className={`w-5 h-5 ${isPurchaseDueModal ? 'text-rose-400' : 'text-[#3BE5B9]'}`} />
@@ -5585,8 +5585,8 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
         const roundedRefund = roundFinalBillAmount(totalReturnValue);
 
         return (
-          <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4 no-print">
-            <div className="bg-[#112620] text-emerald-50 border border-emerald-800/60 rounded-xl max-w-xl w-full p-5 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+          <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain no-print">
+            <div className="bg-[#112620] text-emerald-50 border border-emerald-800/60 rounded-xl max-w-xl w-full p-5 shadow-2xl space-y-4 my-auto max-h-[90dvh] overflow-y-auto">
               <div className="flex items-center justify-between pb-3 border-b border-emerald-800/50">
                 <div>
                   <h3 className="text-base font-bold text-white flex items-center gap-2">

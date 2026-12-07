@@ -1,4 +1,5 @@
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
   ArrowLeftRight,
@@ -147,7 +148,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   const captureRowScrollAnchor = (itemId: string) => {
     const escaped = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(itemId) : itemId;
     const rowEl = document.querySelector(`tr[data-inv-row-id="${escaped}"]`);
-    const rowTop = rowEl ? rowEl.getBoundingClientRect().top : -1;
+    const isVisible = rowEl ? rowEl.getClientRects().length > 0 : false;
+    const rowTop = rowEl && isVisible ? rowEl.getBoundingClientRect().top : -1;
     pendingScrollAnchorRef.current = {
       itemId,
       rowTop,
@@ -167,16 +169,23 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
       }
       const escaped = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(targetId) : targetId;
       const rowEl = document.querySelector(`tr[data-inv-row-id="${escaped}"]`);
-      if (rowEl && anchor.rowTop >= 0) {
+      const isVisible = rowEl ? rowEl.getClientRects().length > 0 : false;
+      if (rowEl && isVisible && anchor.rowTop >= 0) {
         const currentTop = rowEl.getBoundingClientRect().top;
         const deltaY = currentTop - anchor.rowTop;
-        if (Math.abs(deltaY) > 1) {
-          window.scrollTo(anchor.windowX, Math.max(0, window.scrollY + deltaY));
-        } else if (Math.abs(window.scrollX - anchor.windowX) > 1) {
-          window.scrollTo(anchor.windowX, window.scrollY);
+        if (Math.abs(deltaY) > 1 || Math.abs(window.scrollX - anchor.windowX) > 1) {
+          window.scrollTo({
+            left: anchor.windowX,
+            top: Math.max(0, window.scrollY + deltaY),
+            behavior: 'instant' as ScrollBehavior,
+          });
         }
       } else {
-        window.scrollTo(anchor.windowX, anchor.windowY);
+        window.scrollTo({
+          left: anchor.windowX,
+          top: anchor.windowY,
+          behavior: 'instant' as ScrollBehavior,
+        });
       }
     };
     requestAnimationFrame(() => {
@@ -188,6 +197,32 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
       setTimeout(() => {
         setLastAdjustedInvId((curr) => (curr === targetId ? null : curr));
       }, 1800);
+    }
+  };
+
+  const closeEditModalSafely = () => {
+    const targetId = editingItem?.id;
+    setShowModal(false);
+    if (targetId) {
+      restoreRowScrollAnchor(targetId, false);
+    }
+  };
+
+  const closeQuickAdjustSafely = () => {
+    if (quickAdjustSaving) return;
+    const targetId = quickAdjustItem?.id;
+    setQuickAdjustItem(null);
+    if (targetId) {
+      restoreRowScrollAnchor(targetId, false);
+    }
+  };
+
+  const closePackagingModalSafely = () => {
+    if (pkgSaving) return;
+    const targetId = packagingEditItem?.id;
+    setPackagingEditItem(null);
+    if (targetId) {
+      restoreRowScrollAnchor(targetId, false);
     }
   };
 
@@ -1976,16 +2011,22 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
       )}
 
       {/* Add / Edit Inventory Modal with Searchable & Selectable Medicine Name, Company Name & Generic Name */}
-      {showModal && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
-          <div className="bg-[#112620] border border-emerald-800/60 rounded-2xl max-w-2xl w-full p-4 sm:p-6 shadow-2xl max-h-[92vh] overflow-y-auto">
+      {showModal && typeof document !== 'undefined' && createPortal(
+        <div
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain"
+          onClick={() => !saving && closeEditModalSafely()}
+        >
+          <div
+            className="bg-[#112620] border border-emerald-800/60 rounded-2xl max-w-2xl w-full p-4 sm:p-6 shadow-2xl max-h-[90dvh] overflow-y-auto my-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-center justify-between pb-3 border-b border-emerald-800/50">
               <h3 className="text-base font-bold text-white">
                 {editingItem ? 'ইনভেন্টরি স্টক সম্পাদনা করুন' : 'নতুন ওষুধ স্টকে যুক্ত করুন'}
               </h3>
               <button
                 type="button"
-                onClick={() => setShowModal(false)}
+                onClick={closeEditModalSafely}
                 className="text-xs font-medium text-emerald-300/75 hover:text-white cursor-pointer"
               >
                 বন্ধ করুন ✕
@@ -2687,7 +2728,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               <div className="flex items-center justify-end gap-2 pt-3 border-t border-emerald-800/50">
                 <button
                   type="button"
-                  onClick={() => setShowModal(false)}
+                  onClick={closeEditModalSafely}
                   className="px-4 py-2 text-xs font-semibold text-emerald-100 bg-[#0E241E] hover:bg-[#153D32] border border-emerald-800/60 rounded-xl cursor-pointer"
                 >
                   বাতিল
@@ -2702,11 +2743,12 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* Quick Stock / Purchase Price / Selling Price Increase & Decrease Modal */}
-      {quickAdjustItem && (() => {
+      {quickAdjustItem && typeof document !== 'undefined' && (() => {
         const unitLbl = getUnitLabelForForm(quickAdjustItem.dosageForm);
         const isStockField = quickAdjustField === 'stockQty';
         const isPurchaseField = quickAdjustField === 'purchasePrice';
@@ -2743,13 +2785,13 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         const formatVal = (val: number) =>
           isStockField ? `${val} ${unitLbl}` : `৳${val.toFixed(2)}`;
 
-        return (
+        return createPortal(
           <div
-            className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
-            onClick={() => !quickAdjustSaving && setQuickAdjustItem(null)}
+            className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain"
+            onClick={closeQuickAdjustSafely}
           >
             <div
-              className="bg-[#112620] border border-emerald-800/60 rounded-2xl max-w-md w-full p-4 sm:p-5 shadow-2xl space-y-3.5"
+              className="bg-[#112620] border border-emerald-800/60 rounded-2xl max-w-md w-full p-4 sm:p-5 shadow-2xl space-y-3.5 max-h-[90dvh] overflow-y-auto my-auto"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-emerald-800/50">
@@ -2768,7 +2810,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                 <button
                   type="button"
                   disabled={quickAdjustSaving}
-                  onClick={() => setQuickAdjustItem(null)}
+                  onClick={closeQuickAdjustSafely}
                   className="p-1 text-emerald-300/70 hover:text-white rounded cursor-pointer"
                 >
                   <X className="w-4 h-4" />
@@ -3051,7 +3093,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                   <button
                     type="button"
                     disabled={quickAdjustSaving}
-                    onClick={() => setQuickAdjustItem(null)}
+                    onClick={closeQuickAdjustSafely}
                     className="px-4 py-2 text-xs font-semibold text-emerald-100 bg-[#0E241E] hover:bg-[#153D32] border border-emerald-800/60 rounded-xl cursor-pointer"
                   >
                     বাতিল
@@ -3076,12 +3118,13 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                 </div>
               </form>
             </div>
-          </div>
+          </div>,
+          document.body
         );
       })()}
 
       {/* Packaging Size Configurator Modal (প্যাক সাইজ, পাতা সাইজ, বক্স সাইজ, কার্টুন সাইজ) */}
-      {packagingEditItem && (() => {
+      {packagingEditItem && typeof document !== 'undefined' && (() => {
         const unitLbl = getUnitLabelForForm(packagingEditItem.dosageForm);
         const stripSize = Math.max(1, parseInt(pkgStripSizeStr, 10) || 1);
         const boxSize = Math.max(1, parseInt(pkgBoxSizeStr, 10) || 1);
@@ -3098,13 +3141,13 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
           }
         };
 
-        return (
+        return createPortal(
           <div
-            className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
-            onClick={() => !pkgSaving && setPackagingEditItem(null)}
+            className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain"
+            onClick={closePackagingModalSafely}
           >
             <div
-              className="bg-[#112620] border border-emerald-800/60 rounded-2xl max-w-lg w-full p-4 sm:p-5 shadow-2xl space-y-4 my-auto"
+              className="bg-[#112620] border border-emerald-800/60 rounded-2xl max-w-lg w-full p-4 sm:p-5 shadow-2xl space-y-4 my-auto max-h-[90dvh] overflow-y-auto"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-emerald-800/50">
@@ -3120,7 +3163,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                 <button
                   type="button"
                   disabled={pkgSaving}
-                  onClick={() => setPackagingEditItem(null)}
+                  onClick={closePackagingModalSafely}
                   className="p-1 text-emerald-300/70 hover:text-white rounded cursor-pointer"
                 >
                   <X className="w-4 h-4" />
@@ -3439,7 +3482,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                   <button
                     type="button"
                     disabled={pkgSaving}
-                    onClick={() => setPackagingEditItem(null)}
+                    onClick={closePackagingModalSafely}
                     className="px-4 py-2 text-xs font-semibold text-emerald-100 bg-[#0E241E] hover:bg-[#153D32] border border-emerald-800/60 rounded-xl cursor-pointer"
                   >
                     বাতিল
@@ -3454,7 +3497,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                 </div>
               </form>
             </div>
-          </div>
+          </div>,
+          document.body
         );
       })()}
     </div>

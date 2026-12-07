@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Camera,
   Check,
@@ -429,9 +430,9 @@ export const MedExMedicineCard: React.FC<MedExMedicineCardProps> = React.memo(({
       </div>
 
       {/* MODAL 1: Pack Image & Verification Modal */}
-      {showPackImageModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs">
-          <div className="bg-[#112620] rounded-2xl max-w-lg w-full overflow-hidden shadow-2xl border border-emerald-800/60 animate-modal-enter">
+      {showPackImageModal && typeof document !== 'undefined' && createPortal(
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs overflow-y-auto">
+          <div className="bg-[#112620] rounded-2xl max-w-lg w-full max-h-[90dvh] overflow-y-auto my-auto shadow-2xl border border-emerald-800/60 animate-modal-enter">
             <div className="p-4 bg-[#0A1915] border-b border-emerald-800/50 text-white flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Camera className="w-4 h-4 text-[#45EBBE]" />
@@ -522,13 +523,14 @@ export const MedExMedicineCard: React.FC<MedExMedicineCardProps> = React.memo(({
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* MODAL 2: Alternate Brands Drawer / Modal */}
-      {showAlternateBrandsModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs">
-          <div className="bg-[#112620] rounded-2xl max-w-2xl w-full max-h-[85vh] flex flex-col overflow-hidden shadow-2xl border border-emerald-800/60 animate-modal-enter">
+      {showAlternateBrandsModal && typeof document !== 'undefined' && createPortal(
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs overflow-y-auto">
+          <div className="bg-[#112620] rounded-2xl max-w-2xl w-full max-h-[85dvh] flex flex-col overflow-hidden my-auto shadow-2xl border border-emerald-800/60 animate-modal-enter">
             <div className="p-4 bg-[#0A1915] border-b border-emerald-800/50 text-white flex items-center justify-between">
               <div>
                 <h4 className="font-bold text-base">
@@ -620,7 +622,8 @@ export const MedExMedicineCard: React.FC<MedExMedicineCardProps> = React.memo(({
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </>
   );
