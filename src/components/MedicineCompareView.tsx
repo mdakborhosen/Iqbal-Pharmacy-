@@ -33,19 +33,23 @@ import {
 import { MedExMedicineCard } from './MedExMedicineCard';
 import { generateSafeId } from '../utils/safeId';
 import {
+  areSameMedicineIdentity,
   BD_COMPANIES_DIRECTORY,
   BD_GENERICS_DIRECTORY,
   BD_PHARMA_COMPANIES,
   buildDefaultVariantName,
   calculateProportionalMedicinePrice,
+  deduplicateCatalogItems,
   DOSAGE_FORM_OPTIONS,
   formatBrandVariantLabel,
   getBrandFormAndStrengthVariants,
+  getCanonicalMedicineIdentityKey,
   getCompleteCompanyGenericItems,
   getMedicinesByGenericMap,
   getShortDosageForm,
   getUnitLabelForForm,
   matchesMedicineQuery,
+  mergeMedicineListsDeduplicated,
   mergeMedexItemWithCatalogMatch,
   searchAndRankMedicines,
   formatCleanMoney,
@@ -262,13 +266,13 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
     [priceAlerts]
   );
 
-  // Map inventory stock by medicineId and exact brand+strength+form
+  // Map inventory stock by canonical identity (form+brand+strength/ml) and medicineId
   const stockByMedicine = useMemo(() => {
     const map = new Map<string, number>();
     for (const item of inventory) {
       map.set(item.medicineId, (map.get(item.medicineId) || 0) + item.stockQty);
-      const compositeKey = `${item.brandName.trim().toLowerCase()}__${item.strength.trim().toLowerCase()}__${getShortDosageForm(item.dosageForm).toLowerCase()}`;
-      map.set(compositeKey, (map.get(compositeKey) || 0) + item.stockQty);
+      const canonicalKey = getCanonicalMedicineIdentityKey(item);
+      map.set(canonicalKey, (map.get(canonicalKey) || 0) + item.stockQty);
     }
     return map;
   }, [inventory]);
@@ -290,7 +294,9 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
   // Filtered Medicines + Live MedEx Direct Results Merged with Updated Selling Prices
   const filteredMedicines = useMemo(() => {
     const q = deferredSearchQuery.trim();
-    const visibleCatalog = catalog.filter((m) => !m.mergedIntoParentId);
+    const visibleCatalog = deduplicateCatalogItems(
+      catalog.filter((m) => !m.mergedIntoParentId)
+    );
 
     const baseFiltered = getCompleteCompanyGenericItems({
       catalog: visibleCatalog,
@@ -317,37 +323,22 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
       return true;
     });
 
-    const seenKeys = new Set<string>();
-    const merged: MedicineCatalogItem[] = [];
-    for (const mx of liveFiltered) {
-      const key = `${mx.brandName.trim().toLowerCase()}__${(mx.strength || '').trim().toLowerCase()}__${getShortDosageForm(mx.dosageForm).toLowerCase()}`;
-      if (!seenKeys.has(key)) {
-        seenKeys.add(key);
-        // Prefer canonical DB item if it already carries the synced MedEx price & variants
-        const dbMatch =
-          rankedLocal.find(
-            (l) =>
-              (mx.medexBrandId && l.medexBrandId === mx.medexBrandId) ||
-              `${l.brandName.trim().toLowerCase()}__${(l.strength || '').trim().toLowerCase()}__${getShortDosageForm(l.dosageForm).toLowerCase()}` === key
-          ) ||
-          catalog.find(
-            (l) =>
-              (mx.medexBrandId && l.medexBrandId === mx.medexBrandId) ||
-              `${l.brandName.trim().toLowerCase()}__${(l.strength || '').trim().toLowerCase()}__${getShortDosageForm(l.dosageForm).toLowerCase()}` === key
-          );
-        merged.push(mergeMedexItemWithCatalogMatch(mx, dbMatch));
-      }
-    }
+    const medexMapped = liveFiltered.map((mx) => {
+      const dbMatch =
+        rankedLocal.find(
+          (l) =>
+            (mx.medexBrandId && l.medexBrandId === mx.medexBrandId && areSameMedicineIdentity(l, mx)) ||
+            areSameMedicineIdentity(l, mx)
+        ) ||
+        visibleCatalog.find(
+          (l) =>
+            (mx.medexBrandId && l.medexBrandId === mx.medexBrandId && areSameMedicineIdentity(l, mx)) ||
+            areSameMedicineIdentity(l, mx)
+        );
+      return mergeMedexItemWithCatalogMatch(mx, dbMatch);
+    });
 
-    for (const loc of rankedLocal) {
-      const key = `${loc.brandName.trim().toLowerCase()}__${(loc.strength || '').trim().toLowerCase()}__${getShortDosageForm(loc.dosageForm).toLowerCase()}`;
-      if (!seenKeys.has(key)) {
-        seenKeys.add(key);
-        merged.push(loc);
-      }
-    }
-
-    return merged;
+    return mergeMedicineListsDeduplicated(medexMapped, rankedLocal);
   }, [catalog, deferredSearchQuery, selectedCompany, selectedGeneric, selectedDosageForm, selectedLetter, medexLiveResults]);
 
   // Filtered 250+ Companies
@@ -1471,10 +1462,8 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                     paginatedMedicines.map((med) => {
                       const isSelected = activeMedicine?.id === med.id;
                       const stockQty =
+                        stockByMedicine.get(getCanonicalMedicineIdentityKey(med)) ??
                         stockByMedicine.get(med.id) ??
-                        stockByMedicine.get(
-                          `${med.brandName.trim().toLowerCase()}__${med.strength.trim().toLowerCase()}__${getShortDosageForm(med.dosageForm).toLowerCase()}`
-                        ) ??
                         0;
                       const isWatched =
                         watchedIds.has(med.id) ||
@@ -2120,10 +2109,8 @@ export const MedicineCompareView: React.FC<MedicineCompareViewProps> = ({
                         ? Math.round((priceDiffFromHighest / highestPriceInGroup) * 100)
                         : 0;
                     const stockQty =
+                      stockByMedicine.get(getCanonicalMedicineIdentityKey(sub)) ??
                       stockByMedicine.get(sub.id) ??
-                      stockByMedicine.get(
-                        `${sub.brandName.trim().toLowerCase()}__${sub.strength.trim().toLowerCase()}__${getShortDosageForm(sub.dosageForm).toLowerCase()}`
-                      ) ??
                       0;
                     const subPurchasePrice = getMedPurchasePrice(sub);
 

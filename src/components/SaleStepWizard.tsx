@@ -31,7 +31,11 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { formatCleanMoney } from '../data/bdMedicines';
+import {
+  areSameMedicineIdentity,
+  formatCleanMoney,
+  getCanonicalMedicineIdentityKey,
+} from '../data/bdMedicines';
 import { getCustomerDueSummary } from '../utils/dueReconciliation';
 import { isDueEntryItem, orderCartItemsWithDueLast } from '../utils/whatsappShare';
 import { useBarcodeScanner, detectBarcodeFromVideoElement } from '../hooks/useBarcodeScanner';
@@ -793,14 +797,16 @@ export const SaleStepWizard: React.FC<SaleStepWizardProps> = ({
     );
     if (targetGenerics.size === 0) return [];
     const subs: MedicineCatalogItem[] = [];
-    const seen = new Set<string>();
+    const seenBuckets = new Map<string, InventoryItem[]>();
     for (const inv of inventory) {
       if ((inv.stockQty || 0) <= 0) continue;
       const g = (inv.genericName || '').trim().toLowerCase();
       if (!targetGenerics.has(g)) continue;
-      const key = `${inv.brandName.toLowerCase()}__${(inv.strength || '').toLowerCase()}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
+      const key = getCanonicalMedicineIdentityKey(inv);
+      const bucket = seenBuckets.get(key) || [];
+      if (bucket.some((existing) => areSameMedicineIdentity(existing, inv))) continue;
+      bucket.push(inv);
+      seenBuckets.set(key, bucket);
       subs.push({
         id: inv.medicineId || inv.id,
         brandName: inv.brandName,

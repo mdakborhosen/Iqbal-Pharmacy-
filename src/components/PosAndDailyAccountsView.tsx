@@ -49,6 +49,7 @@ import {
 import { normalizeSupplierPartyName, stripSupplierDepotSuffix } from '../utils/dueReconciliation';
 import { exportTransactionsCsv } from '../utils/exportReports';
 import {
+  areSameMedicineIdentity,
   BD_PHARMA_COMPANIES,
   computePurchaseCartTotals,
   expandCatalogWithVariantsForSearch,
@@ -62,6 +63,7 @@ import {
   getShortDosageForm,
   matchesCompanyName,
   matchesMedicineQuery,
+  mergeMedicineListsDeduplicated,
   mergeMedexItemWithCatalogMatch,
   numberToBanglaWords,
   parseTransactionItemsDetailed,
@@ -960,36 +962,23 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
     const q = deferredMedSearch.trim();
     if (!q) return expandedInvoiceCatalog.slice(0, 16);
     const localMatches = searchCatalogVariantsForInvoice(expandedInvoiceCatalog, q, 24);
-    if (medexLiveSaleResults.length === 0) return localMatches;
+    if (medexLiveSaleResults.length === 0) return mergeMedicineListsDeduplicated(localMatches, [], 28);
 
-    const merged: MedicineCatalogItem[] = [];
-    const seen = new Set<string>();
-    for (const mx of medexLiveSaleResults) {
-      const key = `${mx.brandName.trim().toLowerCase()}__${(mx.strength || '').trim().toLowerCase()}__${getShortDosageForm(mx.dosageForm).toLowerCase()}`;
-      if (!seen.has(key)) {
-        seen.add(key);
+    const medexMapped = medexLiveSaleResults.map((mx) => {
       const dbMatch =
         localMatches.find(
           (l) =>
-            (mx.medexBrandId && l.medexBrandId === mx.medexBrandId) ||
-            `${l.brandName.trim().toLowerCase()}__${(l.strength || '').trim().toLowerCase()}__${getShortDosageForm(l.dosageForm).toLowerCase()}` === key
+            (mx.medexBrandId && l.medexBrandId === mx.medexBrandId && areSameMedicineIdentity(l, mx)) ||
+            areSameMedicineIdentity(l, mx)
         ) ||
         expandedInvoiceCatalog.find(
           (l) =>
-            (mx.medexBrandId && l.medexBrandId === mx.medexBrandId) ||
-            `${l.brandName.trim().toLowerCase()}__${(l.strength || '').trim().toLowerCase()}__${getShortDosageForm(l.dosageForm).toLowerCase()}` === key
+            (mx.medexBrandId && l.medexBrandId === mx.medexBrandId && areSameMedicineIdentity(l, mx)) ||
+            areSameMedicineIdentity(l, mx)
         );
-      merged.push(mergeMedexItemWithCatalogMatch(mx, dbMatch));
-      }
-    }
-    for (const loc of localMatches) {
-      const key = `${loc.brandName.trim().toLowerCase()}__${(loc.strength || '').trim().toLowerCase()}__${getShortDosageForm(loc.dosageForm).toLowerCase()}`;
-      if (!seen.has(key)) {
-        seen.add(key);
-        merged.push(loc);
-      }
-    }
-    return merged.slice(0, 28);
+      return mergeMedexItemWithCatalogMatch(mx, dbMatch);
+    });
+    return mergeMedicineListsDeduplicated(medexMapped, localMatches, 28);
   }, [expandedInvoiceCatalog, deferredMedSearch, medexLiveSaleResults]);
 
   const [medexLivePurchaseResults, setMedexLivePurchaseResults] = useState<MedicineCatalogItem[]>([]);
@@ -1020,36 +1009,23 @@ export const PosAndDailyAccountsView: React.FC<PosAndDailyAccountsViewProps> = (
     const q = deferredPurMedSearch.trim();
     if (!q) return expandedInvoiceCatalog.slice(0, 16);
     const localMatches = searchCatalogVariantsForInvoice(expandedInvoiceCatalog, q, 24);
-    if (medexLivePurchaseResults.length === 0) return localMatches;
+    if (medexLivePurchaseResults.length === 0) return mergeMedicineListsDeduplicated(localMatches, [], 28);
 
-    const merged: MedicineCatalogItem[] = [];
-    const seen = new Set<string>();
-    for (const mx of medexLivePurchaseResults) {
-      const key = `${mx.brandName.trim().toLowerCase()}__${(mx.strength || '').trim().toLowerCase()}__${getShortDosageForm(mx.dosageForm).toLowerCase()}`;
-      if (!seen.has(key)) {
-        seen.add(key);
-        const dbMatch =
-          localMatches.find(
-            (l) =>
-              (mx.medexBrandId && l.medexBrandId === mx.medexBrandId) ||
-              `${l.brandName.trim().toLowerCase()}__${(l.strength || '').trim().toLowerCase()}__${getShortDosageForm(l.dosageForm).toLowerCase()}` === key
-          ) ||
-          expandedInvoiceCatalog.find(
-            (l) =>
-              (mx.medexBrandId && l.medexBrandId === mx.medexBrandId) ||
-              `${l.brandName.trim().toLowerCase()}__${(l.strength || '').trim().toLowerCase()}__${getShortDosageForm(l.dosageForm).toLowerCase()}` === key
-          );
-        merged.push(mergeMedexItemWithCatalogMatch(mx, dbMatch));
-      }
-    }
-    for (const loc of localMatches) {
-      const key = `${loc.brandName.trim().toLowerCase()}__${(loc.strength || '').trim().toLowerCase()}__${getShortDosageForm(loc.dosageForm).toLowerCase()}`;
-      if (!seen.has(key)) {
-        seen.add(key);
-        merged.push(loc);
-      }
-    }
-    return merged.slice(0, 28);
+    const medexMapped = medexLivePurchaseResults.map((mx) => {
+      const dbMatch =
+        localMatches.find(
+          (l) =>
+            (mx.medexBrandId && l.medexBrandId === mx.medexBrandId && areSameMedicineIdentity(l, mx)) ||
+            areSameMedicineIdentity(l, mx)
+        ) ||
+        expandedInvoiceCatalog.find(
+          (l) =>
+            (mx.medexBrandId && l.medexBrandId === mx.medexBrandId && areSameMedicineIdentity(l, mx)) ||
+            areSameMedicineIdentity(l, mx)
+        );
+      return mergeMedexItemWithCatalogMatch(mx, dbMatch);
+    });
+    return mergeMedicineListsDeduplicated(medexMapped, localMatches, 28);
   }, [expandedInvoiceCatalog, deferredPurMedSearch, medexLivePurchaseResults]);
 
   const filteredPurchaseCompanies = useMemo(() => {

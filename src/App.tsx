@@ -88,6 +88,7 @@ import {
   restoreReconciledInvoicesOnDelete,
 } from './utils/dueReconciliation';
 import {
+  areSameMedicineIdentity,
   BD_COMPANIES_DIRECTORY,
   BD_GENERICS_DIRECTORY,
   BD_MEDICINES_CATALOG,
@@ -96,11 +97,14 @@ import {
   CATALOG_BY_BRAND_STRENGTH,
   CATALOG_BY_ID,
   computePurchaseCartTotals,
+  deduplicateCatalogItems,
+  deduplicateInventoryItems,
   findMatchingInventoryRecord,
   formatCartItemInvoiceLine,
   formatCleanMoney,
   formatPurchaseItemInvoiceLine,
   formatTransactionItemsText,
+  getCanonicalMedicineIdentityKey,
   getInventoryStockForMedicine,
   getInvoiceFormPrefix,
   getShortDosageForm,
@@ -1108,7 +1112,7 @@ export default function App() {
       }
     }
 
-    const cleaned = Array.from(byKey.values());
+    const cleaned = deduplicateInventoryItems(Array.from(byKey.values())).items;
     const existingIds = new Set(cleaned.map((item) => item.id));
     const existingMedIds = new Set(cleaned.map((item) => item.medicineId));
     let changed = cleaned.length !== saved.length;
@@ -1119,12 +1123,18 @@ export default function App() {
           !initialDeleted.has(demoItem.id) &&
           !initialDeleted.has(demoItem.medicineId) &&
           !existingIds.has(demoItem.id) &&
-          !existingMedIds.has(demoItem.medicineId)
+          !existingMedIds.has(demoItem.medicineId) &&
+          !cleaned.some((item) => areSameMedicineIdentity(item, demoItem))
         ) {
           cleaned.push({ ...demoItem, shopId: bootShopId });
           changed = true;
         }
       }
+    }
+
+    const finalCleaned = deduplicateInventoryItems(cleaned).items;
+    if (finalCleaned.length !== saved.length) {
+      changed = true;
     }
 
     if (changed || localStorage.getItem(STORAGE_KEYS.SEED_MIGRATED) !== '1') {
@@ -1133,9 +1143,9 @@ export default function App() {
       } catch {
         // ignore storage errors
       }
-      saveLocal(STORAGE_KEYS.INVENTORY, cleaned);
+      saveLocal(STORAGE_KEYS.INVENTORY, finalCleaned);
     }
-    return cleaned;
+    return finalCleaned;
   });
 
   const [customers, setCustomers] = useState<Customer[]>(() => {
@@ -1219,7 +1229,7 @@ export default function App() {
         byId.set(canonId, norm);
       }
     }
-    return Array.from(byId.values());
+    return deduplicateCatalogItems(Array.from(byId.values()));
   });
 
   const [priceWatches, setPriceWatches] = useState<PriceWatch[]>(() => {
@@ -1572,7 +1582,9 @@ export default function App() {
             saveLocal(STORAGE_KEYS.SHOP, remote.shopProfile);
           }
           if (Array.isArray(remote.inventory) && remote.inventory.length > 0) {
-            const cleanInv = mergeByUpdatedAt(remote.inventory, [], rDeletedSet, true, hydrateShopId);
+            const cleanInv = deduplicateInventoryItems(
+              mergeByUpdatedAt(remote.inventory, [], rDeletedSet, true, hydrateShopId)
+            ).items;
             setInventory(cleanInv);
             saveLocal(STORAGE_KEYS.INVENTORY, cleanInv);
           }
@@ -1598,7 +1610,9 @@ export default function App() {
             }
           }
           if (Array.isArray(remote.customMedicines)) {
-            const cleanMeds = mergeByUpdatedAt(remote.customMedicines, [], rDeletedSet, false, hydrateShopId);
+            const cleanMeds = deduplicateCatalogItems(
+              mergeByUpdatedAt(remote.customMedicines, [], rDeletedSet, false, hydrateShopId)
+            );
             setCustomMedicines(cleanMeds);
             saveLocal(STORAGE_KEYS.CUSTOM_MEDS, cleanMeds);
           }
@@ -1697,7 +1711,9 @@ export default function App() {
           }
           if (Array.isArray(remote.inventory)) {
             setInventory((prev) => {
-              const next = mergeByUpdatedAt(remote.inventory, prev, mergedDeletedSet, true, hydrateShopId);
+              const next = deduplicateInventoryItems(
+                mergeByUpdatedAt(remote.inventory, prev, mergedDeletedSet, true, hydrateShopId)
+              ).items;
               saveLocal(STORAGE_KEYS.INVENTORY, next);
               return next;
             });
@@ -1738,7 +1754,9 @@ export default function App() {
           }
           if (Array.isArray(remote.customMedicines)) {
             setCustomMedicines((prev) => {
-              const next = mergeByUpdatedAt(remote.customMedicines, prev, mergedDeletedSet, false, hydrateShopId);
+              const next = deduplicateCatalogItems(
+                mergeByUpdatedAt(remote.customMedicines, prev, mergedDeletedSet, false, hydrateShopId)
+              );
               saveLocal(STORAGE_KEYS.CUSTOM_MEDS, next);
               return next;
             });
@@ -2443,7 +2461,8 @@ export default function App() {
           return { rawId: d.id, item };
         });
 
-        const { items: cloudItems, staleDocIds } = deduplicateCloudDocs(rawList, effectiveShopId);
+        const { items: rawCloudItems, staleDocIds } = deduplicateCloudDocs(rawList, effectiveShopId);
+        const { items: cloudItems } = deduplicateInventoryItems(rawCloudItems);
         let pendingUploads: InventoryItem[] = [];
         let finalSnapshot: InventoryItem[] = cloudItems;
 
@@ -2451,10 +2470,11 @@ export default function App() {
           const { merged, toUploadToCloud } = mergeCloudAndLocal(cloudItems, prev, {
             isInventory: true,
           });
+          const { items: dedupedMerged } = deduplicateInventoryItems(merged);
           pendingUploads = toUploadToCloud;
-          finalSnapshot = merged;
-          saveLocal(getScopedStorageKey(STORAGE_KEYS.INVENTORY, effectiveShopId), merged);
-          return merged;
+          finalSnapshot = dedupedMerged;
+          saveLocal(getScopedStorageKey(STORAGE_KEYS.INVENTORY, effectiveShopId), dedupedMerged);
+          return dedupedMerged;
         });
 
         queueMicrotask(() => {
@@ -2797,7 +2817,8 @@ export default function App() {
           return { rawId: d.id, item };
         });
 
-        const { items: cloudItems, staleDocIds } = deduplicateCloudDocs(rawList, effectiveShopId);
+        const { items: rawCloudItems, staleDocIds } = deduplicateCloudDocs(rawList, effectiveShopId);
+        const cloudItems = deduplicateCatalogItems(rawCloudItems);
         let pendingUploads: CustomMedicine[] = [];
         let finalSnapshot: CustomMedicine[] = cloudItems;
 
@@ -2805,10 +2826,11 @@ export default function App() {
           const { merged, toUploadToCloud } = mergeCloudAndLocal(cloudItems, prev, {
             isCustomMeds: true,
           });
+          const dedupedMerged = deduplicateCatalogItems(merged);
           pendingUploads = toUploadToCloud;
-          finalSnapshot = merged;
-          saveLocal(getScopedStorageKey(STORAGE_KEYS.CUSTOM_MEDS, effectiveShopId), merged);
-          return merged;
+          finalSnapshot = dedupedMerged;
+          saveLocal(getScopedStorageKey(STORAGE_KEYS.CUSTOM_MEDS, effectiveShopId), dedupedMerged);
+          return dedupedMerged;
         });
 
         queueMicrotask(() => {
@@ -3103,41 +3125,41 @@ export default function App() {
     if (customMedicines.length === 0) return baseList;
 
     const customById = new Map<string, CustomMedicine>();
-    const customByBrandStrengthForm = new Map<string, CustomMedicine>();
-    const customByBrandStrength = new Map<string, CustomMedicine>();
+    const customByIdentityBucket = new Map<string, CustomMedicine[]>();
 
-    for (const cm of customMedicines) {
+    for (const cm of deduplicateCatalogItems(customMedicines)) {
       if (isDeletedMedId(cm.id)) continue;
 
       customById.set(cm.id, cm);
-      customByBrandStrengthForm.set(
-        `${cm.brandName.toLowerCase()}__${cm.strength.toLowerCase()}__${cm.dosageForm.toLowerCase()}`,
-        cm
-      );
-      customByBrandStrength.set(
-        `${cm.brandName.toLowerCase()}__${cm.strength.toLowerCase()}`,
-        cm
-      );
+      const idKey = getCanonicalMedicineIdentityKey(cm);
+      const bucket = customByIdentityBucket.get(idKey) || [];
+      bucket.push(cm);
+      customByIdentityBucket.set(idKey, bucket);
     }
 
     const appliedCustomIds = new Set<string>();
 
     const updatedBase = baseList.map((baseMed) => {
       const byExactId = customById.get(baseMed.id);
-      const idMatchesBrandStrength =
+      const idMatchesCanonical =
         byExactId &&
-        byExactId.brandName.toLowerCase() === baseMed.brandName.toLowerCase() &&
-        byExactId.strength.toLowerCase() === baseMed.strength.toLowerCase();
+        areSameMedicineIdentity(byExactId, baseMed);
+
+      const identityMatches = customByIdentityBucket.get(
+        getCanonicalMedicineIdentityKey(baseMed)
+      );
+      const byCanonicalIdentity = identityMatches?.find((cm) =>
+        areSameMedicineIdentity(cm, baseMed)
+      );
 
       const override =
-        (idMatchesBrandStrength ? byExactId : undefined) ||
-        customByBrandStrengthForm.get(
-          `${baseMed.brandName.toLowerCase()}__${baseMed.strength.toLowerCase()}__${baseMed.dosageForm.toLowerCase()}`
-        ) ||
-        customByBrandStrength.get(
-          `${baseMed.brandName.toLowerCase()}__${baseMed.strength.toLowerCase()}`
-        ) ||
-        byExactId;
+        (idMatchesCanonical ? byExactId : undefined) ||
+        byCanonicalIdentity ||
+        (byExactId &&
+        getShortDosageForm(byExactId.dosageForm).toLowerCase() ===
+          getShortDosageForm(baseMed.dosageForm).toLowerCase()
+          ? byExactId
+          : undefined);
 
       if (!override) return baseMed;
       appliedCustomIds.add(override.id);
@@ -3192,7 +3214,7 @@ export default function App() {
     });
 
     const standaloneCustoms: MedicineCatalogItem[] = [];
-    for (const cm of customMedicines) {
+    for (const cm of deduplicateCatalogItems(customMedicines)) {
       if (appliedCustomIds.has(cm.id)) continue;
       if (deletedIdsSet.has(cm.id)) continue;
       const purPrice =
@@ -3242,7 +3264,7 @@ export default function App() {
       });
     }
 
-    const combined = [...standaloneCustoms, ...updatedBase];
+    const combined = deduplicateCatalogItems([...standaloneCustoms, ...updatedBase]);
     const absorbedByParent = new Map<string, string>();
     for (const item of combined) {
       if (item.variants && item.variants.length > 0) {
@@ -7932,15 +7954,18 @@ export default function App() {
     existingId?: string
   ) => {
     const nowMs = Date.now();
-    const matchedExisting = existingId
+    const canonicalById = existingId
       ? inventory.find((i) => getCanonicalDocId(i.id, effectiveShopId) === getCanonicalDocId(existingId, effectiveShopId))
-      : inventory.find(
-          (i) =>
-            i.medicineId === itemData.medicineId ||
-            (i.brandName.toLowerCase() === itemData.brandName.toLowerCase() &&
-              i.dosageForm.toLowerCase() === itemData.dosageForm.toLowerCase() &&
-              i.strength.toLowerCase() === itemData.strength.toLowerCase())
-        );
+      : undefined;
+    const matchedByCanonicalIdentity =
+      findMatchingInventoryRecord(inventory, {
+        medicineId: itemData.medicineId,
+        brandName: itemData.brandName,
+        strength: itemData.strength,
+        dosageForm: itemData.dosageForm,
+        packSize: itemData.packSize,
+      });
+    const matchedExisting = canonicalById || matchedByCanonicalIdentity;
 
     const targetId = getCanonicalDocId(existingId || matchedExisting?.id || `inv_${nowMs}`, effectiveShopId);
     const isUpdatingExisting = Boolean(existingId || matchedExisting);
@@ -7976,23 +8001,19 @@ export default function App() {
       updatedAtMs: nowMs,
     };
 
-    if (isUpdatingExisting) {
-      setInventory((prev) => {
-        const next = prev.map((i) =>
-          getCanonicalDocId(i.id, effectiveShopId) === targetId ? savedInvObj : i
-        );
-        saveLocal(STORAGE_KEYS.INVENTORY, next);
-        saveLocal(getScopedStorageKey(STORAGE_KEYS.INVENTORY, effectiveShopId), next);
-        return next;
-      });
-    } else {
-      setInventory((prev) => {
-        const next = [savedInvObj, ...prev];
-        saveLocal(STORAGE_KEYS.INVENTORY, next);
-        saveLocal(getScopedStorageKey(STORAGE_KEYS.INVENTORY, effectiveShopId), next);
-        return next;
-      });
-    }
+    const duplicateIdsToDelete: string[] = [];
+    setInventory((prev) => {
+      const updated = isUpdatingExisting
+        ? prev.map((i) =>
+            getCanonicalDocId(i.id, effectiveShopId) === targetId ? savedInvObj : i
+          )
+        : [savedInvObj, ...prev];
+      const { items: deduped, duplicateIds } = deduplicateInventoryItems(updated);
+      duplicateIdsToDelete.push(...duplicateIds);
+      saveLocal(STORAGE_KEYS.INVENTORY, deduped);
+      saveLocal(getScopedStorageKey(STORAGE_KEYS.INVENTORY, effectiveShopId), deduped);
+      return deduped;
+    });
 
     if (user || isCloudLoggedIn) {
       const scopedInvId = getScopedFirestoreDocId(effectiveShopId, targetId);
@@ -8005,14 +8026,21 @@ export default function App() {
         `inventory/${scopedInvId}`,
         1200
       );
+      for (const dupId of duplicateIdsToDelete) {
+        if (!dupId || dupId === targetId) continue;
+        const dupScoped = getScopedFirestoreDocId(effectiveShopId, dupId);
+        markDeletedIds([dupId, dupScoped]);
+        deleteDoc(doc(db, 'inventory', dupScoped)).catch(() => {});
+      }
     }
 
     // Also sync updated purchasePrice and unitPrice to the Medicine Catalog so prices stay synchronized everywhere
     const matchedCatMed = fullCatalog.find(
       (m) =>
-        m.id === savedInvObj.medicineId ||
-        (m.brandName.toLowerCase() === savedInvObj.brandName.toLowerCase() &&
-          m.strength.toLowerCase() === savedInvObj.strength.toLowerCase())
+        (m.id === savedInvObj.medicineId &&
+          getShortDosageForm(m.dosageForm).toLowerCase() ===
+            getShortDosageForm(savedInvObj.dosageForm).toLowerCase()) ||
+        areSameMedicineIdentity(m, savedInvObj)
     );
     if (matchedCatMed) {
       const catPur =
@@ -8071,7 +8099,13 @@ export default function App() {
   };
 
   const handleQuickAddInventoryFromCompare = async (med: MedicineCatalogItem) => {
-    const existing = inventory.find((i) => i.medicineId === med.id);
+    const existing = findMatchingInventoryRecord(inventory, {
+      medicineId: med.id,
+      brandName: med.brandName,
+      strength: med.strength,
+      dosageForm: med.dosageForm,
+      packSize: med.packSize,
+    });
     if (existing) {
       await handleQuickRestock(existing, 100);
       return;
@@ -8100,10 +8134,18 @@ export default function App() {
 
   const handleQuickRestock = async (item: InventoryItem, addQty: number) => {
     const nowMs = Date.now();
-    const canonId = getCanonicalDocId(item.id, effectiveShopId);
-    const nextQty = sanitizeNumber(item.stockQty + addQty, 0, 10000000);
+    const matchedExisting = findMatchingInventoryRecord(inventory, {
+      inventoryId: item.id,
+      medicineId: item.medicineId,
+      brandName: item.brandName,
+      strength: item.strength,
+      dosageForm: item.dosageForm,
+      packSize: item.packSize,
+    });
+    const canonId = getCanonicalDocId(matchedExisting?.id || item.id, effectiveShopId);
+    const nextQty = sanitizeNumber((matchedExisting?.stockQty ?? item.stockQty) + addQty, 0, 10000000);
     const updatedItem: InventoryItem = {
-      ...item,
+      ...(matchedExisting || item),
       id: canonId,
       shopId: effectiveShopId,
       stockQty: nextQty,
@@ -8112,9 +8154,10 @@ export default function App() {
 
     setInventory((prev) => {
       const exists = prev.some((i) => getCanonicalDocId(i.id, effectiveShopId) === canonId);
-      const next = exists
+      const rawNext = exists
         ? prev.map((i) => (getCanonicalDocId(i.id, effectiveShopId) === canonId ? updatedItem : i))
         : [updatedItem, ...prev];
+      const next = deduplicateInventoryItems(rawNext).items;
       saveLocal(STORAGE_KEYS.INVENTORY, next);
       saveLocal(getScopedStorageKey(STORAGE_KEYS.INVENTORY, effectiveShopId), next);
       return next;
@@ -8696,18 +8739,13 @@ export default function App() {
       ? fullCatalog.find((m) => m.id === existingMed.parentMedicineId) || existingMed
       : existingMed;
 
-    // If existingMed is provided, verify if brandName+strength still match existingMed or if user selected a different variant
-    const matchedCatalogVariant = fullCatalog.find(
-      (m) =>
-        m.brandName.toLowerCase() === medData.brandName.toLowerCase() &&
-        m.strength.toLowerCase() === medData.strength.toLowerCase() &&
-        m.dosageForm.toLowerCase() === medData.dosageForm.toLowerCase()
+    // If existingMed is provided, verify if canonical identity still matches existingMed or if user selected a different variant
+    const matchedCatalogVariant = fullCatalog.find((m) =>
+      areSameMedicineIdentity(m, medData)
     );
 
     const targetMed =
-      cleanExisting &&
-      cleanExisting.brandName.toLowerCase() === medData.brandName.toLowerCase() &&
-      cleanExisting.strength.toLowerCase() === medData.strength.toLowerCase()
+      cleanExisting && areSameMedicineIdentity(cleanExisting, medData)
         ? cleanExisting
         : cleanExisting && Array.isArray(medData.variants) && medData.variants.length > 0
         ? cleanExisting
@@ -8758,7 +8796,7 @@ export default function App() {
         : undefined;
 
     const existingCustomRecord = customMedicinesRef.current.find(
-      (m) => getCanonicalDocId(m.id, effectiveShopId) === medId
+      (m) => getCanonicalDocId(m.id, effectiveShopId) === medId || areSameMedicineIdentity(m, medData)
     );
     const newMed: CustomMedicine = {
       id: medId,
@@ -8784,10 +8822,12 @@ export default function App() {
     };
 
     setCustomMedicines((prev) => {
-      const exists = prev.some((m) => getCanonicalDocId(m.id, effectiveShopId) === medId);
-      const next = exists
-        ? prev.map((m) => (getCanonicalDocId(m.id, effectiveShopId) === medId ? newMed : m))
-        : [newMed, ...prev];
+      const filtered = prev.filter(
+        (m) =>
+          getCanonicalDocId(m.id, effectiveShopId) !== medId &&
+          !areSameMedicineIdentity(m, newMed)
+      );
+      const next = deduplicateCatalogItems([newMed, ...filtered]);
       saveLocal(STORAGE_KEYS.CUSTOM_MEDS, next);
       saveLocal(getScopedStorageKey(STORAGE_KEYS.CUSTOM_MEDS, effectiveShopId), next);
       return next;
@@ -8798,9 +8838,10 @@ export default function App() {
     setInventory((prev) => {
       const next = prev.map((inv) => {
         if (
-          inv.medicineId === medId ||
-          (inv.brandName.toLowerCase() === medData.brandName.toLowerCase() &&
-            inv.strength.toLowerCase() === medData.strength.toLowerCase())
+          (inv.medicineId === medId &&
+            getShortDosageForm(inv.dosageForm).toLowerCase() ===
+              getShortDosageForm(medData.dosageForm).toLowerCase()) ||
+          areSameMedicineIdentity(inv, medData)
         ) {
           const updatedInv: InventoryItem = {
             ...inv,
@@ -8892,40 +8933,39 @@ export default function App() {
 
     const customById = new Map<string, CustomMedicine>();
     const customByMedexBrandId = new Map<string, CustomMedicine>();
-    const customByKey = new Map<string, CustomMedicine>();
+    const customByIdentityBucket = new Map<string, CustomMedicine[]>();
     for (const cm of currentCustoms) {
       const canonId = getCanonicalDocId(cm.id, effectiveShopId);
       customById.set(canonId, cm);
       if (cm.medexBrandId) customByMedexBrandId.set(cm.medexBrandId, cm);
-      customByKey.set(
-        `${cm.brandName.trim().toLowerCase()}__${cm.strength.trim().toLowerCase()}__${getShortDosageForm(cm.dosageForm).toLowerCase()}`,
-        cm
-      );
+      const idKey = getCanonicalMedicineIdentityKey(cm);
+      const bucket = customByIdentityBucket.get(idKey) || [];
+      bucket.push(cm);
+      customByIdentityBucket.set(idKey, bucket);
     }
 
     const toUpsertCustoms: CustomMedicine[] = [];
     const seenIds = new Set<string>();
+    const seenIdentityBuckets = new Map<string, MedicineCatalogItem[]>();
     const priceChanges: Array<{ brandName: string; strength: string; oldPrice: number; newPrice: number }> = [];
     let addedCount = 0;
     let updatedCount = 0;
 
     for (const mx of medexItems) {
       if (!mx || !mx.brandName) continue;
-      const mxKey = `${mx.brandName.trim().toLowerCase()}__${(mx.strength || 'Standard').trim().toLowerCase()}__${getShortDosageForm(mx.dosageForm).toLowerCase()}`;
+      const mxIdentityKey = getCanonicalMedicineIdentityKey(mx);
+      const mxSeenBucket = seenIdentityBuckets.get(mxIdentityKey) || [];
+      if (mxSeenBucket.some((s) => areSameMedicineIdentity(s, mx))) {
+        continue;
+      }
 
       const matchedCatalog =
-        (mx.medexBrandId ? currentCatalog.find((c) => c.medexBrandId === mx.medexBrandId) : undefined) ||
-        currentCatalog.find(
-          (c) =>
-            c.brandName.trim().toLowerCase() === mx.brandName.trim().toLowerCase() &&
-            c.strength.trim().toLowerCase() === (mx.strength || 'Standard').trim().toLowerCase() &&
-            getShortDosageForm(c.dosageForm).toLowerCase() === getShortDosageForm(mx.dosageForm).toLowerCase()
-        ) ||
-        currentCatalog.find(
-          (c) =>
-            c.brandName.trim().toLowerCase() === mx.brandName.trim().toLowerCase() &&
-            c.strength.trim().toLowerCase() === (mx.strength || 'Standard').trim().toLowerCase()
-        );
+        (mx.medexBrandId
+          ? currentCatalog.find(
+              (c) => c.medexBrandId === mx.medexBrandId && areSameMedicineIdentity(c, mx)
+            )
+          : undefined) ||
+        currentCatalog.find((c) => areSameMedicineIdentity(c, mx));
 
       const rawId = matchedCatalog
         ? matchedCatalog.parentMedicineId || matchedCatalog.id
@@ -8942,11 +8982,20 @@ export default function App() {
       }
       if (seenIds.has(canonId)) continue;
       seenIds.add(canonId);
+      mxSeenBucket.push(mx);
+      seenIdentityBuckets.set(mxIdentityKey, mxSeenBucket);
 
       const existingCustom =
         customById.get(canonId) ||
-        (mx.medexBrandId ? customByMedexBrandId.get(mx.medexBrandId) : undefined) ||
-        customByKey.get(mxKey);
+        (mx.medexBrandId
+          ? (() => {
+              const byMxId = customByMedexBrandId.get(mx.medexBrandId);
+              return byMxId && areSameMedicineIdentity(byMxId, mx) ? byMxId : undefined;
+            })()
+          : undefined) ||
+        customByIdentityBucket
+          .get(mxIdentityKey)
+          ?.find((cm) => areSameMedicineIdentity(cm, mx));
 
       const liveUnitPrice = typeof mx.unitPrice === 'number' && mx.unitPrice > 0 ? Number(mx.unitPrice.toFixed(2)) : 0;
       const liveStripPrice =
@@ -9083,16 +9132,19 @@ export default function App() {
     setCustomMedicines((prev) => {
       const next = [...prev];
       for (const rec of toUpsertCustoms) {
-        const idx = next.findIndex((m) => getCanonicalDocId(m.id, effectiveShopId) === rec.id);
+        const idx = next.findIndex(
+          (m) => getCanonicalDocId(m.id, effectiveShopId) === rec.id || areSameMedicineIdentity(m, rec)
+        );
         if (idx >= 0) {
           next[idx] = rec;
         } else {
           next.unshift(rec);
         }
       }
-      saveLocal(STORAGE_KEYS.CUSTOM_MEDS, next);
-      saveLocal(getScopedStorageKey(STORAGE_KEYS.CUSTOM_MEDS, effectiveShopId), next);
-      return next;
+      const deduped = deduplicateCatalogItems(next);
+      saveLocal(STORAGE_KEYS.CUSTOM_MEDS, deduped);
+      saveLocal(getScopedStorageKey(STORAGE_KEYS.CUSTOM_MEDS, effectiveShopId), deduped);
+      return deduped;
     });
 
     const changedInvItemsForCloud: InventoryItem[] = [];
@@ -9102,13 +9154,12 @@ export default function App() {
         const next = prev.map((inv) => {
           const matchById = upsertById.get(getCanonicalDocId(inv.medicineId, effectiveShopId));
           const matchByKey =
-            matchById ||
-            toUpsertCustoms.find(
-              (c) =>
-                c.brandName.toLowerCase() === inv.brandName.toLowerCase() &&
-                c.strength.toLowerCase() === inv.strength.toLowerCase() &&
-                getShortDosageForm(c.dosageForm).toLowerCase() === getShortDosageForm(inv.dosageForm).toLowerCase()
-            );
+            (matchById &&
+            getShortDosageForm(matchById.dosageForm).toLowerCase() ===
+              getShortDosageForm(inv.dosageForm).toLowerCase()
+              ? matchById
+              : undefined) ||
+            toUpsertCustoms.find((c) => areSameMedicineIdentity(c, inv));
           if (!matchByKey) return inv;
 
           const invPriceDiff =

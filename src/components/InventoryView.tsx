@@ -23,16 +23,20 @@ import {
   X,
 } from 'lucide-react';
 import {
+  areSameMedicineIdentity,
   BD_GENERICS_DIRECTORY,
   BD_PHARMA_COMPANIES,
   calculateProportionalMedicinePrice,
+  deduplicateInventoryItems,
   DOSAGE_FORM_OPTIONS,
   expandCatalogWithVariantsForSearch,
   formatBrandVariantLabel,
   getBrandFormAndStrengthVariants,
+  getCanonicalMedicineIdentityKey,
   getShortDosageForm,
   getUnitLabelForForm,
   isCoreDatabaseMedicineId,
+  mergeMedicineListsDeduplicated,
   mergeMedexItemWithCatalogMatch,
   normalizePharmaSearchText,
   searchCatalogVariantsForInvoice,
@@ -536,51 +540,38 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
       );
     });
 
+    const dedupedInvMatches = deduplicateInventoryItems(invMatches).items;
+
     if (!q || filterMode !== 'all') {
-      return invMatches;
+      return dedupedInvMatches;
     }
 
-    // Also include top-ranked matching medicines from the 21,500+ National Catalog that are not yet in inventory
-    const existingMedIds = new Set(invMatches.map((i) => i.medicineId));
-    const existingBrandStrengthKeys = new Set(
-      invMatches.map(
-        (i) =>
-          `${i.brandName.toLowerCase()}__${i.strength.toLowerCase()}__${getShortDosageForm(i.dosageForm)}`
-      )
-    );
-
+    // Also include top-ranked matching medicines from the National Catalog that are not yet in inventory
     const expandedCatalog = expandedModalCatalog;
     const localCatalogMatches = searchCatalogVariantsForInvoice(expandedCatalog, deferredSearchQuery, 45);
-    const catalogMatches: MedicineCatalogItem[] = [];
-    const seenCatalogKeys = new Set<string>();
+    const medexMergedMatches: MedicineCatalogItem[] = [];
     if (!showModal && medexLiveSearchItems.length > 0) {
       for (const mx of medexLiveSearchItems) {
-        const key = `${mx.brandName.trim().toLowerCase()}__${(mx.strength || '').trim().toLowerCase()}__${getShortDosageForm(mx.dosageForm).toLowerCase()}`;
-        if (!seenCatalogKeys.has(key)) {
-          seenCatalogKeys.add(key);
-          const dbMatch =
-            localCatalogMatches.find(
-              (l) =>
-                (mx.medexBrandId && l.medexBrandId === mx.medexBrandId) ||
-                `${l.brandName.trim().toLowerCase()}__${(l.strength || '').trim().toLowerCase()}__${getShortDosageForm(l.dosageForm).toLowerCase()}` === key
-            ) ||
-            expandedCatalog.find(
-              (l) =>
-                (mx.medexBrandId && l.medexBrandId === mx.medexBrandId) ||
-                `${l.brandName.trim().toLowerCase()}__${(l.strength || '').trim().toLowerCase()}__${getShortDosageForm(l.dosageForm).toLowerCase()}` === key
-            );
-          catalogMatches.push(mergeMedexItemWithCatalogMatch(mx, dbMatch));
-        }
+        const dbMatch =
+          localCatalogMatches.find(
+            (l) =>
+              (mx.medexBrandId && l.medexBrandId === mx.medexBrandId && areSameMedicineIdentity(l, mx)) ||
+              areSameMedicineIdentity(l, mx)
+          ) ||
+          expandedCatalog.find(
+            (l) =>
+              (mx.medexBrandId && l.medexBrandId === mx.medexBrandId && areSameMedicineIdentity(l, mx)) ||
+              areSameMedicineIdentity(l, mx)
+          );
+        medexMergedMatches.push(mergeMedexItemWithCatalogMatch(mx, dbMatch));
       }
     }
-    for (const loc of localCatalogMatches) {
-      const key = `${loc.brandName.trim().toLowerCase()}__${(loc.strength || '').trim().toLowerCase()}__${getShortDosageForm(loc.dosageForm).toLowerCase()}`;
-      if (!seenCatalogKeys.has(key)) {
-        seenCatalogKeys.add(key);
-        catalogMatches.push(loc);
-      }
-    }
+    const catalogMatches = mergeMedicineListsDeduplicated(
+      medexMergedMatches,
+      localCatalogMatches
+    );
     const virtualCatalogItems: InventoryItem[] = [];
+    const seenVirtualBuckets = new Map<string, MedicineCatalogItem[]>();
 
     for (const med of catalogMatches) {
       if (
@@ -589,12 +580,16 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
       ) {
         continue;
       }
-      const bsKey = `${med.brandName.toLowerCase()}__${med.strength.toLowerCase()}__${getShortDosageForm(med.dosageForm)}`;
-      if (existingMedIds.has(med.id) || existingBrandStrengthKeys.has(bsKey)) {
+      if (dedupedInvMatches.some((inv) => areSameMedicineIdentity(inv, med))) {
         continue;
       }
-      existingMedIds.add(med.id);
-      existingBrandStrengthKeys.add(bsKey);
+      const vKey = getCanonicalMedicineIdentityKey(med);
+      const vBucket = seenVirtualBuckets.get(vKey) || [];
+      if (vBucket.some((existing) => areSameMedicineIdentity(existing, med))) {
+        continue;
+      }
+      vBucket.push(med);
+      seenVirtualBuckets.set(vKey, vBucket);
 
       const purPrice =
         typeof med.purchasePrice === 'number' && med.purchasePrice > 0
@@ -622,7 +617,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
       });
     }
 
-    return [...invMatches, ...virtualCatalogItems];
+    return [...dedupedInvMatches, ...virtualCatalogItems];
   }, [inventory, expandedModalCatalog, deferredSearchQuery, filterMode, dosageFormFilter, medexLiveSearchItems, showModal, recentlyAdjustedIds]);
 
   // All catalog variants (Tab, Cap, Syp, Susp, Supp, Inhaler, Sachet, Inj, Drops, Gel & mg/ml strengths) for the currently selected Brand/Generic
@@ -703,22 +698,20 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         ? expandedModalCatalog
         : expandedModalCatalog.filter((m) => m.companyName === modalCompanyFilter);
     const localMatches = searchCatalogVariantsForInvoice(pool, q, 150);
-    if (!q || medexLiveSearchItems.length === 0) return localMatches;
+    if (!q || medexLiveSearchItems.length === 0) return mergeMedicineListsDeduplicated(localMatches, [], 150);
 
-    const merged: MedicineCatalogItem[] = [];
-    const seen = new Set<string>();
+    const medexMerged: MedicineCatalogItem[] = [];
     for (const mx of medexLiveSearchItems) {
-      const key = `${mx.brandName.trim().toLowerCase()}__${(mx.strength || '').trim().toLowerCase()}__${getShortDosageForm(mx.dosageForm).toLowerCase()}`;
       const dbMatch =
         localMatches.find(
           (l) =>
-            (mx.medexBrandId && l.medexBrandId === mx.medexBrandId) ||
-            `${l.brandName.trim().toLowerCase()}__${(l.strength || '').trim().toLowerCase()}__${getShortDosageForm(l.dosageForm).toLowerCase()}` === key
+            (mx.medexBrandId && l.medexBrandId === mx.medexBrandId && areSameMedicineIdentity(l, mx)) ||
+            areSameMedicineIdentity(l, mx)
         ) ||
         expandedModalCatalog.find(
           (l) =>
-            (mx.medexBrandId && l.medexBrandId === mx.medexBrandId) ||
-            `${l.brandName.trim().toLowerCase()}__${(l.strength || '').trim().toLowerCase()}__${getShortDosageForm(l.dosageForm).toLowerCase()}` === key
+            (mx.medexBrandId && l.medexBrandId === mx.medexBrandId && areSameMedicineIdentity(l, mx)) ||
+            areSameMedicineIdentity(l, mx)
         );
       const mergedItem = mergeMedexItemWithCatalogMatch(mx, dbMatch);
       if (
@@ -727,19 +720,9 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
       ) {
         continue;
       }
-      if (!seen.has(key)) {
-        seen.add(key);
-        merged.push(mergedItem);
-      }
+      medexMerged.push(mergedItem);
     }
-    for (const loc of localMatches) {
-      const key = `${loc.brandName.trim().toLowerCase()}__${(loc.strength || '').trim().toLowerCase()}__${getShortDosageForm(loc.dosageForm).toLowerCase()}`;
-      if (!seen.has(key)) {
-        seen.add(key);
-        merged.push(loc);
-      }
-    }
-    return merged.slice(0, 150);
+    return mergeMedicineListsDeduplicated(medexMerged, localMatches, 150);
   }, [expandedModalCatalog, deferredModalCatalogSearch, modalCompanyFilter, medexLiveSearchItems]);
 
   // Filtered Medicine Brand list when typing or opening Brand Name dropdown

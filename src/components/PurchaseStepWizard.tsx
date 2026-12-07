@@ -38,6 +38,7 @@ import {
   SupplierDueSummary,
 } from '../utils/dueReconciliation';
 import {
+  areSameMedicineIdentity,
   BD_PHARMA_COMPANIES,
   computePurchaseCartTotals,
   computePurchaseItemMetrics,
@@ -47,6 +48,7 @@ import {
   getShortDosageForm,
   matchesCompanyName,
   matchesMedicineQuery,
+  mergeMedicineListsDeduplicated,
   mergeMedexItemWithCatalogMatch,
   resolveCanonicalMedicineCompany,
   searchAndRankMedicines,
@@ -795,37 +797,23 @@ export const PurchaseStepWizard: React.FC<PurchaseStepWizardProps> = ({
       ? medexLiveResults
       : medexLiveResults.filter((mx) => matchesCompanyName(mx.companyName, supplierCompany));
 
-    if (scopedMedexResults.length === 0) return localMatches;
+    if (scopedMedexResults.length === 0) return mergeMedicineListsDeduplicated(localMatches, [], 26);
 
-    const merged: MedicineCatalogItem[] = [];
-    const seen = new Set<string>();
-    for (const mx of scopedMedexResults) {
-      const mxShort = getShortDosageForm(mx.dosageForm).toLowerCase();
-      const key = `${mx.brandName.trim().toLowerCase()}__${(mx.strength || '').trim().toLowerCase()}__${mxShort}`;
-      if (!seen.has(key)) {
-        seen.add(key);
-        const dbMatch =
-          localMatches.find(
-            (l) =>
-              (mx.medexBrandId && l.medexBrandId === mx.medexBrandId) ||
-              `${l.brandName.trim().toLowerCase()}__${(l.strength || '').trim().toLowerCase()}__${getShortDosageForm(l.dosageForm).toLowerCase()}` === key
-          ) ||
-          filteredCatalog.find(
-            (l) =>
-              (mx.medexBrandId && l.medexBrandId === mx.medexBrandId) ||
-              `${l.brandName.trim().toLowerCase()}__${(l.strength || '').trim().toLowerCase()}__${getShortDosageForm(l.dosageForm).toLowerCase()}` === key
-          );
-        merged.push(mergeMedexItemWithCatalogMatch(mx, dbMatch));
-      }
-    }
-    for (const loc of localMatches) {
-      const key = `${loc.brandName.trim().toLowerCase()}__${(loc.strength || '').trim().toLowerCase()}__${getShortDosageForm(loc.dosageForm).toLowerCase()}`;
-      if (!seen.has(key)) {
-        seen.add(key);
-        merged.push(loc);
-      }
-    }
-    return merged.slice(0, 26);
+    const medexMapped = scopedMedexResults.map((mx) => {
+      const dbMatch =
+        localMatches.find(
+          (l) =>
+            (mx.medexBrandId && l.medexBrandId === mx.medexBrandId && areSameMedicineIdentity(l, mx)) ||
+            areSameMedicineIdentity(l, mx)
+        ) ||
+        filteredCatalog.find(
+          (l) =>
+            (mx.medexBrandId && l.medexBrandId === mx.medexBrandId && areSameMedicineIdentity(l, mx)) ||
+            areSameMedicineIdentity(l, mx)
+        );
+      return mergeMedexItemWithCatalogMatch(mx, dbMatch);
+    });
+    return mergeMedicineListsDeduplicated(medexMapped, localMatches, 26);
   }, [
     expandedCatalog,
     deferredProductSearch,

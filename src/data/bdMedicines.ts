@@ -4265,14 +4265,330 @@ export const CURATED_BD_MEDICINES: MedicineCatalogItem[] = [
   },
 ];
 
+export function getShortDosageForm(form: string): string {
+  const f = (form || '').toLowerCase();
+  if (f.includes('eye')) return 'Eye Drop';
+  if (f.includes('ear') || f.includes('otic')) return 'Ear Drop';
+  if (f.includes('nasal')) return 'Nasal Drop';
+  if (f.includes('tab')) return 'Tab';
+  if (f.includes('cap')) return 'Cap';
+  if (f.includes('syp') || f.includes('syrup')) return 'Syp';
+  if (f.includes('susp')) return 'Susp';
+  if (f.includes('supp')) return 'Supp';
+  if (f.includes('inhal') || f.includes('inhel')) return 'Inhaler';
+  if (f.includes('sach') || f.includes('sacet')) return 'Sachet';
+  if (f.includes('inj')) return 'Inj';
+  if (f.includes('drop')) return 'Drops';
+  if (f.includes('gel') || f.includes('cream') || f.includes('oint') || f.includes('lotion')) return 'Gel/Cream';
+  return form;
+}
+
+const LIQUID_SHORT_FORMS = new Set([
+  'syp',
+  'susp',
+  'drops',
+  'eye drop',
+  'ear drop',
+  'nasal drop',
+]);
+
+export function normalizeMedicineBrandNameForIdentity(
+  brandName: string,
+  strength?: string,
+  dosageForm?: string
+): string {
+  let clean = (brandName || '')
+    .trim()
+    .toLowerCase()
+    .replace(
+      /^(?:tab|cap|syp|susp|supp|inj|gel|cream|drops?|eye\s*drops?|ear\s*drops?|nasal\s*drops?|inhaler|sachet)\.?\s+/i,
+      ''
+    )
+    .replace(/\s+/g, ' ');
+
+  const shortForm = getShortDosageForm(dosageForm || '').toLowerCase();
+  const sLow = (strength || '').trim().toLowerCase();
+
+  if (LIQUID_SHORT_FORMS.has(shortForm)) {
+    clean = clean
+      .replace(
+        /(?:\s+(?:syp|susp|drops?|syrup|suspension))?\s+\d+(?:\.\d+)?\s*ml(?:\s*\([^)]*\))?$/i,
+        ''
+      )
+      .trim();
+  }
+
+  if (sLow && sLow !== 'standard') {
+    const mlMatch = sLow.match(/(?:^|[^/0-9.])(\d+(?:\.\d+)?)\s*ml\b/i);
+    if (mlMatch) {
+      clean = clean
+        .replace(
+          new RegExp(
+            `(?:\\s+(?:syp|susp|drops?|syrup|suspension))?\\s+${mlMatch[1]}\\s*ml(?:\\s*\\([^)]*\\))?$`,
+            'i'
+          ),
+          ''
+        )
+        .trim();
+    }
+    const mgMatch = sLow.match(
+      /^(\d+(?:\.\d+)?(?:\s*\+\s*\d+(?:\.\d+)?)?)\s*(?:mg|mcg|gm|g|iu)?/i
+    );
+    if (mgMatch) {
+      const numTok = mgMatch[1]
+        .replace(/\s+/g, '')
+        .replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      clean = clean
+        .replace(
+          new RegExp(
+            `(?:\\s+(?:tab|cap|supp))?\\s+${numTok}(?:\\s*(?:mg|mcg|gm|g|iu))?$`,
+            'i'
+          ),
+          ''
+        )
+        .trim();
+    }
+  }
+
+  if (shortForm) {
+    const formWords: Record<string, string> = {
+      tab: 'tab(?:let)?',
+      cap: 'cap(?:sule)?',
+      syp: 'syp|syrup',
+      susp: 'susp(?:ension)?',
+      supp: 'supp(?:ository)?',
+      inj: 'inj(?:ection)?',
+      inhaler: 'inhaler',
+      sachet: 'sachet',
+      drops: 'drops?|p-?drops?',
+    };
+    const pattern = formWords[shortForm];
+    if (pattern) {
+      clean = clean.replace(new RegExp(`\\s+(?:${pattern})$`, 'i'), '').trim();
+    }
+  }
+
+  return clean.replace(/\s+/g, ' ').trim();
+}
+
+export function normalizeMedicineStrengthForIdentity(
+  strength?: string,
+  dosageForm?: string,
+  packSize?: string
+): string {
+  const shortForm = getShortDosageForm(dosageForm || 'Tablet').toLowerCase();
+  const sRaw = (strength || '').trim();
+  const sLow = sRaw.toLowerCase();
+  if (!sLow || sLow === 'standard') {
+    if (LIQUID_SHORT_FORMS.has(shortForm) && packSize) {
+      const volInPack = packSize.match(/(?:^|[^/0-9.])(\d+(?:\.\d+)?)\s*ml\b/i);
+      if (volInPack) return `${volInPack[1].toLowerCase()}ml`;
+    }
+    return '';
+  }
+
+  if (LIQUID_SHORT_FORMS.has(shortForm)) {
+    const volInStrength = sRaw.match(/(?:^|[^/0-9.])(\d+(?:\.\d+)?)\s*ml\b/i);
+    const volInPack = (packSize || '').match(/(?:^|[^/0-9.])(\d+(?:\.\d+)?)\s*ml\b/i);
+    const pctMatch = sRaw.match(/(\d+(?:\.\d+)?\s*%)/i);
+    const pctSuffix = pctMatch ? `:${pctMatch[1].toLowerCase().replace(/\s+/g, '')}` : '';
+    if (volInStrength) {
+      return `${volInStrength[1].toLowerCase()}ml${pctSuffix}`;
+    }
+    if (volInPack) {
+      return `${volInPack[1].toLowerCase()}ml${pctSuffix}`;
+    }
+    if (/^\d+(?:\.\d+)?$/.test(sLow)) {
+      return `${sLow}ml${pctSuffix}`;
+    }
+    return sLow.replace(/\s+/g, '');
+  }
+
+  const compact = sLow.replace(/\s+/g, '');
+  if (/^\d+(?:\.\d+)?$/.test(compact) && ['tab', 'cap', 'supp', 'sachet'].includes(shortForm)) {
+    return `${compact}mg`;
+  }
+  return compact;
+}
+
+function extractExplicitLiquidMgConcentration(strength?: string): string {
+  const s = (strength || '').toLowerCase();
+  const m = s.match(
+    /(\d+(?:\.\d+)?(?:\s*\+\s*\d+(?:\.\d+)?)?\s*(?:mg|mcg|gm|g)\s*\/\s*(?:\d+(?:\.\d+)?\s*)?ml)/i
+  );
+  return m ? m[1].replace(/\s+/g, '') : '';
+}
+
+export function getCanonicalMedicineIdentityKey(item: {
+  brandName: string;
+  strength?: string;
+  dosageForm?: string;
+  packSize?: string;
+}): string {
+  const shortForm = getShortDosageForm(item.dosageForm || 'Tablet').toLowerCase();
+  const cleanBrand = normalizeMedicineBrandNameForIdentity(
+    item.brandName,
+    item.strength,
+    item.dosageForm
+  );
+  const normStrength = normalizeMedicineStrengthForIdentity(
+    item.strength,
+    item.dosageForm,
+    item.packSize
+  );
+  return `${shortForm}|${cleanBrand}|${normStrength}`;
+}
+
+export function areSameMedicineIdentity(
+  a: { brandName: string; strength?: string; dosageForm?: string; packSize?: string },
+  b: { brandName: string; strength?: string; dosageForm?: string; packSize?: string }
+): boolean {
+  if (getCanonicalMedicineIdentityKey(a) !== getCanonicalMedicineIdentityKey(b)) {
+    return false;
+  }
+  const shortA = getShortDosageForm(a.dosageForm || 'Tablet').toLowerCase();
+  if (LIQUID_SHORT_FORMS.has(shortA)) {
+    const concA = extractExplicitLiquidMgConcentration(a.strength);
+    const concB = extractExplicitLiquidMgConcentration(b.strength);
+    if (concA && concB && concA !== concB) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export function deduplicateCatalogItems<
+  T extends {
+    id: string;
+    brandName: string;
+    strength: string;
+    dosageForm: string;
+    packSize?: string;
+    unitPrice?: number;
+    hasPriceOverride?: boolean;
+    medexLastSyncedMs?: number;
+    variants?: unknown[];
+  }
+>(items: T[]): T[] {
+  const buckets = new Map<string, T[]>();
+  const result: T[] = [];
+
+  for (const item of items) {
+    if (!item || !item.brandName) continue;
+    const key = getCanonicalMedicineIdentityKey(item);
+    const bucket = buckets.get(key) || [];
+    const matchIdx = bucket.findIndex((existing) => areSameMedicineIdentity(existing, item));
+    if (matchIdx === -1) {
+      bucket.push(item);
+      buckets.set(key, bucket);
+      result.push(item);
+    } else {
+      const existing = bucket[matchIdx];
+      const existingScore =
+        (existing.hasPriceOverride ? 4 : 0) +
+        (existing.medexLastSyncedMs ? 2 : 0) +
+        (existing.variants && existing.variants.length > 0 ? 2 : 0) +
+        ((existing.strength || '').length > (item.strength || '').length ? 1 : 0);
+      const candidateScore =
+        (item.hasPriceOverride ? 4 : 0) +
+        (item.medexLastSyncedMs ? 2 : 0) +
+        (item.variants && item.variants.length > 0 ? 2 : 0) +
+        ((item.strength || '').length > (existing.strength || '').length ? 1 : 0);
+      if (candidateScore > existingScore) {
+        const resIdx = result.indexOf(existing);
+        if (resIdx >= 0) result[resIdx] = item;
+        bucket[matchIdx] = item;
+      }
+    }
+  }
+  return result;
+}
+
+export function deduplicateInventoryItems<
+  T extends {
+    id: string;
+    medicineId: string;
+    brandName: string;
+    strength: string;
+    dosageForm: string;
+    packSize?: string;
+    stockQty: number;
+    updatedAtMs?: number;
+  }
+>(items: T[]): { items: T[]; duplicateIds: string[] } {
+  const buckets = new Map<string, T[]>();
+  const result: T[] = [];
+  const duplicateIds: string[] = [];
+
+  for (const item of items) {
+    if (!item || !item.brandName) continue;
+    const key = getCanonicalMedicineIdentityKey(item);
+    const bucket = buckets.get(key) || [];
+    const matchIdx = bucket.findIndex((existing) => areSameMedicineIdentity(existing, item));
+    if (matchIdx === -1) {
+      bucket.push(item);
+      buckets.set(key, bucket);
+      result.push(item);
+    } else {
+      const existing = bucket[matchIdx];
+      const existingTs = existing.updatedAtMs || 0;
+      const itemTs = item.updatedAtMs || 0;
+      const itemWins =
+        itemTs !== existingTs
+          ? itemTs > existingTs
+          : (item.stockQty || 0) > (existing.stockQty || 0);
+
+      const winner = itemWins ? { ...item } : { ...existing };
+      const loser = itemWins ? existing : item;
+      if ((winner.stockQty || 0) <= 0 && (loser.stockQty || 0) > 0) {
+        winner.stockQty = loser.stockQty;
+      }
+      if (loser.id && loser.id !== winner.id) {
+        duplicateIds.push(loser.id);
+      }
+      const resIdx = result.indexOf(existing);
+      if (resIdx >= 0) result[resIdx] = winner;
+      bucket[matchIdx] = winner;
+    }
+  }
+
+  return { items: result, duplicateIds };
+}
+
+export function mergeMedicineListsDeduplicated<T extends MedicineCatalogItem>(
+  primary: T[],
+  secondary: T[],
+  limit?: number
+): T[] {
+  const buckets = new Map<string, T[]>();
+  const merged: T[] = [];
+
+  const pushUnique = (item: T) => {
+    const key = getCanonicalMedicineIdentityKey(item);
+    const bucket = buckets.get(key) || [];
+    if (bucket.some((existing) => areSameMedicineIdentity(existing, item))) {
+      return;
+    }
+    bucket.push(item);
+    buckets.set(key, bucket);
+    merged.push(item);
+  };
+
+  for (const p of primary) pushUnique(p);
+  for (const s of secondary) pushUnique(s);
+  return typeof limit === 'number' ? merged.slice(0, limit) : merged;
+}
+
 const _nationalDb = buildNationalMedicineDatabase(CURATED_BD_MEDICINES);
 
-export const BD_MEDICINES_CATALOG: MedicineCatalogItem[] = _nationalDb.allMedicines.map((med) => ({
-  ...med,
-  purchasePrice: med.purchasePrice ?? Number((med.unitPrice * 0.88).toFixed(2)),
-  isCoreProduct: true,
-  isCustom: false,
-}));
+export const BD_MEDICINES_CATALOG: MedicineCatalogItem[] = deduplicateCatalogItems(
+  _nationalDb.allMedicines.map((med) => ({
+    ...med,
+    purchasePrice: med.purchasePrice ?? Number((med.unitPrice * 0.88).toFixed(2)),
+    isCoreProduct: true,
+    isCustom: false,
+  }))
+);
 export const BD_GENERICS_DIRECTORY: GenericDirectoryEntry[] = _nationalDb.genericsDirectory;
 export const BD_COMPANIES_DIRECTORY: CompanyDirectoryEntry[] = _nationalDb.companiesDirectory;
 
@@ -4424,22 +4740,8 @@ export const DOSAGE_FORM_OPTIONS: DosageFormMeta[] = [
   },
 ];
 
-export function getShortDosageForm(form: string): string {
-  const f = form.toLowerCase();
-  if (f.includes('eye')) return 'Eye Drop';
-  if (f.includes('ear') || f.includes('otic')) return 'Ear Drop';
-  if (f.includes('nasal')) return 'Nasal Drop';
-  if (f.includes('tab')) return 'Tab';
-  if (f.includes('cap')) return 'Cap';
-  if (f.includes('syp') || f.includes('syrup')) return 'Syp';
-  if (f.includes('susp')) return 'Susp';
-  if (f.includes('supp')) return 'Supp';
-  if (f.includes('inhal') || f.includes('inhel')) return 'Inhaler';
-  if (f.includes('sach') || f.includes('sacet')) return 'Sachet';
-  if (f.includes('inj')) return 'Inj';
-  if (f.includes('drop')) return 'Drops';
-  if (f.includes('gel') || f.includes('cream') || f.includes('oint') || f.includes('lotion')) return 'Gel/Cream';
-  return form;
+export interface DosageFormPlaceholderCheck {
+  // Keep file structure intact; getShortDosageForm moved above BD_MEDICINES_CATALOG
 }
 
 export function getUnitLabelForForm(form: string): string {
@@ -4541,17 +4843,16 @@ export function getBrandFormAndStrengthVariants(
     return false;
   });
 
-  // Deduplicate by (brandName, shortForm, primaryNumber + normalized strength)
-  const seenKeys = new Set<string>();
+  // Deduplicate by canonical (shortForm, brandName, strength/ml)
+  const seenBuckets = new Map<string, MedicineCatalogItem[]>();
   const uniqueVariants: MedicineCatalogItem[] = [];
 
   for (const item of familyMatches) {
-    const sForm = getShortDosageForm(item.dosageForm);
-    const numMatch = item.strength.match(/(\d+(?:\.\d+)?)/);
-    const pNum = numMatch ? numMatch[1] : item.strength.toLowerCase();
-    const dedupKey = `${item.brandName.toLowerCase()}__${sForm}__${pNum}`;
-    if (!seenKeys.has(dedupKey)) {
-      seenKeys.add(dedupKey);
+    const key = getCanonicalMedicineIdentityKey(item);
+    const bucket = seenBuckets.get(key) || [];
+    if (!bucket.some((existing) => areSameMedicineIdentity(existing, item))) {
+      bucket.push(item);
+      seenBuckets.set(key, bucket);
       uniqueVariants.push(item);
     }
   }
@@ -5019,7 +5320,20 @@ export function expandCatalogWithVariantsForSearch(
   catalog: MedicineCatalogItem[]
 ): MedicineCatalogItem[] {
   const absorbedIds = new Set<string>();
-  const coveredKeys = new Set<string>();
+  const coveredBuckets = new Map<string, { brandName: string; strength?: string; dosageForm?: string; packSize?: string }[]>();
+
+  const markCovered = (entry: { brandName: string; strength?: string; dosageForm?: string; packSize?: string }) => {
+    const k = getCanonicalMedicineIdentityKey(entry);
+    const b = coveredBuckets.get(k) || [];
+    b.push(entry);
+    coveredBuckets.set(k, b);
+  };
+
+  const isCovered = (entry: { brandName: string; strength?: string; dosageForm?: string; packSize?: string }) => {
+    const k = getCanonicalMedicineIdentityKey(entry);
+    const b = coveredBuckets.get(k);
+    return Boolean(b && b.some((ex) => areSameMedicineIdentity(ex, entry)));
+  };
 
   for (const m of catalog) {
     if (m.variants && m.variants.length > 0) {
@@ -5027,13 +5341,27 @@ export function expandCatalogWithVariantsForSearch(
         if (v.sourceMedicineId) {
           absorbedIds.add(v.sourceMedicineId);
         }
-        const key = `${v.variantName.trim().toLowerCase()}__${(v.strength || '').trim().toLowerCase()}__${getShortDosageForm(String(v.dosageForm || m.dosageForm))}`;
-        coveredKeys.add(key);
+        markCovered({
+          brandName: v.variantName,
+          strength: v.strength || m.strength,
+          dosageForm: String(v.dosageForm || m.dosageForm),
+          packSize: v.packSize || m.packSize,
+        });
       }
     }
   }
 
   const expanded: MedicineCatalogItem[] = [];
+  const emittedBuckets = new Map<string, MedicineCatalogItem[]>();
+  const pushIfUnique = (item: MedicineCatalogItem) => {
+    const k = getCanonicalMedicineIdentityKey(item);
+    const b = emittedBuckets.get(k) || [];
+    if (b.some((ex) => areSameMedicineIdentity(ex, item))) return;
+    b.push(item);
+    emittedBuckets.set(k, b);
+    expanded.push(item);
+  };
+
   for (const m of catalog) {
     if (m.variants && m.variants.length > 0) {
       for (const v of m.variants) {
@@ -5041,7 +5369,7 @@ export function expandCatalogWithVariantsForSearch(
           typeof v.purchasePrice === 'number' && v.purchasePrice > 0
             ? v.purchasePrice
             : Number((v.unitPrice * 0.88).toFixed(2));
-        expanded.push({
+        pushIfUnique({
           ...m,
           id: `${m.id}__var__${v.id}`,
           brandName: v.variantName,
@@ -5064,12 +5392,11 @@ export function expandCatalogWithVariantsForSearch(
     }
 
     const defName = buildDefaultVariantName(m);
-    const key = `${defName.trim().toLowerCase()}__${(m.strength || '').trim().toLowerCase()}__${getShortDosageForm(m.dosageForm)}`;
-    if (coveredKeys.has(key)) {
+    if (isCovered(m) || isCovered({ ...m, brandName: defName })) {
       continue;
     }
 
-    expanded.push({
+    pushIfUnique({
       ...m,
       variantDisplayName: defName,
     });
@@ -6198,6 +6525,7 @@ export function findMatchingInventoryRecord<
     brandName: string;
     strength: string;
     dosageForm: string;
+    packSize?: string;
   }
 >(
   inventory: T[],
@@ -6207,32 +6535,33 @@ export function findMatchingInventoryRecord<
     brandName: string;
     strength?: string;
     dosageForm?: string;
+    packSize?: string;
   }
 ): T | undefined {
   if (target.inventoryId) {
     const byId = inventory.find((i) => i.id === target.inventoryId);
     if (byId) return byId;
   }
+  const targetFormShort = target.dosageForm ? getShortDosageForm(target.dosageForm).toLowerCase() : '';
   if (target.medicineId) {
-    const byMedId = inventory.find((i) => i.medicineId === target.medicineId);
+    const byMedId = inventory.find(
+      (i) =>
+        i.medicineId === target.medicineId &&
+        (!targetFormShort || getShortDosageForm(i.dosageForm).toLowerCase() === targetFormShort)
+    );
     if (byMedId) return byMedId;
   }
-  const bLower = (target.brandName || '').trim().toLowerCase();
-  const sLower = (target.strength || '').trim().toLowerCase();
   if (target.dosageForm) {
-    const fShort = getShortDosageForm(target.dosageForm);
-    const byFull = inventory.find(
-      (i) =>
-        i.brandName.trim().toLowerCase() === bLower &&
-        (i.strength || '').trim().toLowerCase() === sLower &&
-        getShortDosageForm(i.dosageForm) === fShort
-    );
-    if (byFull) return byFull;
+    const byCanonical = inventory.find((i) => areSameMedicineIdentity(i, target));
+    if (byCanonical) return byCanonical;
+    return undefined;
   }
+  const bLower = normalizeMedicineBrandNameForIdentity(target.brandName, target.strength, target.dosageForm);
+  const sLower = (target.strength || '').trim().toLowerCase().replace(/\s+/g, '');
   return inventory.find(
     (i) =>
-      i.brandName.trim().toLowerCase() === bLower &&
-      (i.strength || '').trim().toLowerCase() === sLower
+      normalizeMedicineBrandNameForIdentity(i.brandName, i.strength, i.dosageForm) === bLower &&
+      (i.strength || '').trim().toLowerCase().replace(/\s+/g, '') === sLower
   );
 }
 
@@ -6243,6 +6572,7 @@ export function getInventoryStockForMedicine(
     brandName: string;
     strength: string;
     dosageForm: string;
+    packSize?: string;
     stockQty: number;
   }[],
   med: {
@@ -6250,18 +6580,16 @@ export function getInventoryStockForMedicine(
     brandName: string;
     strength: string;
     dosageForm: string;
+    packSize?: string;
   }
 ): number {
-  const bLower = med.brandName.trim().toLowerCase();
-  const sLower = med.strength.trim().toLowerCase();
-  const fShort = getShortDosageForm(med.dosageForm);
+  const medFormShort = getShortDosageForm(med.dosageForm).toLowerCase();
   let total = 0;
   for (const item of inventory) {
     if (
-      item.medicineId === med.id ||
-      (item.brandName.trim().toLowerCase() === bLower &&
-        item.strength.trim().toLowerCase() === sLower &&
-        getShortDosageForm(item.dosageForm) === fShort)
+      (item.medicineId === med.id &&
+        getShortDosageForm(item.dosageForm).toLowerCase() === medFormShort) ||
+      areSameMedicineIdentity(item, med)
     ) {
       total += item.stockQty;
     }

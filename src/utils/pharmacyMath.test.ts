@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { InventoryItem, Transaction } from '../types';
+import { InventoryItem, MedicineCatalogItem, Transaction } from '../types';
+import {
+  areSameMedicineIdentity,
+  BD_MEDICINES_CATALOG,
+  deduplicateCatalogItems,
+  deduplicateInventoryItems,
+  getCanonicalMedicineIdentityKey,
+  mergeMedicineListsDeduplicated,
+} from '../data/bdMedicines';
 import { checkCartDrugSafety, classifyControlledDrug } from './drugSafety';
 import {
   getAllSupplierCompanySummaries,
@@ -418,3 +426,182 @@ test('Editing previous invoice propagates Due decrease, increase, payoff, and ch
   assert.equal(cAfterPayoff.grandTotal, 3000);
   assert.equal(cAfterPayoff.dueAmount, 2500);
 });
+
+test('Canonical medicine deduplication keeps forms/strengths separate while collapsing duplicates of same name+form+mg/ml', () => {
+  // 1. Different dosage forms and strengths of Napa stay distinct
+  const napaSyp60 = { brandName: 'Napa', strength: '60 ml (120 mg/5 ml)', dosageForm: 'Syrup' };
+  const napaTab500 = { brandName: 'Napa', strength: '500 mg', dosageForm: 'Tablet' };
+  const napaSupp500 = { brandName: 'Napa', strength: '500 mg', dosageForm: 'Suppository' };
+  const napaSyp100 = { brandName: 'Napa', strength: '100 ml (120 mg/5 ml)', dosageForm: 'Syrup' };
+
+  const distinctKeys = new Set([
+    getCanonicalMedicineIdentityKey(napaSyp60),
+    getCanonicalMedicineIdentityKey(napaTab500),
+    getCanonicalMedicineIdentityKey(napaSupp500),
+    getCanonicalMedicineIdentityKey(napaSyp100),
+  ]);
+  assert.equal(distinctKeys.size, 4);
+
+  // 2. Clinical percentage concentrations (Adult vs Paediatric drops) stay distinct
+  assert.equal(
+    areSameMedicineIdentity(
+      { brandName: 'Antazol', strength: '15 ml (0.1%)', dosageForm: 'Nasal Drop' },
+      { brandName: 'Antazol', strength: '15 ml (0.05%)', dosageForm: 'Nasal Drop' }
+    ),
+    false
+  );
+
+  // 3. Duplicate representations of Syp. Napa 60 ml and Tab. Napa 500 collapse to strictly 1 each
+  const dupCatalogInputs: MedicineCatalogItem[] = [
+    {
+      id: 'c1',
+      brandName: 'Napa',
+      genericName: 'Paracetamol',
+      companyName: 'Beximco',
+      strength: '60 ml (120 mg/5 ml)',
+      dosageForm: 'Syrup',
+      packSize: '60 ml bottle',
+      unitsPerStrip: 1,
+      unitPrice: 35,
+      stripPrice: 35,
+      therapeuticClass: 'Analgesic',
+      indication: 'Fever',
+      darNo: '1',
+    },
+    {
+      id: 'c2',
+      brandName: 'Napa 60ml',
+      genericName: 'Paracetamol',
+      companyName: 'Beximco',
+      strength: '120 mg/5 ml',
+      dosageForm: 'Syrup',
+      packSize: '60 ml bottle',
+      unitsPerStrip: 1,
+      unitPrice: 35,
+      stripPrice: 35,
+      therapeuticClass: 'Analgesic',
+      indication: 'Fever',
+      darNo: '2',
+      medexLastSyncedMs: 1000,
+    },
+    {
+      id: 'c3',
+      brandName: 'Napa',
+      genericName: 'Paracetamol',
+      companyName: 'Beximco',
+      strength: '60 ml',
+      dosageForm: 'Syp.' as MedicineCatalogItem['dosageForm'],
+      packSize: '60 ml',
+      unitsPerStrip: 1,
+      unitPrice: 35,
+      stripPrice: 35,
+      therapeuticClass: 'Analgesic',
+      indication: 'Fever',
+      darNo: '3',
+    },
+    {
+      id: 'c4',
+      brandName: 'Napa',
+      genericName: 'Paracetamol',
+      companyName: 'Beximco',
+      strength: '500 mg',
+      dosageForm: 'Tablet',
+      packSize: '10s',
+      unitsPerStrip: 10,
+      unitPrice: 1.2,
+      stripPrice: 12,
+      therapeuticClass: 'Analgesic',
+      indication: 'Fever',
+      darNo: '4',
+    },
+    {
+      id: 'c5',
+      brandName: 'Napa 500',
+      genericName: 'Paracetamol',
+      companyName: 'Beximco',
+      strength: '500mg',
+      dosageForm: 'Tab' as MedicineCatalogItem['dosageForm'],
+      packSize: '10s',
+      unitsPerStrip: 10,
+      unitPrice: 1.2,
+      stripPrice: 12,
+      therapeuticClass: 'Analgesic',
+      indication: 'Fever',
+      darNo: '5',
+    },
+    {
+      id: 'c6',
+      brandName: 'Napa',
+      genericName: 'Paracetamol',
+      companyName: 'Beximco',
+      strength: '500 mg',
+      dosageForm: 'Suppository',
+      packSize: '10s',
+      unitsPerStrip: 10,
+      unitPrice: 15,
+      stripPrice: 150,
+      therapeuticClass: 'Analgesic',
+      indication: 'Fever',
+      darNo: '6',
+    },
+  ];
+
+  const dedupedCatalog = deduplicateCatalogItems(dupCatalogInputs);
+  assert.equal(dedupedCatalog.length, 3);
+  assert.equal(dedupedCatalog.filter((m) => m.dosageForm === 'Syrup').length, 1);
+
+  const mergedLists = mergeMedicineListsDeduplicated(dupCatalogInputs.slice(0, 3), dupCatalogInputs.slice(3));
+  assert.equal(mergedLists.length, 3);
+
+  // 4. Duplicate inventory entries collapse cleanly
+  const dupInventory: InventoryItem[] = [
+    {
+      id: 'inv-1',
+      ownerId: 'o1',
+      medicineId: 'c1',
+      brandName: 'Napa',
+      genericName: 'Paracetamol',
+      companyName: 'Beximco',
+      strength: '60 ml (120 mg/5 ml)',
+      dosageForm: 'Syrup',
+      packSize: '60 ml',
+      purchasePrice: 30,
+      unitPrice: 35,
+      stripPrice: 35,
+      stockQty: 0,
+      minStockLevel: 5,
+      batchNo: 'B1',
+      expiryDate: '2028-01-01',
+      shelfLocation: 'A1',
+      updatedAtMs: 100,
+    },
+    {
+      id: 'inv-2',
+      ownerId: 'o1',
+      medicineId: 'c3',
+      brandName: 'Napa 60ml',
+      genericName: 'Paracetamol',
+      companyName: 'Beximco',
+      strength: '60 ml',
+      dosageForm: 'Syrup',
+      packSize: '60 ml bottle',
+      purchasePrice: 30,
+      unitPrice: 35,
+      stripPrice: 35,
+      stockQty: 12,
+      minStockLevel: 5,
+      batchNo: 'B2',
+      expiryDate: '2028-01-01',
+      shelfLocation: 'A1',
+      updatedAtMs: 200,
+    },
+  ];
+  const dedupedInv = deduplicateInventoryItems(dupInventory);
+  assert.equal(dedupedInv.items.length, 1);
+  assert.equal(dedupedInv.items[0].stockQty, 12);
+  assert.deepEqual(dedupedInv.duplicateIds, ['inv-1']);
+
+  // 5. Static catalog itself has zero duplicate canonical identities
+  assert.equal(deduplicateCatalogItems(BD_MEDICINES_CATALOG).length, BD_MEDICINES_CATALOG.length);
+});
+
