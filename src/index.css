@@ -237,7 +237,24 @@
     break-after: avoid !important;
   }
 
-  /* Smart Digital Rx Pad print isolation */
+  /* Smart Digital Rx Pad print isolation (supports both preview column and portaled modal) */
+  body:has(#printable-rx-modal) #root,
+  body:has(#printable-rx-modal) #root > * {
+    display: none !important;
+  }
+
+  #printable-rx-modal {
+    position: static !important;
+    inset: auto !important;
+    background: white !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    display: block !important;
+    overflow: visible !important;
+    width: 100% !important;
+    height: auto !important;
+  }
+
   body:has(#printable-rx-sheet) header,
   body:has(#printable-rx-sheet) aside,
   body:has(#printable-rx-sheet) nav,
@@ -245,10 +262,12 @@
     display: none !important;
   }
 
-  body:has(#printable-rx-sheet) #root,
-  body:has(#printable-rx-sheet) main,
+  body:not(:has(#printable-rx-modal)):has(#printable-rx-sheet) #root,
+  body:not(:has(#printable-rx-modal)):has(#printable-rx-sheet) main,
+  body:not(:has(#printable-rx-modal)):has(#printable-rx-sheet) .rx-print-column,
   body:has(#printable-rx-sheet) .rx-print-outer,
   body:has(#printable-rx-sheet) .rx-print-scale-wrap {
+    display: block !important;
     background: white !important;
     border: none !important;
     padding: 0 !important;
@@ -258,6 +277,7 @@
   }
 
   #printable-rx-sheet {
+    display: flex !important;
     border: none !important;
     box-shadow: none !important;
     margin: 0 auto !important;

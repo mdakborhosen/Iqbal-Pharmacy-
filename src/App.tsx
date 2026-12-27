@@ -6453,51 +6453,129 @@ export default function App() {
     navigateToSection('rx_pad');
   };
 
-  const handleSendRxToPosCart = (items: RxPadMedicineItem[]) => {
+  const handleSendRxToPosCart = (
+    items: RxPadMedicineItem[],
+    _patientName?: string,
+    _patientPhone?: string
+  ) => {
+    const stripDosagePrefix = (s: string) =>
+      s
+        .toLowerCase()
+        .replace(/^(tab\.?|cap\.?|syp\.?|susp\.?|inj\.?|supp\.?|drop\.?|drops|cream|oint\.?|ointment|gel|spray|inhaler|powder|solution|lotion)\s+/i, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+    const stripUnits = (s: string) =>
+      s.replace(/\b(mg|ml|mcg|gm|g|iu|%)\b/gi, '').replace(/\s+/g, ' ').trim();
+
     const added: CartItem[] = [];
+    let customCount = 0;
+
     for (const item of items) {
-      const matchedMed =
+      const rawTarget = `${item.brandName || ''}${item.strength ? ` ${item.strength}` : ''}`.trim();
+      const targetBrand = stripDosagePrefix(item.brandName || '');
+      const targetFull = stripDosagePrefix(rawTarget);
+      const targetNoUnits = stripUnits(targetFull);
+
+      let matchedMed =
         (item.medicineId ? CATALOG_BY_ID.get(item.medicineId) : undefined) ||
         fullCatalog.find(
-          (m) => m.brandName.toLowerCase() === item.brandName.toLowerCase()
-        );
-      if (!matchedMed) continue;
-      const invMatch = findMatchingInventoryRecord(inventory, {
-        medicineId: matchedMed.id,
-        brandName: matchedMed.brandName,
-        strength: matchedMed.strength,
-        dosageForm: matchedMed.dosageForm,
-      });
-      const unitPrice = invMatch?.unitPrice || matchedMed.unitPrice;
-      const purchasePrice =
-        invMatch?.purchasePrice ||
-        matchedMed.purchasePrice ||
-        Number((unitPrice * 0.88).toFixed(2));
-      added.push({
-        medicineId: matchedMed.id,
-        inventoryId: invMatch?.id,
-        brandName: matchedMed.brandName,
-        genericName: matchedMed.genericName,
-        companyName: matchedMed.companyName,
-        strength: matchedMed.strength,
-        dosageForm: matchedMed.dosageForm,
-        unitPrice,
-        originalUnitPrice: unitPrice,
-        purchasePrice,
-        originalPurchasePrice: purchasePrice,
-        qty: 1,
-        availableStock: invMatch?.stockQty || 100,
-        updateStock: true,
-        dosageSchedule: item.doseSchedule,
-        dosageDuration: item.duration,
-      });
+          (m) =>
+            m.brandName.toLowerCase() === (item.brandName || '').toLowerCase() &&
+            (!item.strength ||
+              m.strength.toLowerCase() === item.strength.toLowerCase() ||
+              stripUnits(m.strength.toLowerCase()) === stripUnits(item.strength.toLowerCase()))
+        ) ||
+        fullCatalog.find(
+          (m) => stripDosagePrefix(m.brandName) === targetBrand
+        ) ||
+        fullCatalog.find((m) => {
+          const catFull = stripDosagePrefix(`${m.brandName} ${m.strength}`);
+          const catNoUnits = stripUnits(catFull);
+          return (
+            catFull === targetFull ||
+            catNoUnits === targetNoUnits ||
+            (targetNoUnits.length >= 3 && catNoUnits === targetNoUnits)
+          );
+        }) ||
+        fullCatalog.find((m) => {
+          const catBrand = stripDosagePrefix(m.brandName);
+          const catStrengthNum = stripUnits(m.strength.toLowerCase());
+          return (
+            catBrand.length >= 3 &&
+            targetFull.startsWith(catBrand) &&
+            (!catStrengthNum || targetNoUnits.includes(catStrengthNum))
+          );
+        });
+
+      if (matchedMed) {
+        const invMatch = findMatchingInventoryRecord(inventory, {
+          medicineId: matchedMed.id,
+          brandName: matchedMed.brandName,
+          strength: matchedMed.strength,
+          dosageForm: matchedMed.dosageForm,
+        });
+        const unitPrice = invMatch?.unitPrice || matchedMed.unitPrice;
+        const purchasePrice =
+          invMatch?.purchasePrice ||
+          matchedMed.purchasePrice ||
+          Number((unitPrice * 0.88).toFixed(2));
+        added.push({
+          medicineId: matchedMed.id,
+          inventoryId: invMatch?.id,
+          brandName: matchedMed.brandName,
+          genericName: matchedMed.genericName,
+          companyName: matchedMed.companyName,
+          strength: matchedMed.strength,
+          dosageForm: matchedMed.dosageForm,
+          unitPrice,
+          originalUnitPrice: unitPrice,
+          purchasePrice,
+          originalPurchasePrice: purchasePrice,
+          qty: 1,
+          availableStock: invMatch?.stockQty || 100,
+          updateStock: true,
+          dosageSchedule: item.doseSchedule,
+          dosageDuration: item.duration,
+        });
+      } else {
+        customCount += 1;
+        const fallbackPrice = item.unitPrice || 0;
+        added.push({
+          medicineId: `custom_rx_${item.id}`,
+          brandName: item.brandName.trim() || 'Rx ওষুধ',
+          genericName: item.genericName || '',
+          companyName: 'কাস্টম (Rx)',
+          strength: item.strength || '',
+          dosageForm: item.dosageForm || 'Tablet',
+          unitPrice: fallbackPrice,
+          originalUnitPrice: fallbackPrice,
+          purchasePrice: 0,
+          originalPurchasePrice: 0,
+          qty: 1,
+          availableStock: 0,
+          updateStock: false,
+          dosageSchedule: item.doseSchedule,
+          dosageDuration: item.duration,
+        });
+      }
     }
+
     if (added.length > 0) {
-      setPosCart((prev) => orderCartItemsWithDueLast([...prev, ...added]));
+      setPosCart((prev) => {
+        const next = orderCartItemsWithDueLast([...prev, ...added]);
+        saveLocal(STORAGE_KEYS.POS_CART, next);
+        saveLocal(getScopedStorageKey(STORAGE_KEYS.POS_CART, effectiveShopId), next);
+        return next;
+      });
       navigateToSection('pos_accounts', 'sale_pos');
-      showToast(`${added.length}টি ওষুধ প্রেসক্রিপশন থেকে POS বিলে যুক্ত হয়েছে!`);
+      showToast(
+        customCount > 0
+          ? `${added.length}টি ওষুধ POS বিলে যুক্ত হয়েছে (${customCount}টি কাস্টম ওষুধের দাম POS-এ বসিয়ে নিন)`
+          : `${added.length}টি ওষুধ প্রেসক্রিপশন থেকে POS বিলে যুক্ত হয়েছে!`
+      );
     } else {
-      showToast('ক্যাটালগে মিল থাকা কোনো ওষুধ পাওয়া যায়নি');
+      showToast('POS বিলে পাঠানোর মতো কোনো ওষুধ পাওয়া যায়নি');
     }
   };
 
@@ -11350,14 +11428,15 @@ export default function App() {
               </div>
             )}
 
-          {/* Toast Feedback Banner */}
+          {/* Floating Toast Feedback Banner */}
           {toastMessage && (
-            <div className="mb-4 px-4 py-2.5 bg-[#112620] border border-[#24CFA4]/60 text-emerald-50 text-xs font-medium rounded-xl flex items-center justify-between shadow-lg no-print">
+            <div className="fixed bottom-20 lg:bottom-6 left-4 right-4 sm:left-auto sm:right-6 z-[9990] max-w-md px-4 py-3 bg-[#112620] border border-[#24CFA4]/80 text-emerald-50 text-xs font-bold rounded-xl flex items-center justify-between gap-3 shadow-2xl no-print animate-modal-enter">
               <span>{toastMessage}</span>
               <button
                 type="button"
                 onClick={() => setToastMessage(null)}
-                className="text-emerald-300/70 hover:text-white ml-4 cursor-pointer"
+                className="text-emerald-300/80 hover:text-white ml-2 shrink-0 cursor-pointer"
+                aria-label="বন্ধ করুন"
               >
                 ✕
               </button>
@@ -11565,6 +11644,8 @@ export default function App() {
                   onDeletePrescription={handleDeletePrescription}
                   onSaveRxPadSettings={handleSaveRxPadSettings}
                   onSendRxToPosCart={handleSendRxToPosCart}
+                  onNotify={showToast}
+                  onSearchMedexLive={handleSearchMedexLive}
                 />
               )}
 

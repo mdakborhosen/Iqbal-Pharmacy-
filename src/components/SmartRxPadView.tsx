@@ -1,12 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import QRCode from 'qrcode';
 import {
   AlertTriangle,
   ArrowLeftRight,
+  Check,
   Copy,
   FilePlus2,
+  Globe,
   History,
   Languages,
+  Loader2,
   MessageCircle,
   Plus,
   Printer,
@@ -19,6 +23,14 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import {
+  areSameMedicineIdentity,
+  expandCatalogWithVariantsForSearch,
+  getInvoiceFormPrefix,
+  mergeMedicineListsDeduplicated,
+  mergeMedexItemWithCatalogMatch,
+  searchCatalogVariantsForInvoice,
+} from '../data/bdMedicines';
 import type {
   Customer,
   DigitalPrescription,
@@ -64,6 +76,11 @@ interface SmartRxPadViewProps {
   onDeletePrescription: (id: string) => void;
   onSaveRxPadSettings: (settings: RxPadSettings) => void;
   onSendRxToPosCart?: (items: RxPadMedicineItem[], patientName: string, patientPhone?: string) => void;
+  onNotify?: (msg: string) => void;
+  onSearchMedexLive?: (
+    query: string,
+    options?: { limit?: number; refresh?: boolean; signal?: AbortSignal; silent?: boolean }
+  ) => Promise<MedicineCatalogItem[]>;
 }
 
 function makeRxNo(): string {
@@ -119,6 +136,8 @@ export const SmartRxPadView: React.FC<SmartRxPadViewProps> = ({
   onDeletePrescription,
   onSaveRxPadSettings,
   onSendRxToPosCart,
+  onNotify,
+  onSearchMedexLive,
 }) => {
   const settings: RxPadSettings = useMemo(
     () => ({ ...DEFAULT_RX_PAD_SETTINGS, ...(rxPadSettings || {}) }),
@@ -152,8 +171,11 @@ export const SmartRxPadView: React.FC<SmartRxPadViewProps> = ({
   const [medicines, setMedicines] = useState<RxPadMedicineItem[]>([]);
   const [language, setLanguage] = useState<'bn' | 'en'>(settings.defaultLanguage || 'bn');
 
-  // Medicine search & quick add
+  // Medicine search & quick add (Local + Live MedEx)
   const [medSearch, setMedSearch] = useState('');
+  const [medexLiveResults, setMedexLiveResults] = useState<MedicineCatalogItem[]>([]);
+  const [medexSearching, setMedexSearching] = useState(false);
+  const [medexError, setMedexError] = useState(false);
   const [showAltForId, setShowAltForId] = useState<string | null>(null);
 
   // History search
@@ -166,6 +188,11 @@ export const SmartRxPadView: React.FC<SmartRxPadViewProps> = ({
   const [draftSettings, setDraftSettings] = useState<RxPadSettings>(settings);
   const [settingsSavedNotice, setSettingsSavedNotice] = useState(false);
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
+  const [noticeTone, setNoticeTone] = useState<'success' | 'error'>('success');
+  const [showPrintModal, setShowPrintModal] = useState(false);
+  const [copiedWa, setCopiedWa] = useState(false);
+  const noticeTimerRef = useRef<number | null>(null);
+  const patientNameInputRef = useRef<HTMLInputElement | null>(null);
   const lastPrefillRef = useRef<number>(0);
 
   useEffect(() => {
@@ -251,19 +278,79 @@ export const SmartRxPadView: React.FC<SmartRxPadViewProps> = ({
     });
   }, [medicines, patientAge, patientSex, patientWeightKg, allergies]);
 
-  // Catalog search results
+  const onSearchMedexLiveRef = useRef(onSearchMedexLive);
+  useEffect(() => {
+    onSearchMedexLiveRef.current = onSearchMedexLive;
+  }, [onSearchMedexLive]);
+
+  // Live direct search against https://medex.com.bd/ inside Rx medicine builder
+  useEffect(() => {
+    const q = medSearch.trim();
+    const searchFn = onSearchMedexLiveRef.current;
+    if (!searchFn || q.length < 2) {
+      setMedexLiveResults([]);
+      setMedexSearching(false);
+      setMedexError(false);
+      return;
+    }
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      setMedexSearching(true);
+      setMedexError(false);
+      try {
+        const items = await searchFn(q, {
+          limit: 20,
+          signal: controller.signal,
+          silent: true,
+        });
+        if (!controller.signal.aborted) {
+          setMedexLiveResults(items);
+        }
+      } catch {
+        if (!controller.signal.aborted) {
+          setMedexLiveResults([]);
+          setMedexError(true);
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setMedexSearching(false);
+        }
+      }
+    }, 350);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [medSearch]);
+
+  const expandedCatalog = useMemo(() => {
+    return expandCatalogWithVariantsForSearch(catalog);
+  }, [catalog]);
+
+  // Combined search results: Live MedEx database prioritized + deduplicated local catalog
   const catalogMatches = useMemo(() => {
-    const q = medSearch.trim().toLowerCase();
+    const q = medSearch.trim();
     if (!q) return [];
-    return catalog
-      .filter(
-        (m) =>
-          m.brandName.toLowerCase().includes(q) ||
-          m.genericName.toLowerCase().includes(q) ||
-          m.strength.toLowerCase().includes(q)
-      )
-      .slice(0, 12);
-  }, [catalog, medSearch]);
+    const localMatches = searchCatalogVariantsForInvoice(expandedCatalog, q, 20);
+    if (medexLiveResults.length === 0) {
+      return mergeMedicineListsDeduplicated(localMatches, [], 20);
+    }
+    const medexMapped = medexLiveResults.map((mx) => {
+      const dbMatch =
+        localMatches.find(
+          (l) =>
+            (mx.medexBrandId && l.medexBrandId === mx.medexBrandId && areSameMedicineIdentity(l, mx)) ||
+            areSameMedicineIdentity(l, mx)
+        ) ||
+        expandedCatalog.find(
+          (l) =>
+            (mx.medexBrandId && l.medexBrandId === mx.medexBrandId && areSameMedicineIdentity(l, mx)) ||
+            areSameMedicineIdentity(l, mx)
+        );
+      return mergeMedexItemWithCatalogMatch(mx, dbMatch);
+    });
+    return mergeMedicineListsDeduplicated(medexMapped, localMatches, 24);
+  }, [expandedCatalog, medSearch, medexLiveResults]);
 
   // Same-generic cheaper alternatives helper
   const getCheaperAlternatives = (med: RxPadMedicineItem): MedicineCatalogItem[] => {
@@ -293,10 +380,26 @@ export const SmartRxPadView: React.FC<SmartRxPadViewProps> = ({
     );
   }, [prescriptions, historySearch]);
 
-  const showNotice = (msg: string) => {
+  const showNotice = (msg: string, tone: 'success' | 'error' = 'success') => {
+    setNoticeTone(tone);
     setSaveNotice(msg);
-    setTimeout(() => setSaveNotice(null), 2800);
+    onNotify?.(msg);
+    if (noticeTimerRef.current) {
+      window.clearTimeout(noticeTimerRef.current);
+    }
+    noticeTimerRef.current = window.setTimeout(() => {
+      setSaveNotice(null);
+      noticeTimerRef.current = null;
+    }, 3600);
   };
+
+  useEffect(() => {
+    return () => {
+      if (noticeTimerRef.current) {
+        window.clearTimeout(noticeTimerRef.current);
+      }
+    };
+  }, []);
 
   const resetForNewRx = () => {
     setEditingId(null);
@@ -416,15 +519,25 @@ export const SmartRxPadView: React.FC<SmartRxPadViewProps> = ({
     };
   };
 
+  const focusPatientName = () => {
+    setActiveTab('editor');
+    setMobileShowPreview(false);
+    requestAnimationFrame(() => {
+      patientNameInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      patientNameInputRef.current?.focus();
+    });
+  };
+
   const handleSave = () => {
     if (!patientName.trim()) {
-      showNotice('অনুগ্রহ করে রোগীর নাম লিখুন');
+      showNotice('অনুগ্রহ করে রোগীর নাম লিখুন', 'error');
+      focusPatientName();
       return;
     }
     const rx = buildCurrentRxObject();
     onSavePrescription(rx);
     setEditingId(rx.id);
-    showNotice(`প্রেসক্রিপশন ${rx.rxNo} সংরক্ষিত হয়েছে!`);
+    showNotice(`প্রেসক্রিপশন ${rx.rxNo} সংরক্ষিত হয়েছে!`, 'success');
   };
 
   const handlePrint = () => {
@@ -432,10 +545,9 @@ export const SmartRxPadView: React.FC<SmartRxPadViewProps> = ({
       const rx = buildCurrentRxObject();
       onSavePrescription(rx);
       setEditingId(rx.id);
+      showNotice(`প্রেসক্রিপশন ${rx.rxNo} প্রিন্ট প্রিভিউ খোলা হয়েছে`, 'success');
     }
-    setTimeout(() => {
-      window.print();
-    }, 80);
+    setShowPrintModal(true);
   };
 
   const loadFromHistory = (rx: DigitalPrescription, asRepeat: boolean) => {
@@ -484,19 +596,17 @@ export const SmartRxPadView: React.FC<SmartRxPadViewProps> = ({
     setTimeout(() => setSettingsSavedNotice(false), 2600);
   };
 
-  const waHref = useMemo(() => {
-    const digits = formatWhatsAppPhoneDigits(patientPhone);
-    if (!digits) return null;
+  const rxShareText = useMemo(() => {
     const medLines = medicines
       .map((m, i) => {
         const line = `${i + 1}. ${m.brandName}${m.strength ? ` ${m.strength}` : ''} — ${formatMedicineInstructionLine(m, language)}`;
         return line;
       })
       .join('\n');
-    const msg = [
+    return [
       `*${settings.chamberTitle || shopName}*`,
       `প্রেসক্রিপশন নং: ${rxNo} (${dateStr})`,
-      `রোগী: ${patientName}${patientAge ? ` (${patientAge})` : ''}`,
+      `রোগী: ${patientName.trim() || 'সাধারণ রোগী'}${patientAge ? ` (${patientAge})` : ''}`,
       diagnosis ? `রোগ নির্ণয়: ${diagnosis}` : '',
       '',
       '*Rx:*',
@@ -506,8 +616,35 @@ export const SmartRxPadView: React.FC<SmartRxPadViewProps> = ({
     ]
       .filter(Boolean)
       .join('\n');
-    return getWhatsAppChatHref(digits, msg);
-  }, [patientPhone, settings.chamberTitle, shopName, rxNo, dateStr, patientName, patientAge, diagnosis, medicines, language, advice, nextVisitDate]);
+  }, [settings.chamberTitle, shopName, rxNo, dateStr, patientName, patientAge, diagnosis, medicines, language, advice, nextVisitDate]);
+
+  const waHref = useMemo(() => {
+    const digits = formatWhatsAppPhoneDigits(patientPhone);
+    if (!digits) return null;
+    return getWhatsAppChatHref(digits, rxShareText);
+  }, [patientPhone, rxShareText]);
+
+  const handleCopyRxText = async () => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(rxShareText);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = rxShareText;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      setCopiedWa(true);
+      showNotice('প্রেসক্রিপশন টেক্সট কপি হয়েছে!', 'success');
+      window.setTimeout(() => setCopiedWa(false), 2000);
+    } catch {
+      showNotice('কপি করা যায়নি, অনুগ্রহ করে আবার চেষ্টা করুন', 'error');
+    }
+  };
 
   const paperDimensionsStyle: React.CSSProperties =
     settings.paperSize === 'A5'
@@ -753,7 +890,7 @@ export const SmartRxPadView: React.FC<SmartRxPadViewProps> = ({
   );
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 pb-24 lg:pb-6">
       {/* Top Toolbar */}
       <div className="bg-[#112620] border border-emerald-800/50 rounded-2xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 no-print">
         <div>
@@ -807,8 +944,21 @@ export const SmartRxPadView: React.FC<SmartRxPadViewProps> = ({
       </div>
 
       {saveNotice && (
-        <div className="no-print px-4 py-2.5 rounded-xl bg-[#153D32] border border-[#24CFA4]/60 text-xs font-bold text-[#45EBBE]">
-          {saveNotice}
+        <div
+          className={`no-print px-4 py-2.5 rounded-xl border text-xs font-bold flex items-center justify-between gap-2 ${
+            noticeTone === 'error'
+              ? 'bg-rose-950/90 border-rose-500/70 text-rose-100'
+              : 'bg-[#153D32] border-[#24CFA4]/60 text-[#45EBBE]'
+          }`}
+        >
+          <span>{saveNotice}</span>
+          <button
+            type="button"
+            onClick={() => setSaveNotice(null)}
+            className="text-white/70 hover:text-white cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
 
@@ -916,6 +1066,7 @@ export const SmartRxPadView: React.FC<SmartRxPadViewProps> = ({
                 <div className="col-span-2">
                   <label className="block text-[11px] text-emerald-200/75 mb-1">রোগীর নাম *</label>
                   <input
+                    ref={patientNameInputRef}
                     type="text"
                     value={patientName}
                     onChange={(e) => setPatientName(e.target.value)}
@@ -1056,13 +1207,33 @@ export const SmartRxPadView: React.FC<SmartRxPadViewProps> = ({
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') {
                           e.preventDefault();
-                          if (catalogMatches.length > 0) addCatalogMedicine(catalogMatches[0]);
-                          else addCustomMedicineFromSearch();
+                          if (catalogMatches.length > 0) {
+                            addCatalogMedicine(catalogMatches[0]);
+                            setMedexLiveResults([]);
+                          } else {
+                            addCustomMedicineFromSearch();
+                          }
                         }
                       }}
-                      placeholder="ওষুধের নাম বা জেনেরিক লিখুন (যেমন: Napa, Seclo, Moxacil)..."
-                      className="w-full pl-9 pr-3 py-2 bg-[#0A1915] border border-emerald-800/70 rounded-xl text-white focus:border-[#24CFA4] focus:outline-none"
+                      placeholder="MedEx থেকে ওষুধ খুঁজুন (যেমন: Napa, Seclo, Moxacil)..."
+                      className="w-full pl-9 pr-8 py-2 bg-[#0A1915] border border-emerald-800/70 rounded-xl text-white focus:border-[#24CFA4] focus:outline-none"
                     />
+                    {medexSearching ? (
+                      <Loader2 className="w-4 h-4 text-[#45EBBE] animate-spin absolute right-2.5 top-2.5" />
+                    ) : medSearch ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMedSearch('');
+                          setMedexLiveResults([]);
+                          setMedexError(false);
+                        }}
+                        className="text-emerald-300/60 hover:text-white absolute right-2.5 top-2.5 cursor-pointer"
+                        aria-label="মুছে ফেলুন"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    ) : null}
                   </div>
                   <button
                     type="button"
@@ -1074,28 +1245,76 @@ export const SmartRxPadView: React.FC<SmartRxPadViewProps> = ({
                   </button>
                 </div>
 
+                {onSearchMedexLive && medSearch.trim().length >= 2 && (medexSearching || medexError || medexLiveResults.length > 0) && (
+                  <div className="mt-1.5 flex items-center justify-between gap-2 text-[10.5px] px-1">
+                    {medexSearching ? (
+                      <span className="inline-flex items-center gap-1.5 text-[#45EBBE] font-semibold">
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                        <span>MedEx ডাটাবেস থেকে খোঁজা হচ্ছে...</span>
+                      </span>
+                    ) : medexError ? (
+                      <span className="text-amber-300 font-medium">
+                        MedEx সার্ভারের সাথে সংযোগ হয়নি — লোকাল তালিকা দেখানো হচ্ছে
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-emerald-300 font-semibold">
+                        <Globe className="w-3 h-3 text-[#45EBBE]" />
+                        <span>MedEx থেকে {medexLiveResults.length}টি ফলাফল পাওয়া গেছে</span>
+                      </span>
+                    )}
+                  </div>
+                )}
+
                 {catalogMatches.length > 0 && (
-                  <div className="mt-1.5 max-h-52 overflow-y-auto bg-[#0A1915] border border-emerald-700/70 rounded-xl divide-y divide-emerald-900/70">
-                    {catalogMatches.map((m) => (
-                      <button
-                        key={m.id}
-                        type="button"
-                        onClick={() => addCatalogMedicine(m)}
-                        className="w-full text-left px-3 py-2 hover:bg-[#153D32] flex items-center justify-between gap-2 cursor-pointer"
-                      >
-                        <div className="min-w-0">
-                          <div className="font-bold text-white truncate">
-                            {m.dosageForm.slice(0, 3)}. {m.brandName} {m.strength}
+                  <div className="mt-1.5 max-h-60 overflow-y-auto bg-[#0A1915] border border-emerald-700/70 rounded-xl divide-y divide-emerald-900/70">
+                    {catalogMatches.map((m) => {
+                      const isMedex = Boolean(m.medexBrandId || m.medexUrl || m.source === 'medex');
+                      const prefix = getInvoiceFormPrefix(m.dosageForm);
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => {
+                            addCatalogMedicine(m);
+                            setMedexLiveResults([]);
+                            setMedexError(false);
+                          }}
+                          className="w-full text-left px-3 py-2 hover:bg-[#153D32] flex items-center justify-between gap-2 cursor-pointer"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-bold text-white flex items-center gap-1.5 flex-wrap">
+                              <span className="truncate">
+                                {prefix ? `${prefix} ` : ''}{m.brandName}{m.strength ? ` ${m.strength}` : ''}
+                              </span>
+                              {isMedex && (
+                                <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 text-[#45EBBE] text-[9px] font-bold leading-none shrink-0">
+                                  MedEx
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[10.5px] text-emerald-200/70 truncate">
+                              {m.genericName}{m.companyName ? ` · ${m.companyName}` : ''}
+                            </div>
                           </div>
-                          <div className="text-[10.5px] text-emerald-200/70 truncate">
-                            {m.genericName} · {m.companyName}
-                          </div>
-                        </div>
-                        <span className="font-mono text-[11px] text-[#45EBBE] shrink-0">
-                          ৳{m.unitPrice.toFixed(2)}
-                        </span>
-                      </button>
-                    ))}
+                          <span className="font-mono text-[11px] text-[#45EBBE] shrink-0">
+                            ৳{Number(m.unitPrice || 0).toFixed(2)}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {!medexSearching && medSearch.trim().length >= 2 && catalogMatches.length === 0 && (
+                  <div className="mt-1.5 px-3 py-2 bg-[#0A1915] border border-emerald-900/70 rounded-xl text-[11px] text-emerald-200/70 flex items-center justify-between gap-2">
+                    <span>"{medSearch.trim()}" নামে কোনো ওষুধ পাওয়া যায়নি</span>
+                    <button
+                      type="button"
+                      onClick={addCustomMedicineFromSearch}
+                      className="text-[#45EBBE] font-bold hover:underline whitespace-nowrap cursor-pointer"
+                    >
+                      + কাস্টম যোগ করুন
+                    </button>
                   </div>
                 )}
               </div>
@@ -1314,12 +1533,42 @@ export const SmartRxPadView: React.FC<SmartRxPadViewProps> = ({
               </div>
             </div>
 
+            {/* Inline Action Feedback right above the buttons */}
+            {saveNotice && (
+              <div
+                className={`no-print px-3.5 py-2.5 rounded-xl border text-xs font-bold flex items-center justify-between gap-2 ${
+                  noticeTone === 'error'
+                    ? 'bg-rose-950/90 border-rose-500/70 text-rose-100'
+                    : 'bg-[#153D32] border-[#24CFA4]/60 text-[#45EBBE]'
+                }`}
+              >
+                <span>{saveNotice}</span>
+                {noticeTone === 'error' && !patientName.trim() ? (
+                  <button
+                    type="button"
+                    onClick={focusPatientName}
+                    className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold whitespace-nowrap cursor-pointer"
+                  >
+                    নাম লিখুন
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setSaveNotice(null)}
+                    className="text-white/70 hover:text-white cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            )}
+
             {/* Action Buttons */}
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-2 no-print">
               <button
                 type="button"
                 onClick={handleSave}
-                className="flex-1 min-w-[130px] py-2.5 px-4 rounded-xl bg-[#24CFA4] hover:bg-[#1EC097] text-[#042A21] font-extrabold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                className="flex-1 min-w-[130px] py-2.5 px-4 rounded-xl bg-[#24CFA4] hover:bg-[#1EC097] text-[#042A21] font-extrabold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] transition-transform"
               >
                 <Save className="w-4 h-4" />
                 <span>সংরক্ষণ করুন</span>
@@ -1327,38 +1576,62 @@ export const SmartRxPadView: React.FC<SmartRxPadViewProps> = ({
               <button
                 type="button"
                 onClick={handlePrint}
-                className="flex-1 min-w-[130px] py-2.5 px-4 rounded-xl bg-[#153D32] hover:bg-[#1B4E40] border border-emerald-700/60 text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                className="flex-1 min-w-[130px] py-2.5 px-4 rounded-xl bg-[#153D32] hover:bg-[#1B4E40] border border-emerald-700/60 text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] transition-transform"
               >
                 <Printer className="w-4 h-4 text-[#45EBBE]" />
                 <span>প্রিন্ট ({settings.paperSize})</span>
               </button>
-              {onSendRxToPosCart && medicines.length > 0 && (
+              {onSendRxToPosCart && (
                 <button
                   type="button"
-                  onClick={() => onSendRxToPosCart(medicines, patientName, patientPhone)}
-                  className="py-2.5 px-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#042A21] font-extrabold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  onClick={() => {
+                    if (medicines.length === 0) {
+                      showNotice('POS বিলে পাঠাতে প্রথমে অন্তত ১টি ওষুধ যোগ করুন', 'error');
+                      return;
+                    }
+                    onSendRxToPosCart(medicines, patientName, patientPhone);
+                  }}
+                  className="py-2.5 px-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#042A21] font-extrabold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] transition-transform"
                 >
                   <ShoppingCart className="w-4 h-4" />
                   <span>POS বিলে পাঠান</span>
                 </button>
               )}
-              {waHref && (
+              {waHref ? (
                 <a
                   href={waHref}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="py-2.5 px-3.5 rounded-xl bg-[#25D366] hover:bg-[#1ebe5d] text-white font-bold text-xs inline-flex items-center justify-center gap-1.5"
+                  className="py-2.5 px-3.5 rounded-xl bg-[#25D366] hover:bg-[#1ebe5d] text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 active:scale-[0.98] transition-transform"
                 >
                   <MessageCircle className="w-4 h-4" />
                   <span>WhatsApp</span>
                 </a>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => showNotice('WhatsApp-এ পাঠাতে রোগীর মোবাইল নম্বর লিখুন', 'error')}
+                  className="py-2.5 px-3.5 rounded-xl bg-[#25D366]/80 hover:bg-[#25D366] text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] transition-transform"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  <span>WhatsApp</span>
+                </button>
               )}
+              <button
+                type="button"
+                onClick={handleCopyRxText}
+                className="py-2.5 px-3 rounded-xl bg-[#0E241E] hover:bg-[#153D32] border border-emerald-700/60 text-emerald-100 font-bold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] transition-transform"
+                title="প্রেসক্রিপশন টেক্সট কপি করুন"
+              >
+                {copiedWa ? <Check className="w-4 h-4 text-[#45EBBE]" /> : <Copy className="w-4 h-4 text-[#45EBBE]" />}
+                <span>{copiedWa ? 'কপি হয়েছে' : 'কপি'}</span>
+              </button>
             </div>
           </div>
 
           {/* Live A4/A5 Preview Column */}
           <div
-            className={`xl:col-span-6 overflow-x-auto ${
+            className={`xl:col-span-6 overflow-x-auto rx-print-column ${
               mobileShowPreview ? 'block' : 'hidden xl:block'
             }`}
           >
@@ -1376,7 +1649,7 @@ export const SmartRxPadView: React.FC<SmartRxPadViewProps> = ({
             </div>
             <div className="bg-[#0A1915] border border-emerald-800/50 rounded-2xl p-3 overflow-auto rx-print-outer">
               <div className="origin-top-left xl:scale-[0.72] 2xl:scale-[0.82] print:scale-100 rx-print-scale-wrap">
-                {renderPrintableSheet(true)}
+                {renderPrintableSheet(!showPrintModal)}
               </div>
             </div>
           </div>
@@ -1678,6 +1951,56 @@ export const SmartRxPadView: React.FC<SmartRxPadViewProps> = ({
           </button>
         </form>
       )}
+
+      {/* Portaled Print / PDF Preview Modal */}
+      {showPrintModal &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            id="printable-rx-modal"
+            className="fixed inset-0 z-[9995] bg-black/80 backdrop-blur-sm flex flex-col p-2 sm:p-4 overflow-y-auto"
+          >
+            <div className="no-print w-full max-w-4xl mx-auto mb-3 bg-[#112620] border border-emerald-700/60 rounded-2xl p-3 flex flex-wrap items-center justify-between gap-2 shadow-2xl sticky top-0 z-10">
+              <div className="text-xs sm:text-sm font-bold text-white flex items-center gap-2">
+                <Printer className="w-4 h-4 text-[#45EBBE]" />
+                <span>প্রেসক্রিপশন প্রিন্ট প্রিভিউ ({settings.paperSize})</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="px-4 py-2 rounded-xl bg-[#24CFA4] hover:bg-[#1EC097] text-[#042A21] font-extrabold text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Printer className="w-4 h-4" />
+                  <span>প্রিন্ট / PDF সেভ করুন</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCopyRxText}
+                  className="px-3 py-2 rounded-xl bg-[#0E241E] hover:bg-[#153D32] border border-emerald-700/70 text-emerald-100 font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  {copiedWa ? <Check className="w-3.5 h-3.5 text-[#45EBBE]" /> : <Copy className="w-3.5 h-3.5 text-[#45EBBE]" />}
+                  <span>{copiedWa ? 'কপি হয়েছে' : 'টেক্সট কপি'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowPrintModal(false)}
+                  className="px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                  <span>বন্ধ করুন</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 w-full overflow-auto pb-8 rx-print-outer">
+              <div className="rx-print-scale-wrap w-fit mx-auto">
+                {renderPrintableSheet(true)}
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 };
