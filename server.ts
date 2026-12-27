@@ -288,6 +288,8 @@ interface PersistentDbRecord {
   auditLogs?: any[];
   cashClosings?: any[];
   deliveryOrders?: any[];
+  appointments?: any[];
+  prescriptions?: any[];
 }
 
 function migrateLegacyPasswordsInRecord(record: PersistentDbRecord): { record: PersistentDbRecord; migrated: boolean } {
@@ -1159,7 +1161,6 @@ async function startServer() {
       stockTransfers: scopeRecordsByShop(mergeEntityArray([], rawState.stockTransfers, deletedSet), req.authUser),
       purchaseOrders: scopeRecordsByShop(mergeEntityArray([], rawState.purchaseOrders, deletedSet), req.authUser),
       attendance: scopeRecordsByShop(mergeEntityArray([], rawState.attendance, deletedSet), req.authUser),
-      appointments: scopeRecordsByShop(mergeEntityArray([], rawState.appointments, deletedSet), req.authUser),
       auditLogs: scopeRecordsByShop(
         Array.isArray(record.auditLogs) ? record.auditLogs.slice(0, 200) : (Array.isArray(rawState.auditLogs) ? rawState.auditLogs : []),
         req.authUser
@@ -1170,6 +1171,20 @@ async function startServer() {
       ),
       deliveryOrders: scopeRecordsByShop(
         Array.isArray(record.deliveryOrders) ? record.deliveryOrders.slice(0, 200) : (Array.isArray(rawState.deliveryOrders) ? rawState.deliveryOrders : []),
+        req.authUser
+      ),
+      appointments: scopeRecordsByShop(
+        mergeEntityArray(
+          Array.isArray(rawState.appointments) ? rawState.appointments : [],
+          Array.isArray(record.appointments) ? record.appointments.slice(0, 500) : [],
+          deletedSet
+        ),
+        req.authUser
+      ),
+      prescriptions: scopeRecordsByShop(
+        Array.isArray(record.prescriptions)
+          ? record.prescriptions.slice(0, 500)
+          : (Array.isArray(rawState.prescriptions) ? rawState.prescriptions : []),
         req.authUser
       ),
       cloudSession: null,
@@ -1204,6 +1219,8 @@ async function startServer() {
       const existingAuditLogs = Array.isArray(existingRecord?.auditLogs) ? existingRecord.auditLogs : [];
       const existingCashClosings = Array.isArray(existingRecord?.cashClosings) ? existingRecord.cashClosings : [];
       const existingDeliveryOrders = Array.isArray(existingRecord?.deliveryOrders) ? existingRecord.deliveryOrders : [];
+      const existingAppointments = Array.isArray(existingRecord?.appointments) ? existingRecord.appointments : [];
+      const existingPrescriptions = Array.isArray(existingRecord?.prescriptions) ? existingRecord.prescriptions : [];
       const nowMs = Date.now();
       const nextRevision = (existingRecord.serverRevision || 0) + 1;
 
@@ -1226,6 +1243,8 @@ async function startServer() {
       const mergedAuditLogs = mergeSimpleRecords(existingAuditLogs, incomingState.auditLogs, 'timestampMs').slice(0, 500);
       const mergedCashClosings = mergeSimpleRecords(existingCashClosings, incomingState.cashClosings, 'closedAtMs').slice(0, 120);
       const mergedDeliveryOrders = mergeSimpleRecords(existingDeliveryOrders, incomingState.deliveryOrders, 'updatedAtMs').slice(0, 250);
+      const mergedAppointments = mergeSimpleRecords(existingAppointments, incomingState.appointments, 'updatedAtMs').slice(0, 500);
+      const mergedPrescriptions = mergeSimpleRecords(existingPrescriptions, incomingState.prescriptions, 'updatedAtMs').slice(0, 500);
 
       if (mode === 'overwrite' || !existingRecord || !existingRecord.state) {
         const cleanDeleted: string[] = Array.isArray(incomingState.deletedIds)
@@ -1250,7 +1269,8 @@ async function startServer() {
           stockTransfers: mergeEntityArray([], incomingState.stockTransfers, deletedSet),
           purchaseOrders: mergeEntityArray([], incomingState.purchaseOrders, deletedSet),
           attendance: mergeEntityArray([], incomingState.attendance, deletedSet),
-          appointments: mergeEntityArray([], incomingState.appointments, deletedSet),
+          appointments: mergedAppointments.filter((a: any) => !deletedSet.has(a.id)),
+          prescriptions: mergedPrescriptions.filter((p: any) => !deletedSet.has(p.id)),
           auditLogs: mergedAuditLogs,
           cashClosings: mergedCashClosings,
           deliveryOrders: mergedDeliveryOrders,
@@ -1269,6 +1289,8 @@ async function startServer() {
           auditLogs: mergedAuditLogs,
           cashClosings: mergedCashClosings,
           deliveryOrders: mergedDeliveryOrders,
+          appointments: nextState.appointments,
+          prescriptions: nextState.prescriptions,
           state: nextState,
         };
         writePersistentDb(payload);
@@ -1349,7 +1371,16 @@ async function startServer() {
         stockTransfers: mergeEntityArray(serverState.stockTransfers, incomingState.stockTransfers, mergedDeletedSet),
         purchaseOrders: mergeEntityArray(serverState.purchaseOrders, incomingState.purchaseOrders, mergedDeletedSet),
         attendance: mergeEntityArray(serverState.attendance, incomingState.attendance, mergedDeletedSet),
-        appointments: mergeEntityArray(serverState.appointments, incomingState.appointments, mergedDeletedSet),
+        appointments: mergeSimpleRecords(
+          mergeEntityArray(serverState.appointments, incomingState.appointments, mergedDeletedSet),
+          mergedAppointments,
+          'updatedAtMs'
+        ).filter((a: any) => !mergedDeletedSet.has(a.id)).slice(0, 500),
+        prescriptions: mergeSimpleRecords(
+          mergeEntityArray(serverState.prescriptions, incomingState.prescriptions, mergedDeletedSet),
+          mergedPrescriptions,
+          'updatedAtMs'
+        ).filter((p: any) => !mergedDeletedSet.has(p.id)).slice(0, 500),
         auditLogs: mergedAuditLogs,
         cashClosings: mergedCashClosings,
         deliveryOrders: mergedDeliveryOrders,
@@ -1376,6 +1407,8 @@ async function startServer() {
         auditLogs: mergedAuditLogs,
         cashClosings: mergedCashClosings,
         deliveryOrders: mergedDeliveryOrders,
+        appointments: mergedState.appointments,
+        prescriptions: mergedState.prescriptions,
         state: mergedState,
       };
       writePersistentDb(payload);
@@ -1600,6 +1633,185 @@ async function startServer() {
       res.status(500).json({ ok: false, error: 'Failed to update delivery order' });
     }
   });
+
+  // Public live serial queue summary (no private patient contact data exposed)
+  app.get('/api/public-queue', (req, res) => {
+    try {
+      const targetDate = String(req.query.date || new Date().toISOString().slice(0, 10)).slice(0, 10);
+      const record: PersistentDbRecord = readPersistentDb() || {};
+      const list = Array.isArray(record.appointments)
+        ? record.appointments
+        : Array.isArray(record.state?.appointments)
+        ? record.state.appointments
+        : [];
+      const chambers: Array<{ chamber: string; label: string; address: string }> = [
+        { chamber: 'dental_care_1', label: 'ইকবাল ডেন্টাল কেয়ার-১', address: 'নতুনহাট, চন্দ্রগঞ্জ, লক্ষ্মীপুর' },
+        { chamber: 'dental_care_2', label: 'ইকবাল ডেন্টাল কেয়ার-২', address: 'ওদারহাট, নোয়াখালী' },
+        { chamber: 'iqbal_pharmacy', label: 'ইকবাল ফার্মেসী কনসালটেশন', address: 'চন্দ্রগঞ্জ, লক্ষ্মীপুর' },
+      ];
+      const summaries = chambers.map((meta) => {
+        const todays = list.filter(
+          (a: any) => a && a.chamber === meta.chamber && a.dateStr === targetDate && a.status !== 'cancelled'
+        );
+        const inConsultation = todays
+          .filter((a: any) => a.status === 'in_consultation')
+          .sort((a: any, b: any) => Number(a.serialNo || 0) - Number(b.serialNo || 0));
+        const completed = todays.filter((a: any) => a.status === 'completed');
+        const waiting = todays.filter((a: any) => a.status === 'waiting');
+        const telehealthCount = todays.filter((a: any) => a.visitType === 'telehealth').length;
+        const lastCompletedSerial = completed.reduce((mx: number, a: any) => Math.max(mx, Number(a.serialNo || 0)), 0);
+        const runningSerial =
+          inConsultation.length > 0 ? Number(inConsultation[0].serialNo || 0) : lastCompletedSerial;
+        const lastSerial = todays.reduce((mx: number, a: any) => Math.max(mx, Number(a.serialNo || 0)), 0);
+        return {
+          ...meta,
+          runningSerial,
+          lastSerial,
+          waitingCount: waiting.length,
+          completedCount: completed.length,
+          telehealthCount,
+          dateStr: targetDate,
+        };
+      });
+      res.json({ ok: true, dateStr: targetDate, summaries, updatedAtMs: record.updatedAtMs || Date.now() });
+    } catch (err) {
+      console.error('Error in GET /api/public-queue:', err);
+      res.status(500).json({ ok: false, error: 'Failed to load queue summary' });
+    }
+  });
+
+  // Public online serial & telehealth booking (rate-limited, strict sanitization)
+  app.post('/api/public-appointments', deliveryOrderRateLimiter, (req, res) => {
+    try {
+      const body = req.body || {};
+      const patientName = String(body.patientName || '').trim().slice(0, 120);
+      const patientPhone = String(body.patientPhone || '').trim().slice(0, 30);
+      const patientAge = String(body.patientAge || '').trim().slice(0, 30);
+      const complaint = String(body.complaint || '').trim().slice(0, 400);
+      const rawChamber = String(body.chamber || 'dental_care_1');
+      const chamber = ['dental_care_1', 'dental_care_2', 'iqbal_pharmacy'].includes(rawChamber)
+        ? rawChamber
+        : 'dental_care_1';
+      const dateStr = /^\d{4}-\d{2}-\d{2}$/.test(String(body.dateStr || ''))
+        ? String(body.dateStr)
+        : new Date().toISOString().slice(0, 10);
+      const visitType = body.visitType === 'telehealth' ? 'telehealth' : 'chamber';
+      const telehealthMethod =
+        visitType === 'telehealth' && ['whatsapp', 'google_meet', 'zoom'].includes(body.telehealthMethod)
+          ? body.telehealthMethod
+          : visitType === 'telehealth'
+          ? 'whatsapp'
+          : undefined;
+      const timeSlot = String(body.timeSlot || '').trim().slice(0, 60) || undefined;
+      const paymentMethod = ['cash', 'bkash', 'nagad'].includes(body.paymentMethod)
+        ? body.paymentMethod
+        : visitType === 'telehealth'
+        ? 'bkash'
+        : 'cash';
+      const paymentTxId = String(body.paymentTxId || '').trim().slice(0, 64) || undefined;
+      const feeBdt = Number.isFinite(Number(body.feeBdt)) && Number(body.feeBdt) >= 0 ? Number(body.feeBdt) : undefined;
+
+      if (!patientName || !patientPhone) {
+        res.status(400).json({ ok: false, error: 'রোগীর নাম ও মোবাইল নম্বর আবশ্যক!' });
+        return;
+      }
+
+      const nowMs = Date.now();
+      const record: PersistentDbRecord = readPersistentDb() || { updatedAtMs: nowMs, state: {} };
+      const existingList = Array.isArray(record.appointments)
+        ? [...record.appointments]
+        : Array.isArray(record.state?.appointments)
+        ? [...record.state.appointments]
+        : [];
+      const maxSerial = existingList
+        .filter((a: any) => a && a.chamber === chamber && a.dateStr === dateStr)
+        .reduce((mx: number, a: any) => Math.max(mx, Number(a.serialNo || 0)), 0);
+      const entry = {
+        id: `appt_${nowMs}_${crypto.randomUUID().slice(0, 6)}`,
+        shopId: String(body.shopId || 'shop_iqbal_pharmacy').slice(0, 128),
+        serialNo: maxSerial + 1,
+        dateStr,
+        chamber,
+        patientName,
+        patientPhone,
+        patientAge: patientAge || undefined,
+        complaint: complaint || undefined,
+        status: 'waiting',
+        visitType,
+        telehealthMethod,
+        timeSlot,
+        paymentMethod,
+        paymentTxId,
+        paymentVerified: false,
+        feeBdt,
+        source: 'online',
+        createdAtMs: nowMs,
+        updatedAtMs: nowMs,
+      };
+      const updated = [entry, ...existingList].slice(0, 500);
+      record.appointments = updated;
+      if (record.state && typeof record.state === 'object') {
+        record.state = { ...record.state, appointments: updated };
+      }
+      record.updatedAtMs = nowMs;
+      writePersistentDb(record);
+      res.status(201).json({ ok: true, appointment: entry });
+    } catch (err) {
+      console.error('Error in POST /api/public-appointments:', err);
+      res.status(500).json({ ok: false, error: 'সিরিয়াল বুকিং সম্পন্ন করা যায়নি' });
+    }
+  });
+
+  app.get('/api/appointments', requireServerAuth, (req: AuthedRequest, res) => {
+    const record: PersistentDbRecord = readPersistentDb() || {};
+    const list = Array.isArray(record.appointments)
+      ? record.appointments
+      : Array.isArray(record.state?.appointments)
+      ? record.state.appointments
+      : [];
+    res.json({ ok: true, appointments: scopeRecordsByShop(list, req.authUser) });
+  });
+
+  app.patch('/api/appointments/:id', requireServerAuth, (req: AuthedRequest, res) => {
+    try {
+      const id = req.params.id;
+      const body = req.body || {};
+      const validStatuses = ['waiting', 'in_consultation', 'completed', 'cancelled'];
+      if (body.status && !validStatuses.includes(body.status)) {
+        res.status(400).json({ ok: false, error: 'Invalid status' });
+        return;
+      }
+      const record: PersistentDbRecord = readPersistentDb() || {};
+      const list = Array.isArray(record.appointments)
+        ? [...record.appointments]
+        : Array.isArray(record.state?.appointments)
+        ? [...record.state.appointments]
+        : [];
+      const idx = list.findIndex((a: any) => a && a.id === id);
+      if (idx < 0) {
+        res.status(404).json({ ok: false, error: 'সিরিয়াল পাওয়া যায়নি' });
+        return;
+      }
+      list[idx] = {
+        ...list[idx],
+        ...(body.status ? { status: body.status } : {}),
+        ...(typeof body.paymentVerified === 'boolean' ? { paymentVerified: body.paymentVerified } : {}),
+        ...(typeof body.meetingLink === 'string' ? { meetingLink: body.meetingLink.slice(0, 300) } : {}),
+        updatedAtMs: Date.now(),
+      };
+      record.appointments = list;
+      if (record.state && typeof record.state === 'object') {
+        record.state = { ...record.state, appointments: list };
+      }
+      record.updatedAtMs = Date.now();
+      writePersistentDb(record);
+      res.json({ ok: true, appointment: list[idx], appointments: list });
+    } catch (err) {
+      console.error('Error in PATCH /api/appointments/:id:', err);
+      res.status(500).json({ ok: false, error: 'Failed to update appointment' });
+    }
+  });
+
 
   app.post('/api/scan-medicine-box', requireServerAuth, aiRateLimiter, async (req: AuthedRequest, res) => {
     try {

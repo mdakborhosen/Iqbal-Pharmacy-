@@ -1,4 +1,5 @@
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Activity,
   BookOpen,
@@ -6,12 +7,16 @@ import {
   CalendarClock,
   Check,
   CheckCircle2,
+  Copy,
   CreditCard,
   Download,
   Edit3,
   ExternalLink,
+  Eye,
+  FilePlus2,
   FileText,
   HeartPulse,
+  ImagePlus,
   MessageCircle,
   Plus,
   RotateCcw,
@@ -20,6 +25,7 @@ import {
   Stethoscope,
   Trash2,
   UserPlus,
+  Video,
   Wallet,
   X,
 } from 'lucide-react';
@@ -38,8 +44,10 @@ import {
   compareTransactionsByDate,
   Customer,
   DentalClinicalRecord,
+  DigitalPrescription,
   getDueTransactionKind,
   InvoiceSealType,
+  PatientTestReport,
   StaffMember,
   SupplierPharmacy,
   Transaction,
@@ -52,6 +60,7 @@ import {
 } from '../utils/dueReconciliation';
 import { exportCustomerDueCsv, exportSupplierDueCsv } from '../utils/exportReports';
 import { extractPatientVitalsHistory } from '../utils/pharmacyIntelligence';
+import { buildTelehealthMeetLink, CHAMBER_META, computeQueueSummaries } from '../utils/rxPadHelpers';
 import { generateSafeId } from '../utils/safeId';
 import {
   findMatchingSupplierPharmacy,
@@ -80,6 +89,7 @@ interface CustomerLedgerViewProps {
       chronicConditions?: string[];
       nextFollowUpDate?: string;
       dentalRecords?: DentalClinicalRecord[];
+      testReports?: PatientTestReport[];
     },
     existingId?: string
   ) => Promise<void>;
@@ -108,13 +118,25 @@ interface CustomerLedgerViewProps {
   onOpenInvoicePreview?: (tx: Transaction) => void;
   onDeleteTransaction: (tx: Transaction) => Promise<void>;
   onNavigate?: (
-    section: 'dashboard' | 'pos_accounts' | 'inventory' | 'customer_ledger' | 'compare' | 'staff_shop' | 'public_portal',
+    section: 'dashboard' | 'pos_accounts' | 'inventory' | 'customer_ledger' | 'compare' | 'staff_shop' | 'rx_pad' | 'public_portal',
     subTab?: string,
     scrollTargetId?: string
   ) => void;
   appointments?: ClinicalAppointment[];
+  prescriptions?: DigitalPrescription[];
   onSaveAppointment?: (appt: Omit<ClinicalAppointment, 'id' | 'createdAtMs'>) => Promise<void> | void;
   onUpdateAppointmentStatus?: (id: string, status: ClinicalAppointment['status']) => Promise<void> | void;
+  onToggleAppointmentPaymentVerified?: (id: string, verified: boolean) => Promise<void> | void;
+  onOpenRxPadForPatient?: (params: {
+    customerId?: string;
+    name: string;
+    phone?: string;
+    age?: string;
+    allergies?: string;
+    complaint?: string;
+    chamber?: InvoiceSealType;
+    repeatPrescription?: DigitalPrescription;
+  }) => void;
   initialTab?: 'customer' | 'supplier' | 'appointments';
   initialSupplierKey?: string;
 }
@@ -136,8 +158,11 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
   onDeleteTransaction,
   onNavigate,
   appointments = [],
+  prescriptions = [],
   onSaveAppointment,
   onUpdateAppointmentStatus,
+  onToggleAppointmentPaymentVerified,
+  onOpenRxPadForPatient,
   initialTab,
   initialSupplierKey,
 }) => {
@@ -185,7 +210,19 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
   const [apptPhone, setApptPhone] = useState('');
   const [apptAge, setApptAge] = useState('');
   const [apptComplaint, setApptComplaint] = useState('');
+  const [apptVisitType, setApptVisitType] = useState<'chamber' | 'telehealth'>('chamber');
+  const [apptTimeSlot, setApptTimeSlot] = useState('');
+  const [apptFilterType, setApptFilterType] = useState<'all' | 'chamber' | 'telehealth'>('all');
   const [savingAppt, setSavingAppt] = useState(false);
+
+  // Patient Test Report Archive states
+  const [showReportForm, setShowReportForm] = useState(false);
+  const [reportTitle, setReportTitle] = useState('');
+  const [reportCategory, setReportCategory] = useState<PatientTestReport['category']>('xray');
+  const [reportNotes, setReportNotes] = useState('');
+  const [reportImageDataUrl, setReportImageDataUrl] = useState('');
+  const [savingReport, setSavingReport] = useState(false);
+  const [previewReport, setPreviewReport] = useState<PatientTestReport | null>(null);
 
   // Collect Due Payment states
   const [collectAmountStr, setCollectAmountStr] = useState('');
@@ -416,6 +453,7 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
           chronicConditions,
           nextFollowUpDate: custFollowUpDate.trim() || undefined,
           dentalRecords: editingCustomer?.dentalRecords,
+          testReports: editingCustomer?.testReports,
         },
         editingCustomer?.id
       );
@@ -459,6 +497,7 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
           chronicConditions: activeCustomer.chronicConditions,
           nextFollowUpDate: dentalNextVisit.trim() || activeCustomer.nextFollowUpDate,
           dentalRecords: nextRecords,
+          testReports: activeCustomer.testReports,
         },
         activeCustomer.id
       );
@@ -474,15 +513,139 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
     }
   };
 
+  const handleReportFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const maxDim = 1200;
+        const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+        const w = Math.max(1, Math.round((img.width || 1) * scale));
+        const h = Math.max(1, Math.round((img.height || 1) * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        ctx.drawImage(img, 0, 0, w, h);
+        setReportImageDataUrl(canvas.toDataURL('image/jpeg', 0.78));
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleSaveReportRecord = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeCustomer || !reportTitle.trim() || !reportImageDataUrl) return;
+    setSavingReport(true);
+    try {
+      const newReport: PatientTestReport = {
+        id: generateSafeId('rpt'),
+        dateStr: new Date().toISOString().slice(0, 10),
+        title: reportTitle.trim(),
+        category: reportCategory,
+        imageDataUrl: reportImageDataUrl,
+        notes: reportNotes.trim() || undefined,
+        createdAtMs: Date.now(),
+      };
+      const nextReports = [newReport, ...(activeCustomer.testReports || [])];
+      await onSaveCustomer(
+        {
+          name: activeCustomer.name,
+          phone: activeCustomer.phone,
+          address: activeCustomer.address,
+          totalPurchased: activeCustomer.totalPurchased,
+          totalPaid: activeCustomer.totalPaid,
+          totalDue: activeCustomer.totalDue,
+          creditLimit: activeCustomer.creditLimit,
+          loyaltyPoints: activeCustomer.loyaltyPoints,
+          pricingTier: activeCustomer.pricingTier,
+          allergies: activeCustomer.allergies,
+          chronicConditions: activeCustomer.chronicConditions,
+          nextFollowUpDate: activeCustomer.nextFollowUpDate,
+          dentalRecords: activeCustomer.dentalRecords,
+          testReports: nextReports,
+        },
+        activeCustomer.id
+      );
+      setReportTitle('');
+      setReportNotes('');
+      setReportImageDataUrl('');
+      setShowReportForm(false);
+    } finally {
+      setSavingReport(false);
+    }
+  };
+
+  const handleDeleteReportRecord = async (reportId: string) => {
+    if (!activeCustomer) return;
+    const nextReports = (activeCustomer.testReports || []).filter((r) => r.id !== reportId);
+    await onSaveCustomer(
+      {
+        name: activeCustomer.name,
+        phone: activeCustomer.phone,
+        address: activeCustomer.address,
+        totalPurchased: activeCustomer.totalPurchased,
+        totalPaid: activeCustomer.totalPaid,
+        totalDue: activeCustomer.totalDue,
+        creditLimit: activeCustomer.creditLimit,
+        loyaltyPoints: activeCustomer.loyaltyPoints,
+        pricingTier: activeCustomer.pricingTier,
+        allergies: activeCustomer.allergies,
+        chronicConditions: activeCustomer.chronicConditions,
+        nextFollowUpDate: activeCustomer.nextFollowUpDate,
+        dentalRecords: activeCustomer.dentalRecords,
+        testReports: nextReports,
+      },
+      activeCustomer.id
+    );
+  };
+
+  const activeCustomerPrescriptions = useMemo(() => {
+    if (!activeCustomer) return [];
+    const custDigits = (activeCustomer.phone || '').replace(/[^0-9]/g, '').slice(-10);
+    return prescriptions
+      .filter((p) => {
+        if (p.customerId && p.customerId === activeCustomer.id) return true;
+        if (custDigits && (p.patientPhone || '').replace(/[^0-9]/g, '').slice(-10) === custDigits) return true;
+        return false;
+      })
+      .sort((a, b) => b.updatedAtMs - a.updatedAtMs);
+  }, [activeCustomer, prescriptions]);
+
+  const queueSummaries = useMemo(() => computeQueueSummaries(appointments), [appointments]);
+
+  const filteredAppointments = useMemo(() => {
+    if (apptFilterType === 'all') return appointments;
+    return appointments.filter((a) => (a.visitType || 'chamber') === apptFilterType);
+  }, [appointments, apptFilterType]);
+
+  const handleCallNextSerial = (chamber: InvoiceSealType) => {
+    if (!onUpdateAppointmentStatus) return;
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const todays = appointments
+      .filter((a) => a.chamber === chamber && a.dateStr === todayStr)
+      .sort((a, b) => a.serialNo - b.serialNo);
+    const currentIn = todays.find((a) => a.status === 'in_consultation');
+    const nextWaiting = todays.find((a) => a.status === 'waiting');
+    if (currentIn) onUpdateAppointmentStatus(currentIn.id, 'completed');
+    if (nextWaiting) onUpdateAppointmentStatus(nextWaiting.id, 'in_consultation');
+  };
+
   const handleCreateAppointmentSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!onSaveAppointment || !apptName.trim() || !apptPhone.trim()) return;
     setSavingAppt(true);
     try {
       const todayStr = new Date().toISOString().slice(0, 10);
-      const todayCount = appointments.filter((a) => a.dateStr === todayStr).length;
+      const maxSerial = appointments
+        .filter((a) => a.dateStr === todayStr && a.chamber === apptChamber)
+        .reduce((mx, a) => Math.max(mx, a.serialNo), 0);
       await onSaveAppointment({
-        serialNo: todayCount + 1,
+        serialNo: maxSerial + 1,
         dateStr: todayStr,
         chamber: apptChamber,
         patientName: apptName.trim(),
@@ -490,11 +653,16 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
         patientAge: apptAge.trim() || undefined,
         complaint: apptComplaint.trim() || undefined,
         status: 'waiting',
+        visitType: apptVisitType,
+        telehealthMethod: apptVisitType === 'telehealth' ? 'whatsapp' : undefined,
+        timeSlot: apptTimeSlot.trim() || undefined,
+        source: 'staff',
       });
       setApptName('');
       setApptPhone('');
       setApptAge('');
       setApptComplaint('');
+      setApptTimeSlot('');
     } finally {
       setSavingAppt(false);
     }
@@ -672,19 +840,80 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
       </div>
 
       {ledgerTab === 'appointments' ? (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <div className="space-y-4">
+          {/* Live Running Serial Board */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {queueSummaries.map((q) => (
+              <div
+                key={q.chamber}
+                className="bg-[#112620] border border-emerald-800/50 rounded-2xl p-4 flex items-center justify-between gap-3"
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-white truncate">{CHAMBER_META[q.chamber].shortLabel}</div>
+                  <div className="text-[11px] text-emerald-200/70 font-mono">
+                    অপেক্ষমান: {q.waitingCount} · সম্পন্ন: {q.completedCount}
+                    {q.telehealthCount > 0 ? ` · অনলাইন: ${q.telehealthCount}` : ''}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <div className="text-right">
+                    <div className="text-[10px] text-emerald-300/70">চলমান</div>
+                    <div className="text-xl font-black font-mono tabular-nums text-[#45EBBE] leading-none">
+                      #{q.runningSerial}
+                    </div>
+                  </div>
+                  {onUpdateAppointmentStatus && q.waitingCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => handleCallNextSerial(q.chamber)}
+                      className="px-2.5 py-2 rounded-xl bg-[#24CFA4] hover:bg-[#1EC097] text-[#042A21] text-[11px] font-extrabold whitespace-nowrap cursor-pointer"
+                    >
+                      পরবর্তী
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* New Appointment Form */}
           <div className="lg:col-span-5 bg-[#112620] border border-emerald-800/50 rounded-2xl p-5 space-y-4">
             <div>
               <h2 className="text-base font-bold text-white flex items-center gap-2">
                 <CalendarClock className="w-4 h-4 text-[#45EBBE]" />
-                নতুন রোগীর ক্লিনিক / ডেন্টাল সিরিয়াল
+                নতুন রোগীর ক্লিনিক / টেলিহেলথ সিরিয়াল
               </h2>
               <p className="text-xs text-emerald-200/70 mt-0.5">
-                চেম্বার ভিত্তিক রোগীর সিরিয়াল ও সাক্ষাৎ কিউ পরিচালনা করুন
+                চেম্বার ভিত্তিক রোগীর সিরিয়াল ও অনলাইন ভিডিও কনসালটেশন পরিচালনা করুন
               </p>
             </div>
             <form onSubmit={handleCreateAppointmentSubmit} className="space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setApptVisitType('chamber')}
+                  className={`py-2 rounded-xl font-bold border cursor-pointer ${
+                    apptVisitType === 'chamber'
+                      ? 'bg-[#24CFA4] text-[#042A21] border-[#24CFA4]'
+                      : 'bg-[#0A1915] text-emerald-200 border-emerald-800/70'
+                  }`}
+                >
+                  চেম্বার ভিজিট
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setApptVisitType('telehealth')}
+                  className={`py-2 rounded-xl font-bold border inline-flex items-center justify-center gap-1 cursor-pointer ${
+                    apptVisitType === 'telehealth'
+                      ? 'bg-sky-500 text-white border-sky-400'
+                      : 'bg-[#0A1915] text-emerald-200 border-emerald-800/70'
+                  }`}
+                >
+                  <Video className="w-3.5 h-3.5" />
+                  <span>টেলিহেলথ (অনলাইন)</span>
+                </button>
+              </div>
               <div>
                 <label className="block font-semibold text-emerald-200/80 mb-1">চেম্বার নির্বাচন *</label>
                 <select
@@ -731,15 +960,27 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
                   />
                 </div>
               </div>
-              <div>
-                <label className="block font-semibold text-emerald-200/80 mb-1">সমস্যা / বিবরণ</label>
-                <input
-                  type="text"
-                  value={apptComplaint}
-                  onChange={(e) => setApptComplaint(e.target.value)}
-                  placeholder="যেমন: দাঁতে ব্যথা, স্কেলিং, চেকআপ"
-                  className="w-full px-3 py-2 bg-[#0A1915] border border-emerald-800/70 text-white rounded-xl focus:border-[#24CFA4] focus:outline-none"
-                />
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block font-semibold text-emerald-200/80 mb-1">সমস্যা / বিবরণ</label>
+                  <input
+                    type="text"
+                    value={apptComplaint}
+                    onChange={(e) => setApptComplaint(e.target.value)}
+                    placeholder="দাঁতে ব্যথা, স্কেলিং..."
+                    className="w-full px-3 py-2 bg-[#0A1915] border border-emerald-800/70 text-white rounded-xl focus:border-[#24CFA4] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-emerald-200/80 mb-1">সময় স্লট</label>
+                  <input
+                    type="text"
+                    value={apptTimeSlot}
+                    onChange={(e) => setApptTimeSlot(e.target.value)}
+                    placeholder="যেমন: বিকাল ৫টা"
+                    className="w-full px-3 py-2 bg-[#0A1915] border border-emerald-800/70 text-white rounded-xl focus:border-[#24CFA4] focus:outline-none"
+                  />
+                </div>
               </div>
               <button
                 type="submit"
@@ -754,16 +995,38 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
 
           {/* Appointment Queue List */}
           <div className="lg:col-span-7 bg-[#112620] border border-emerald-800/50 rounded-2xl overflow-hidden">
-            <div className="p-4 border-b border-emerald-800/50 bg-[#0E241E] flex items-center justify-between">
-              <h3 className="text-sm font-bold text-white">আজকের ও চলমান সিরিয়াল তালিকা ({appointments.length}টি)</h3>
+            <div className="p-4 border-b border-emerald-800/50 bg-[#0E241E] flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-white">আজকের ও চলমান সিরিয়াল তালিকা ({filteredAppointments.length}টি)</h3>
+              <div className="inline-flex rounded-lg bg-[#0A1915] border border-emerald-800/60 p-0.5 text-[11px]">
+                {(
+                  [
+                    { id: 'all', label: 'সকল' },
+                    { id: 'chamber', label: 'চেম্বার' },
+                    { id: 'telehealth', label: 'টেলিহেলথ' },
+                  ] as const
+                ).map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setApptFilterType(f.id)}
+                    className={`px-2.5 py-1 rounded-md font-bold cursor-pointer ${
+                      apptFilterType === f.id
+                        ? 'bg-[#24CFA4] text-[#042A21]'
+                        : 'text-emerald-200/75 hover:text-white'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
             </div>
-            <div className="divide-y divide-emerald-800/40 max-h-[520px] overflow-y-auto">
-              {appointments.length === 0 ? (
+            <div className="divide-y divide-emerald-800/40 max-h-[560px] overflow-y-auto">
+              {filteredAppointments.length === 0 ? (
                 <div className="py-12 text-center text-xs text-emerald-200/60">
                   এখনো কোনো ক্লিনিক সিরিয়াল নেওয়া হয়নি।
                 </div>
               ) : (
-                appointments.map((appt) => (
+                filteredAppointments.map((appt) => (
                   <div key={appt.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div className="space-y-1">
                       <div className="flex items-center gap-2 flex-wrap">
@@ -775,29 +1038,91 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
                           <span className="text-xs text-emerald-200/70">({appt.patientAge})</span>
                         )}
                         <span className="px-2 py-0.5 rounded bg-[#0A1915] border border-emerald-800/60 text-[10px] text-[#45EBBE]">
-                          {appt.chamber === 'dental_care_1'
-                            ? 'ডেন্টাল কেয়ার-১'
-                            : appt.chamber === 'dental_care_2'
-                            ? 'ডেন্টাল কেয়ার-২'
-                            : 'ফার্মেসী চেম্বার'}
+                          {CHAMBER_META[appt.chamber].shortLabel}
                         </span>
+                        {appt.visitType === 'telehealth' && (
+                          <span className="px-2 py-0.5 rounded bg-sky-950/80 border border-sky-700/60 text-[10px] font-bold text-sky-200 inline-flex items-center gap-1">
+                            <Video className="w-3 h-3" />
+                            <span>টেলিহেলথ</span>
+                          </span>
+                        )}
+                        {appt.source === 'online' && (
+                          <span className="px-1.5 py-0.5 rounded bg-emerald-950 border border-emerald-700/60 text-[10px] font-bold text-emerald-300">
+                            অনলাইন বুকিং
+                          </span>
+                        )}
                       </div>
                       <div className="text-xs font-mono text-emerald-200/75">
                         {appt.patientPhone} · {appt.dateStr}
+                        {appt.timeSlot ? ` · ${appt.timeSlot}` : ''}
                         {appt.complaint ? ` · ${appt.complaint}` : ''}
                       </div>
+                      {appt.paymentTxId && (
+                        <div className="flex items-center gap-2 text-[11px] flex-wrap">
+                          <span className="font-mono text-amber-300">
+                            {appt.paymentMethod?.toUpperCase() || 'BKASH'} TxID: {appt.paymentTxId}
+                          </span>
+                          {onToggleAppointmentPaymentVerified && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onToggleAppointmentPaymentVerified(appt.id, !appt.paymentVerified)
+                              }
+                              className={`px-2 py-0.5 rounded font-bold cursor-pointer border ${
+                                appt.paymentVerified
+                                  ? 'bg-emerald-900/80 border-emerald-500 text-emerald-200'
+                                  : 'bg-amber-950/70 border-amber-600/60 text-amber-200'
+                              }`}
+                            >
+                              {appt.paymentVerified ? '✓ পেমেন্ট নিশ্চিত' : 'ভেরিফাই করুন'}
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                      {onOpenRxPadForPatient && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onOpenRxPadForPatient({
+                              name: appt.patientName,
+                              phone: appt.patientPhone,
+                              age: appt.patientAge,
+                              complaint: appt.complaint,
+                              chamber: appt.chamber,
+                            })
+                          }
+                          className="px-2 py-1 rounded-lg bg-[#153D32] hover:bg-[#1B4E40] border border-emerald-700/60 text-[#45EBBE] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <FilePlus2 className="w-3 h-3" />
+                          <span>Rx লিখুন</span>
+                        </button>
+                      )}
+                      {appt.visitType === 'telehealth' && (
+                        <a
+                          href={
+                            appt.meetingLink ||
+                            buildTelehealthMeetLink(
+                              appt.telehealthMethod,
+                              appt.patientPhone,
+                              appt.patientName,
+                              appt.serialNo
+                            )
+                          }
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="px-2 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold inline-flex items-center gap-1"
+                        >
+                          <Video className="w-3 h-3" />
+                          <span>কল শুরু</span>
+                        </a>
+                      )}
                       {(() => {
                         const apptDigits = formatWhatsAppPhoneDigits(appt.patientPhone);
                         if (!apptDigits) return null;
-                        const chamberLabel =
-                          appt.chamber === 'dental_care_1'
-                            ? 'ইকবাল ডেন্টাল কেয়ার-১'
-                            : appt.chamber === 'dental_care_2'
-                            ? 'ইকবাল ডেন্টাল কেয়ার-২'
-                            : shopName;
+                        const chamberLabel = CHAMBER_META[appt.chamber].label || shopName;
                         const apptMsg = `আসসালামু আলাইকুম ${appt.patientName}, *${chamberLabel}*-এ আপনার সিরিয়াল নং #${appt.serialNo} (${appt.dateStr}) নিশ্চিত রয়েছে।`;
                         return (
                           <a
@@ -848,6 +1173,7 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
                 ))
               )}
             </div>
+          </div>
           </div>
         </div>
       ) : ledgerTab === 'supplier' ? (
@@ -1867,6 +2193,174 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
                         </div>
                       )}
                     </div>
+
+                    {/* Prescription & Test Report Archive */}
+                    <div className="bg-[#112620] border border-emerald-800/50 rounded-xl p-3 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-xs font-bold text-white flex items-center gap-1.5">
+                          <FileText className="w-4 h-4 text-[#45EBBE]" />
+                          প্রেসক্রিপশন ও টেস্ট রিপোর্ট আর্কাইভ ({activeCustomerPrescriptions.length} Rx · {(activeCustomer.testReports || []).length} রিপোর্ট)
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {onOpenRxPadForPatient && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onOpenRxPadForPatient({
+                                  customerId: activeCustomer.id,
+                                  name: activeCustomer.name,
+                                  phone: activeCustomer.phone,
+                                  allergies: (activeCustomer.allergies || []).join(', '),
+                                })
+                              }
+                              className="px-2.5 py-1 bg-[#24CFA4] hover:bg-[#1EC097] text-[#042A21] rounded-lg text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <FilePlus2 className="w-3 h-3" />
+                              <span>নতুন Rx লিখুন</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setShowReportForm((p) => !p)}
+                            className="px-2.5 py-1 bg-[#153D32] hover:bg-[#1B4E40] text-[#45EBBE] border border-emerald-700/60 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <ImagePlus className="w-3 h-3" />
+                            <span>{showReportForm ? 'বন্ধ করুন' : '+ এক্স-রে / রিপোর্ট'}</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      {showReportForm && (
+                        <form onSubmit={handleSaveReportRecord} className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-emerald-800/40 text-xs">
+                          <input
+                            type="text"
+                            required
+                            value={reportTitle}
+                            onChange={(e) => setReportTitle(e.target.value)}
+                            placeholder="রিপোর্টের নাম * (যেমন: IOPA X-Ray #16, CBC)"
+                            className="px-2.5 py-1.5 bg-[#0A1915] border border-emerald-800/70 rounded-lg text-white focus:border-[#24CFA4] focus:outline-none"
+                          />
+                          <select
+                            value={reportCategory}
+                            onChange={(e) => setReportCategory(e.target.value as PatientTestReport['category'])}
+                            className="px-2.5 py-1.5 bg-[#0A1915] border border-emerald-800/70 rounded-lg text-white focus:border-[#24CFA4] focus:outline-none"
+                          >
+                            <option value="xray">এক্স-রে (X-Ray)</option>
+                            <option value="dental_opg">ডেন্টাল OPG / IOPA</option>
+                            <option value="blood_test">ব্লাড টেস্ট / ল্যাব রিপোর্ট</option>
+                            <option value="prescription_scan">পুরনো প্রেসক্রিপশন</option>
+                            <option value="other">অন্যান্য</option>
+                          </select>
+                          <input
+                            type="text"
+                            value={reportNotes}
+                            onChange={(e) => setReportNotes(e.target.value)}
+                            placeholder="নোট (ঐচ্ছিক)"
+                            className="px-2.5 py-1.5 bg-[#0A1915] border border-emerald-800/70 rounded-lg text-white focus:border-[#24CFA4] focus:outline-none"
+                          />
+                          <label className="px-2.5 py-1.5 bg-[#0A1915] border border-dashed border-emerald-700/70 rounded-lg text-[#45EBBE] font-semibold flex items-center justify-center gap-1.5 cursor-pointer">
+                            <ImagePlus className="w-3.5 h-3.5" />
+                            <span>{reportImageDataUrl ? 'ছবি সংযুক্ত হয়েছে ✓' : 'ছবি নির্বাচন করুন *'}</span>
+                            <input type="file" accept="image/*" onChange={handleReportFileChange} className="hidden" />
+                          </label>
+                          <div className="sm:col-span-2 flex justify-end">
+                            <button
+                              type="submit"
+                              disabled={savingReport || !reportImageDataUrl}
+                              className="px-4 py-1.5 bg-[#24CFA4] hover:bg-[#1EC097] text-[#042A21] font-extrabold rounded-lg cursor-pointer disabled:opacity-50"
+                            >
+                              {savingReport ? 'সংরক্ষণ হচ্ছে...' : 'রিপোর্ট সেভ করুন'}
+                            </button>
+                          </div>
+                        </form>
+                      )}
+
+                      {activeCustomerPrescriptions.length > 0 && (
+                        <div className="space-y-1.5">
+                          <div className="text-[11px] font-bold text-emerald-300/80">পূর্ববর্তী ডিজিটাল প্রেসক্রিপশন</div>
+                          {activeCustomerPrescriptions.slice(0, 6).map((rx) => (
+                            <div
+                              key={rx.id}
+                              className="p-2 rounded-lg bg-[#0A1915] border border-emerald-800/50 flex items-center justify-between gap-2 text-xs"
+                            >
+                              <div className="min-w-0">
+                                <div className="font-bold text-white truncate">
+                                  <span className="font-mono text-[#45EBBE] mr-1.5">{rx.rxNo}</span>
+                                  {rx.diagnosis || 'প্রেসক্রিপশন'}
+                                </div>
+                                <div className="text-[11px] text-emerald-200/65 font-mono">
+                                  {rx.dateStr} · {rx.medicines.length}টি ওষুধ
+                                </div>
+                              </div>
+                              {onOpenRxPadForPatient && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    onOpenRxPadForPatient({
+                                      customerId: activeCustomer.id,
+                                      name: activeCustomer.name,
+                                      phone: activeCustomer.phone,
+                                      repeatPrescription: rx,
+                                    })
+                                  }
+                                  className="px-2 py-1 rounded-lg bg-[#153D32] hover:bg-[#1B4E40] text-[#45EBBE] text-[10.5px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                                >
+                                  <Copy className="w-3 h-3" />
+                                  <span>Repeat Rx</span>
+                                </button>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {(activeCustomer.testReports || []).length > 0 && (
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                          {(activeCustomer.testReports || []).map((rep) => (
+                            <div
+                              key={rep.id}
+                              className="rounded-lg bg-[#0A1915] border border-emerald-800/50 overflow-hidden"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => setPreviewReport(rep)}
+                                className="w-full h-24 bg-black flex items-center justify-center overflow-hidden cursor-pointer"
+                              >
+                                <img
+                                  src={rep.imageDataUrl}
+                                  alt={rep.title}
+                                  className="w-full h-full object-cover"
+                                />
+                              </button>
+                              <div className="p-2 flex items-start justify-between gap-1">
+                                <div className="min-w-0">
+                                  <div className="text-[11px] font-bold text-white truncate">{rep.title}</div>
+                                  <div className="text-[10px] font-mono text-emerald-200/65">{rep.dateStr}</div>
+                                </div>
+                                <div className="flex items-center gap-0.5 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => setPreviewReport(rep)}
+                                    className="p-1 text-[#45EBBE] hover:text-white cursor-pointer"
+                                    aria-label="Preview report"
+                                  >
+                                    <Eye className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteReportRecord(rep.id)}
+                                    className="p-1 text-rose-300 hover:text-rose-200 cursor-pointer"
+                                    aria-label="Delete report"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   </div>
 
                   {/* Chronological Transaction Ledger Table */}
@@ -2267,6 +2761,46 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
           </div>
         </div>
       )}
+
+      {previewReport &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/85 backdrop-blur-xs p-4"
+            onClick={() => setPreviewReport(null)}
+          >
+            <div
+              className="bg-[#112620] border border-emerald-800/60 rounded-2xl max-w-3xl w-full p-4 space-y-3 shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between border-b border-emerald-800/50 pb-2">
+                <div>
+                  <h3 className="text-sm font-bold text-white">{previewReport.title}</h3>
+                  <div className="text-[11px] font-mono text-emerald-200/70">
+                    {previewReport.dateStr}
+                    {previewReport.notes ? ` · ${previewReport.notes}` : ''}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPreviewReport(null)}
+                  className="p-1.5 text-emerald-300/70 hover:text-white rounded cursor-pointer"
+                  aria-label="Close report preview"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+              <div className="bg-black rounded-xl overflow-hidden flex items-center justify-center max-h-[75vh]">
+                <img
+                  src={previewReport.imageDataUrl}
+                  alt={previewReport.title}
+                  className="max-w-full max-h-[75vh] object-contain"
+                />
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

@@ -7,11 +7,13 @@ import {
   Customer,
   CustomMedicine,
   DeliveryOrderStatus,
+  DigitalPrescription,
   HeldPosCart,
   HomeDeliveryOrder,
   InventoryItem,
   PriceAlert,
   PriceWatch,
+  PublicQueueChamberSummary,
   PurchaseCartItem,
   PurchaseOrderRecord,
   ShopExpense,
@@ -39,6 +41,7 @@ export interface PharmacyPersistentState {
   purchaseOrders?: PurchaseOrderRecord[];
   attendance?: StaffAttendanceRecord[];
   appointments?: ClinicalAppointment[];
+  prescriptions?: DigitalPrescription[];
   heldCarts?: HeldPosCart[];
   auditLogs?: AuditLogEntry[];
   cashClosings?: CashClosingRecord[];
@@ -717,6 +720,93 @@ export async function updateDeliveryOrderStatus(
     orders: Array.isArray(json.orders) ? (json.orders as HomeDeliveryOrder[]) : [],
   };
 }
+
+export async function fetchPublicQueueSummary(dateStr?: string): Promise<PublicQueueChamberSummary[]> {
+  try {
+    const qs = dateStr ? `?date=${encodeURIComponent(dateStr)}` : '';
+    const res = await fetchWithTimeout(`${getApiBaseUrl()}/api/public-queue${qs}`, {
+      headers: { Accept: 'application/json' },
+      cache: 'no-store',
+    }, 3000);
+    if (res.ok) {
+      const json = await res.json();
+      return Array.isArray(json?.summaries) ? (json.summaries as PublicQueueChamberSummary[]) : [];
+    }
+  } catch {
+    // ignore offline fallback
+  }
+  return [];
+}
+
+export async function submitPublicAppointment(payload: {
+  shopId?: string;
+  chamber: ClinicalAppointment['chamber'];
+  dateStr: string;
+  patientName: string;
+  patientPhone: string;
+  patientAge?: string;
+  complaint?: string;
+  visitType?: 'chamber' | 'telehealth';
+  telehealthMethod?: 'whatsapp' | 'google_meet' | 'zoom';
+  timeSlot?: string;
+  paymentMethod?: 'cash' | 'bkash' | 'nagad';
+  paymentTxId?: string;
+  feeBdt?: number;
+}): Promise<ClinicalAppointment> {
+  const res = await fetchWithTimeout(`${getApiBaseUrl()}/api/public-appointments`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  }, 5000);
+  const json = await res.json().catch(() => null);
+  if (!res.ok || !json?.ok || !json?.appointment) {
+    throw new Error(json?.error || 'সিরিয়াল বুকিং সম্পন্ন করা যায়নি');
+  }
+  return json.appointment as ClinicalAppointment;
+}
+
+export async function fetchServerAppointments(): Promise<ClinicalAppointment[]> {
+  try {
+    const res = await fetchWithTimeout(`${getApiBaseUrl()}/api/appointments`, {
+      headers: { Accept: 'application/json', ...getAuthHeaders() },
+      cache: 'no-store',
+    }, 2500);
+    notifyUnauthorizedIf401(res);
+    if (res.ok) {
+      const json = await res.json();
+      return Array.isArray(json?.appointments) ? (json.appointments as ClinicalAppointment[]) : [];
+    }
+  } catch {
+    // ignore
+  }
+  return [];
+}
+
+export async function updateServerAppointment(
+  id: string,
+  patch: {
+    status?: ClinicalAppointment['status'];
+    paymentVerified?: boolean;
+    meetingLink?: string;
+  }
+): Promise<ClinicalAppointment | null> {
+  try {
+    const res = await fetchWithTimeout(`${getApiBaseUrl()}/api/appointments/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+      body: JSON.stringify(patch),
+    }, 3000);
+    notifyUnauthorizedIf401(res);
+    if (res.ok) {
+      const json = await res.json();
+      return (json?.appointment as ClinicalAppointment) || null;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
 
 export interface AiPrescriptionItem {
   brandName: string;

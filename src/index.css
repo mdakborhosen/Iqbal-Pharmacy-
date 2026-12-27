@@ -236,6 +236,39 @@
     page-break-after: avoid !important;
     break-after: avoid !important;
   }
+
+  /* Smart Digital Rx Pad print isolation */
+  body:has(#printable-rx-sheet) header,
+  body:has(#printable-rx-sheet) aside,
+  body:has(#printable-rx-sheet) nav,
+  body:has(#printable-rx-sheet) footer {
+    display: none !important;
+  }
+
+  body:has(#printable-rx-sheet) #root,
+  body:has(#printable-rx-sheet) main,
+  body:has(#printable-rx-sheet) .rx-print-outer,
+  body:has(#printable-rx-sheet) .rx-print-scale-wrap {
+    background: white !important;
+    border: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    transform: none !important;
+    overflow: visible !important;
+  }
+
+  #printable-rx-sheet {
+    border: none !important;
+    box-shadow: none !important;
+    margin: 0 auto !important;
+    background: white !important;
+    color: #0f172a !important;
+    color-scheme: light !important;
+  }
+
+  #printable-rx-sheet .rx-pad-bg-preview {
+    display: none !important;
+  }
 }
 
 @keyframes marquee-ltr-to-rtl {

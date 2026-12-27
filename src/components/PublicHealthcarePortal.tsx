@@ -29,14 +29,28 @@ import {
   Upload,
   Eye,
   RefreshCw,
-  Package
+  Package,
+  Video
 } from 'lucide-react';
+import QRCode from 'qrcode';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { db, isFirebaseConfigured } from '../firebase';
-import { Transaction, ShopProfile, ShopNotice } from '../types';
+import {
+  ClinicalAppointment,
+  InvoiceSealType,
+  PublicQueueChamberSummary,
+  Transaction,
+  ShopProfile,
+  ShopNotice,
+} from '../types';
 import { parseTransactionItemsDetailed } from '../data/bdMedicines';
 import { InvoiceVerificationModal } from './InvoiceVerificationModal';
-import { submitPublicDeliveryOrder } from '../utils/persistentStorage';
+import {
+  fetchPublicQueueSummary,
+  submitPublicAppointment,
+  submitPublicDeliveryOrder,
+} from '../utils/persistentStorage';
+import { CHAMBER_META, DEFAULT_RX_PAD_SETTINGS } from '../utils/rxPadHelpers';
 
 export interface DentalService {
   id: string;
@@ -1223,6 +1237,11 @@ export const PublicHealthcarePortal: React.FC<PublicHealthcarePortalProps> = ({
           </div>
         </section>
 
+        {/* 4A. Live Serial Queue Tracker & Online / Telehealth Booking */}
+        <section id="live-serial" className="scroll-mt-20">
+          <PublicLiveQueueAndBookingCard shopProfile={shopProfile} />
+        </section>
+
         {/* 4B. Home Delivery & Online Prescription Medicine Order */}
         <section id="home-delivery" className="scroll-mt-20">
           <PublicHomeDeliveryCard />
@@ -2016,4 +2035,361 @@ const PublicHomeDeliveryCard: React.FC = () => {
     </div>
   );
 };
+
+const PublicLiveQueueAndBookingCard: React.FC<{ shopProfile?: ShopProfile }> = ({ shopProfile }) => {
+  const rxSettings = shopProfile?.rxPadSettings || DEFAULT_RX_PAD_SETTINGS;
+  const telehealthFee = rxSettings.telehealthFeeBdt ?? 300;
+  const paymentNumber = rxSettings.telehealthPaymentNumber || shopProfile?.phone || '01812-358839';
+
+  const [summaries, setSummaries] = useState<PublicQueueChamberSummary[]>(() =>
+    (['dental_care_1', 'dental_care_2', 'iqbal_pharmacy'] as InvoiceSealType[]).map((ch) => ({
+      chamber: ch,
+      label: CHAMBER_META[ch].label,
+      address: CHAMBER_META[ch].address,
+      runningSerial: 0,
+      lastSerial: 0,
+      waitingCount: 0,
+      completedCount: 0,
+      telehealthCount: 0,
+      dateStr: new Date().toISOString().slice(0, 10),
+    }))
+  );
+  const [refreshing, setRefreshing] = useState(false);
+
+  const [visitType, setVisitType] = useState<'chamber' | 'telehealth'>('chamber');
+  const [chamber, setChamber] = useState<InvoiceSealType>('dental_care_1');
+  const [dateStr, setDateStr] = useState<string>(() => new Date().toISOString().slice(0, 10));
+  const [timeSlot, setTimeSlot] = useState('বিকাল ৪:০০ - ৬:০০');
+  const [telehealthMethod, setTelehealthMethod] = useState<'whatsapp' | 'google_meet' | 'zoom'>('whatsapp');
+  const [paymentMethod, setPaymentMethod] = useState<'bkash' | 'nagad'>('bkash');
+  const [paymentTxId, setPaymentTxId] = useState('');
+  const [patientName, setPatientName] = useState('');
+  const [patientPhone, setPatientPhone] = useState('');
+  const [patientAge, setPatientAge] = useState('');
+  const [complaint, setComplaint] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [confirmedAppt, setConfirmedAppt] = useState<ClinicalAppointment | null>(null);
+  const [tokenQr, setTokenQr] = useState('');
+
+  const loadQueue = async () => {
+    setRefreshing(true);
+    try {
+      const data = await fetchPublicQueueSummary(new Date().toISOString().slice(0, 10));
+      if (data.length > 0) setSummaries(data);
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  useEffect(() => {
+    loadQueue();
+    const timer = setInterval(loadQueue, 15000);
+    return () => clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!confirmedAppt) {
+      setTokenQr('');
+      return;
+    }
+    const text = `SERIAL #${confirmedAppt.serialNo} | ${CHAMBER_META[confirmedAppt.chamber].label} | ${confirmedAppt.dateStr} | ${confirmedAppt.patientName}`;
+    QRCode.toDataURL(text, { width: 150, margin: 1 })
+      .then(setTokenQr)
+      .catch(() => setTokenQr(''));
+  }, [confirmedAppt]);
+
+  const handleBookSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    if (!patientName.trim() || !patientPhone.trim()) {
+      setErrorMsg('রোগীর নাম ও মোবাইল নম্বর আবশ্যক।');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const created = await submitPublicAppointment({
+        shopId: shopProfile?.shopId || 'shop_iqbal_pharmacy',
+        chamber,
+        dateStr,
+        patientName: patientName.trim(),
+        patientPhone: patientPhone.trim(),
+        patientAge: patientAge.trim() || undefined,
+        complaint: complaint.trim() || undefined,
+        visitType,
+        telehealthMethod: visitType === 'telehealth' ? telehealthMethod : undefined,
+        timeSlot,
+        paymentMethod: visitType === 'telehealth' ? paymentMethod : 'cash',
+        paymentTxId: visitType === 'telehealth' ? paymentTxId.trim() || undefined : undefined,
+        feeBdt: visitType === 'telehealth' ? telehealthFee : undefined,
+      });
+      setConfirmedAppt(created);
+      setPatientName('');
+      setPatientPhone('');
+      setPatientAge('');
+      setComplaint('');
+      setPaymentTxId('');
+      loadQueue();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'সিরিয়াল বুকিং করা যায়নি');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="bg-[#112620] border border-emerald-800/60 rounded-2xl p-6 sm:p-8 shadow-lg space-y-6">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#153D32] text-[#45EBBE] text-xs font-bold border border-emerald-700/60">
+            <Calendar className="w-3.5 h-3.5" />
+            <span>লাইভ সিরিয়াল কিউ ও অনলাইন বুকিং</span>
+          </span>
+          <h3 className="text-xl sm:text-2xl font-black text-white mt-2">
+            এখন কত নম্বর সিরিয়াল চলছে দেখুন ও অনলাইনে বুক করুন
+          </h3>
+        </div>
+        <button
+          type="button"
+          onClick={loadQueue}
+          disabled={refreshing}
+          className="px-3 py-2 rounded-xl bg-[#0A1915] hover:bg-[#153D32] border border-emerald-700/60 text-xs font-bold text-[#45EBBE] inline-flex items-center gap-1.5 self-start sm:self-auto cursor-pointer"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+          <span>রিফ্রেশ করুন</span>
+        </button>
+      </div>
+
+      {/* Live Queue Cards */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+        {summaries.map((s) => (
+          <div
+            key={s.chamber}
+            className="bg-[#0A1915] border border-emerald-800/60 rounded-2xl p-4 flex items-center justify-between gap-3"
+          >
+            <div className="space-y-0.5 min-w-0">
+              <div className="text-sm font-bold text-white truncate">{s.label}</div>
+              <div className="text-[11px] text-emerald-200/65 truncate">{s.address}</div>
+              <div className="text-[11px] font-mono text-emerald-300/80 pt-1">
+                অপেক্ষমান: {s.waitingCount} · মোট: {s.lastSerial}
+              </div>
+            </div>
+            <div className="text-right shrink-0 pl-3 border-l border-emerald-800/50">
+              <div className="text-[10px] font-semibold text-emerald-300/70">চলমান সিরিয়াল</div>
+              <div className="text-3xl font-black font-mono tabular-nums text-[#24CFA4] leading-tight">
+                #{s.runningSerial}
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Confirmation Card */}
+      {confirmedAppt && (
+        <div className="bg-[#0E241E] border border-[#24CFA4]/70 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div className="space-y-1 text-center sm:text-left">
+            <div className="text-xs font-bold text-[#45EBBE] flex items-center justify-center sm:justify-start gap-1.5">
+              <CheckCircle2 className="w-4 h-4" />
+              <span>আপনার অনলাইন সিরিয়াল নিশ্চিত হয়েছে!</span>
+            </div>
+            <div className="text-lg font-black text-white">
+              সিরিয়াল নং: <span className="font-mono text-[#24CFA4]">#{confirmedAppt.serialNo}</span> · {confirmedAppt.patientName}
+            </div>
+            <div className="text-xs text-emerald-100/80">
+              {CHAMBER_META[confirmedAppt.chamber].label} · তারিখ: {confirmedAppt.dateStr}
+              {confirmedAppt.timeSlot ? ` · ${confirmedAppt.timeSlot}` : ''}
+              {confirmedAppt.visitType === 'telehealth' ? ' · টেলিহেলথ (ভিডিও কনসালটেশন)' : ''}
+            </div>
+            {confirmedAppt.paymentTxId && (
+              <div className="text-[11px] font-mono text-amber-300">
+                TxID: {confirmedAppt.paymentTxId} (ভেরিফিকেশনের অপেক্ষায়)
+              </div>
+            )}
+          </div>
+          {tokenQr && (
+            <img
+              src={tokenQr}
+              alt="Serial Token QR"
+              className="w-24 h-24 rounded-xl bg-white p-1.5 shrink-0"
+            />
+          )}
+        </div>
+      )}
+
+      {/* Booking Form */}
+      <form onSubmit={handleBookSubmit} className="space-y-4">
+        <div className="grid grid-cols-2 gap-2 max-w-md">
+          <button
+            type="button"
+            onClick={() => setVisitType('chamber')}
+            className={`py-2.5 px-3 rounded-xl text-xs font-extrabold border inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+              visitType === 'chamber'
+                ? 'bg-[#24CFA4] text-[#042A21] border-[#24CFA4]'
+                : 'bg-[#0A1915] text-emerald-100 border-emerald-800/60'
+            }`}
+          >
+            <Stethoscope className="w-4 h-4" />
+            <span>চেম্বার সিরিয়াল</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setVisitType('telehealth')}
+            className={`py-2.5 px-3 rounded-xl text-xs font-extrabold border inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+              visitType === 'telehealth'
+                ? 'bg-sky-500 text-white border-sky-400'
+                : 'bg-[#0A1915] text-emerald-100 border-emerald-800/60'
+            }`}
+          >
+            <Video className="w-4 h-4" />
+            <span>টেলিহেলথ (অনলাইন)</span>
+          </button>
+        </div>
+
+        {errorMsg && (
+          <div className="p-3 rounded-xl bg-rose-950/60 border border-rose-700/60 text-xs text-rose-200 font-semibold">
+            {errorMsg}
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+          <div>
+            <label className="block font-semibold text-emerald-100 mb-1">চেম্বার নির্বাচন *</label>
+            <select
+              value={chamber}
+              onChange={(e) => setChamber(e.target.value as InvoiceSealType)}
+              className="w-full px-3 py-2.5 bg-[#0A1915] border border-emerald-800/60 rounded-xl text-white focus:border-[#24CFA4] focus:outline-none"
+            >
+              <option value="dental_care_1">ইকবাল ডেন্টাল কেয়ার-১ (নতুনহাট)</option>
+              <option value="dental_care_2">ইকবাল ডেন্টাল কেয়ার-২ (ওদারহাট)</option>
+              <option value="iqbal_pharmacy">ইকবাল ফার্মেসী কনসালটেশন</option>
+            </select>
+          </div>
+          <div>
+            <label className="block font-semibold text-emerald-100 mb-1">তারিখ *</label>
+            <input
+              type="date"
+              required
+              value={dateStr}
+              onChange={(e) => setDateStr(e.target.value)}
+              className="w-full px-3 py-2.5 bg-[#0A1915] border border-emerald-800/60 rounded-xl text-white font-mono focus:border-[#24CFA4] focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="block font-semibold text-emerald-100 mb-1">পছন্দের সময়</label>
+            <select
+              value={timeSlot}
+              onChange={(e) => setTimeSlot(e.target.value)}
+              className="w-full px-3 py-2.5 bg-[#0A1915] border border-emerald-800/60 rounded-xl text-white focus:border-[#24CFA4] focus:outline-none"
+            >
+              <option value="সকাল ৯:০০ - ১১:০০">সকাল ৯:০০ - ১১:০০</option>
+              <option value="সকাল ১১:০০ - ১:০০">সকাল ১১:০০ - ১:০০</option>
+              <option value="বিকাল ৪:০০ - ৬:০০">বিকাল ৪:০০ - ৬:০০</option>
+              <option value="সন্ধ্যা ৬:০০ - ৯:০০">সন্ধ্যা ৬:০০ - ৯:০০</option>
+            </select>
+          </div>
+          <div>
+            <label className="block font-semibold text-emerald-100 mb-1">রোগীর নাম *</label>
+            <input
+              type="text"
+              required
+              value={patientName}
+              onChange={(e) => setPatientName(e.target.value)}
+              placeholder="আপনার পূর্ণ নাম"
+              className="w-full px-3 py-2.5 bg-[#0A1915] border border-emerald-800/60 rounded-xl text-white focus:border-[#24CFA4] focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="block font-semibold text-emerald-100 mb-1">মোবাইল নম্বর *</label>
+            <input
+              type="tel"
+              required
+              value={patientPhone}
+              onChange={(e) => setPatientPhone(e.target.value)}
+              placeholder="01XXX-XXXXXX"
+              className="w-full px-3 py-2.5 bg-[#0A1915] border border-emerald-800/60 rounded-xl text-white font-mono focus:border-[#24CFA4] focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="block font-semibold text-emerald-100 mb-1">বয়স</label>
+            <input
+              type="text"
+              value={patientAge}
+              onChange={(e) => setPatientAge(e.target.value)}
+              placeholder="যেমন: ৩০ বছর"
+              className="w-full px-3 py-2.5 bg-[#0A1915] border border-emerald-800/60 rounded-xl text-white focus:border-[#24CFA4] focus:outline-none"
+            />
+          </div>
+        </div>
+
+        <div>
+          <label className="block text-xs font-semibold text-emerald-100 mb-1">সমস্যার বিবরণ (ঐচ্ছিক)</label>
+          <input
+            type="text"
+            value={complaint}
+            onChange={(e) => setComplaint(e.target.value)}
+            placeholder="যেমন: দাঁতে ব্যথা, স্কেলিং, জ্বর বা ফলো-আপ পরামর্শ"
+            className="w-full px-3 py-2.5 text-xs bg-[#0A1915] border border-emerald-800/60 rounded-xl text-white focus:border-[#24CFA4] focus:outline-none"
+          />
+        </div>
+
+        {visitType === 'telehealth' && (
+          <div className="p-4 rounded-2xl bg-[#0A1915] border border-sky-700/50 space-y-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-bold text-sky-200 flex items-center gap-1.5">
+                <Video className="w-4 h-4" />
+                অনলাইন ভিডিও কনসালটেশন পেমেন্ট (ফি: ৳{telehealthFee})
+              </span>
+              <span className="font-mono text-[#45EBBE]">
+                bKash / Nagad: {paymentNumber}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <select
+                value={telehealthMethod}
+                onChange={(e) => setTelehealthMethod(e.target.value as 'whatsapp' | 'google_meet' | 'zoom')}
+                className="px-3 py-2 bg-[#112620] border border-emerald-800/60 rounded-xl text-white focus:border-sky-400 focus:outline-none"
+              >
+                <option value="whatsapp">WhatsApp ভিডিও কল</option>
+                <option value="google_meet">Google Meet</option>
+                <option value="zoom">Zoom Meeting</option>
+              </select>
+              <select
+                value={paymentMethod}
+                onChange={(e) => setPaymentMethod(e.target.value as 'bkash' | 'nagad')}
+                className="px-3 py-2 bg-[#112620] border border-emerald-800/60 rounded-xl text-white focus:border-sky-400 focus:outline-none"
+              >
+                <option value="bkash">bKash (Send Money)</option>
+                <option value="nagad">Nagad (Send Money)</option>
+              </select>
+              <input
+                type="text"
+                value={paymentTxId}
+                onChange={(e) => setPaymentTxId(e.target.value)}
+                placeholder="Transaction ID (TxID)"
+                className="px-3 py-2 bg-[#112620] border border-emerald-800/60 rounded-xl text-white font-mono focus:border-sky-400 focus:outline-none"
+              />
+            </div>
+          </div>
+        )}
+
+        <button
+          type="submit"
+          disabled={submitting}
+          className="w-full sm:w-auto px-6 py-3 rounded-xl bg-[#24CFA4] hover:bg-[#1EC097] disabled:opacity-60 text-[#042A21] font-extrabold text-xs inline-flex items-center justify-center gap-2 cursor-pointer"
+        >
+          <Calendar className="w-4 h-4" />
+          <span>
+            {submitting
+              ? 'বুকিং হচ্ছে...'
+              : visitType === 'telehealth'
+              ? 'টেলিহেলথ সিরিয়াল কনফার্ম করুন'
+              : 'অনলাইন সিরিয়াল নিন'}
+          </span>
+        </button>
+      </form>
+    </div>
+  );
+};
+
 

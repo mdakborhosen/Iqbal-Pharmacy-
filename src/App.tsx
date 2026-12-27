@@ -41,6 +41,7 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  FilePlus2,
   Home,
   Key,
   LayoutDashboard,
@@ -71,6 +72,7 @@ import { MedicineCompareView } from './components/MedicineCompareView';
 import { PosAndDailyAccountsView } from './components/PosAndDailyAccountsView';
 import { StaffAndShopView } from './components/StaffAndShopView';
 import { PublicHealthcarePortal } from './components/PublicHealthcarePortal';
+import { SmartRxPadView, RxPadPrefillPatient } from './components/SmartRxPadView';
 import { AnalyticsAndChartsPanel } from './components/AnalyticsAndChartsPanel';
 import { CashClosingModal } from './components/CashClosingModal';
 import { AuditAndControlledRegisterModal } from './components/AuditAndControlledRegisterModal';
@@ -157,18 +159,22 @@ import {
   Customer,
   CustomMedicine,
   DentalClinicalRecord,
+  DigitalPrescription,
   HeldPosCart,
   HomeDeliveryOrder,
   InventoryItem,
   InvoiceSealType,
   MedicineCatalogItem,
   MedicineVariant,
+  PatientTestReport,
   PriceAlert,
   PriceWatch,
   PricingTier,
   PurchaseCartItem,
   PurchaseOrderRecord,
   PurchasePackUnit,
+  RxPadMedicineItem,
+  RxPadSettings,
   isMandatoryOwner,
   isMasterAppOwner,
   isStrictPlatformAdmin,
@@ -206,6 +212,7 @@ import {
   registerGlobalCloudUser,
   saveIndexedDbSnapshot,
   updateDeliveryOrderStatus,
+  updateServerAppointment,
   updateServerShopRegistrationStatus,
   upsertServerShopRegistration,
 } from './utils/persistentStorage';
@@ -217,6 +224,7 @@ type ActiveSection =
   | 'pos_accounts'
   | 'inventory'
   | 'customer_ledger'
+  | 'rx_pad'
   | 'staff_shop';
 
 const PUBLIC_APP_URL =
@@ -240,6 +248,7 @@ const STORAGE_KEYS = {
   PURCHASE_ORDERS: 'pharma_pos_bd_v3_purchase_orders',
   ATTENDANCE: 'pharma_pos_bd_v3_attendance',
   APPOINTMENTS: 'pharma_pos_bd_v3_appointments',
+  PRESCRIPTIONS: 'pharma_pos_bd_v3_prescriptions',
   HELD_CARTS: 'pharma_pos_bd_v3_held_carts',
   AUDIT_LOGS: 'pharma_pos_bd_v3_audit_logs',
   CASH_CLOSINGS: 'pharma_pos_bd_v3_cash_closings',
@@ -1366,6 +1375,15 @@ export default function App() {
         )
       : []
   );
+  const [prescriptions, setPrescriptions] = useState<DigitalPrescription[]>(() =>
+    bootLoggedIn
+      ? loadLocal<DigitalPrescription[]>(
+          getScopedStorageKey(STORAGE_KEYS.PRESCRIPTIONS, bootShopId),
+          loadLocal<DigitalPrescription[]>(STORAGE_KEYS.PRESCRIPTIONS, [])
+        )
+      : []
+  );
+  const [rxPadPrefill, setRxPadPrefill] = useState<RxPadPrefillPatient | null>(null);
   const [heldCarts, setHeldCarts] = useState<HeldPosCart[]>(() =>
     bootLoggedIn
       ? loadLocal<HeldPosCart[]>(
@@ -1652,6 +1670,10 @@ export default function App() {
             setAppointments(remote.appointments);
             saveLocal(STORAGE_KEYS.APPOINTMENTS, remote.appointments);
           }
+          if (Array.isArray(remote.prescriptions)) {
+            setPrescriptions(remote.prescriptions);
+            saveLocal(STORAGE_KEYS.PRESCRIPTIONS, remote.prescriptions);
+          }
           if (Array.isArray(remote.heldCarts)) {
             setHeldCarts(remote.heldCarts);
             saveLocal(STORAGE_KEYS.HELD_CARTS, remote.heldCarts);
@@ -1802,6 +1824,10 @@ export default function App() {
           if (Array.isArray(remote.appointments) && remote.appointments.length > 0) {
             setAppointments(remote.appointments);
             saveLocal(STORAGE_KEYS.APPOINTMENTS, remote.appointments);
+          }
+          if (Array.isArray(remote.prescriptions) && remote.prescriptions.length > 0) {
+            setPrescriptions(remote.prescriptions);
+            saveLocal(STORAGE_KEYS.PRESCRIPTIONS, remote.prescriptions);
           }
           if (Array.isArray(remote.heldCarts) && remote.heldCarts.length > 0) {
             setHeldCarts(remote.heldCarts);
@@ -1994,6 +2020,11 @@ export default function App() {
   }, [isCloudLoggedIn, effectiveShopId, appointments]);
   useEffect(() => {
     if (!isCloudLoggedIn || effectiveShopId === 'shop_guest') return;
+    saveLocal(STORAGE_KEYS.PRESCRIPTIONS, prescriptions);
+    saveLocal(getScopedStorageKey(STORAGE_KEYS.PRESCRIPTIONS, effectiveShopId), prescriptions);
+  }, [isCloudLoggedIn, effectiveShopId, prescriptions]);
+  useEffect(() => {
+    if (!isCloudLoggedIn || effectiveShopId === 'shop_guest') return;
     saveLocal(STORAGE_KEYS.HELD_CARTS, heldCarts);
     saveLocal(getScopedStorageKey(STORAGE_KEYS.HELD_CARTS, effectiveShopId), heldCarts);
   }, [isCloudLoggedIn, effectiveShopId, heldCarts]);
@@ -2036,6 +2067,7 @@ export default function App() {
       purchaseOrders,
       attendance,
       appointments,
+      prescriptions,
       heldCarts,
       auditLogs,
       cashClosings,
@@ -2070,6 +2102,7 @@ export default function App() {
     purchaseOrders,
     attendance,
     appointments,
+    prescriptions,
     heldCarts,
     auditLogs,
     cashClosings,
@@ -2103,6 +2136,7 @@ export default function App() {
             setPurchaseOrders([]);
             setAttendance([]);
             setAppointments([]);
+            setPrescriptions([]);
             setHeldCarts([]);
             setAuditLogs([]);
             setCashClosings([]);
@@ -4185,6 +4219,7 @@ export default function App() {
                 if (Array.isArray(rem.purchaseOrders) && rem.purchaseOrders.length > 0) setPurchaseOrders(rem.purchaseOrders);
                 if (Array.isArray(rem.attendance) && rem.attendance.length > 0) setAttendance(rem.attendance);
                 if (Array.isArray(rem.appointments) && rem.appointments.length > 0) setAppointments(rem.appointments);
+                if (Array.isArray(rem.prescriptions) && rem.prescriptions.length > 0) setPrescriptions(rem.prescriptions);
                 if (Array.isArray(rem.heldCarts) && rem.heldCarts.length > 0) setHeldCarts(rem.heldCarts);
               }
             }
@@ -4285,6 +4320,7 @@ export default function App() {
         STORAGE_KEYS.PURCHASE_ORDERS,
         STORAGE_KEYS.ATTENDANCE,
         STORAGE_KEYS.APPOINTMENTS,
+        STORAGE_KEYS.PRESCRIPTIONS,
         STORAGE_KEYS.HELD_CARTS,
         STORAGE_KEYS.AUDIT_LOGS,
         STORAGE_KEYS.CASH_CLOSINGS,
@@ -4326,6 +4362,7 @@ export default function App() {
     setPurchaseOrders([]);
     setAttendance([]);
     setAppointments([]);
+    setPrescriptions([]);
     setHeldCarts([]);
     setAuditLogs([]);
     setCashClosings([]);
@@ -4434,6 +4471,7 @@ export default function App() {
         purchaseOrders,
         attendance,
         appointments,
+        prescriptions,
         heldCarts,
         auditLogs,
         cashClosings,
@@ -4525,6 +4563,9 @@ export default function App() {
     const restoredAppointments = Array.isArray(parsed.appointments) ? parsed.appointments : [];
     setAppointments(restoredAppointments);
     saveLocal(STORAGE_KEYS.APPOINTMENTS, restoredAppointments);
+    const restoredPrescriptions = Array.isArray(parsed.prescriptions) ? parsed.prescriptions : [];
+    setPrescriptions(restoredPrescriptions);
+    saveLocal(STORAGE_KEYS.PRESCRIPTIONS, restoredPrescriptions);
     const restoredHeldCarts = Array.isArray(parsed.heldCarts) ? parsed.heldCarts : [];
     setHeldCarts(restoredHeldCarts);
     saveLocal(STORAGE_KEYS.HELD_CARTS, restoredHeldCarts);
@@ -4561,6 +4602,7 @@ export default function App() {
       purchaseOrders,
       attendance,
       appointments,
+      prescriptions,
       heldCarts,
       auditLogs,
       cashClosings,
@@ -6358,6 +6400,105 @@ export default function App() {
       saveLocal(getScopedStorageKey(STORAGE_KEYS.APPOINTMENTS, effectiveShopId), next);
       return next;
     });
+    void updateServerAppointment(id, { status });
+  };
+
+  const handleToggleAppointmentPaymentVerified = (id: string, verified: boolean) => {
+    setAppointments((prev) => {
+      const next = prev.map((a) => (a.id === id ? { ...a, paymentVerified: verified } : a));
+      saveLocal(STORAGE_KEYS.APPOINTMENTS, next);
+      saveLocal(getScopedStorageKey(STORAGE_KEYS.APPOINTMENTS, effectiveShopId), next);
+      return next;
+    });
+    void updateServerAppointment(id, { paymentVerified: verified });
+    showToast(verified ? 'অনলাইন পেমেন্ট ভেরিফাই করা হয়েছে!' : 'পেমেন্ট ভেরিফিকেশন বাতিল করা হয়েছে');
+  };
+
+  const handleSavePrescription = (rx: DigitalPrescription) => {
+    const tagged: DigitalPrescription = { ...rx, shopId: effectiveShopId };
+    setPrescriptions((prev) => {
+      const idx = prev.findIndex((p) => p.id === tagged.id);
+      const next = idx >= 0 ? prev.map((p, i) => (i === idx ? tagged : p)) : [tagged, ...prev];
+      saveLocal(STORAGE_KEYS.PRESCRIPTIONS, next);
+      saveLocal(getScopedStorageKey(STORAGE_KEYS.PRESCRIPTIONS, effectiveShopId), next);
+      return next;
+    });
+  };
+
+  const handleDeletePrescription = (id: string) => {
+    setPrescriptions((prev) => {
+      const next = prev.filter((p) => p.id !== id);
+      saveLocal(STORAGE_KEYS.PRESCRIPTIONS, next);
+      saveLocal(getScopedStorageKey(STORAGE_KEYS.PRESCRIPTIONS, effectiveShopId), next);
+      return next;
+    });
+    showToast('প্রেসক্রিপশনটি মুছে ফেলা হয়েছে');
+  };
+
+  const handleSaveRxPadSettings = (nextRxSettings: RxPadSettings) => {
+    setShopProfile((prev) => {
+      const updated: ShopProfile = {
+        ...prev,
+        rxPadSettings: nextRxSettings,
+        updatedAtMs: Date.now(),
+      };
+      saveLocal(STORAGE_KEYS.SHOP, updated);
+      saveLocal(getScopedStorageKey(STORAGE_KEYS.SHOP, effectiveShopId), updated);
+      return updated;
+    });
+  };
+
+  const handleOpenRxPadForPatient = (params: Omit<RxPadPrefillPatient, 'timestampMs'>) => {
+    setRxPadPrefill({ ...params, timestampMs: Date.now() });
+    navigateToSection('rx_pad');
+  };
+
+  const handleSendRxToPosCart = (items: RxPadMedicineItem[]) => {
+    const added: CartItem[] = [];
+    for (const item of items) {
+      const matchedMed =
+        (item.medicineId ? CATALOG_BY_ID.get(item.medicineId) : undefined) ||
+        fullCatalog.find(
+          (m) => m.brandName.toLowerCase() === item.brandName.toLowerCase()
+        );
+      if (!matchedMed) continue;
+      const invMatch = findMatchingInventoryRecord(inventory, {
+        medicineId: matchedMed.id,
+        brandName: matchedMed.brandName,
+        strength: matchedMed.strength,
+        dosageForm: matchedMed.dosageForm,
+      });
+      const unitPrice = invMatch?.unitPrice || matchedMed.unitPrice;
+      const purchasePrice =
+        invMatch?.purchasePrice ||
+        matchedMed.purchasePrice ||
+        Number((unitPrice * 0.88).toFixed(2));
+      added.push({
+        medicineId: matchedMed.id,
+        inventoryId: invMatch?.id,
+        brandName: matchedMed.brandName,
+        genericName: matchedMed.genericName,
+        companyName: matchedMed.companyName,
+        strength: matchedMed.strength,
+        dosageForm: matchedMed.dosageForm,
+        unitPrice,
+        originalUnitPrice: unitPrice,
+        purchasePrice,
+        originalPurchasePrice: purchasePrice,
+        qty: 1,
+        availableStock: invMatch?.stockQty || 100,
+        updateStock: true,
+        dosageSchedule: item.doseSchedule,
+        dosageDuration: item.duration,
+      });
+    }
+    if (added.length > 0) {
+      setPosCart((prev) => orderCartItemsWithDueLast([...prev, ...added]));
+      navigateToSection('pos_accounts', 'sale_pos');
+      showToast(`${added.length}টি ওষুধ প্রেসক্রিপশন থেকে POS বিলে যুক্ত হয়েছে!`);
+    } else {
+      showToast('ক্যাটালগে মিল থাকা কোনো ওষুধ পাওয়া যায়নি');
+    }
   };
 
   const handleConvertDeliveryOrderToSale = (order: HomeDeliveryOrder) => {
@@ -8614,6 +8755,7 @@ export default function App() {
       chronicConditions?: string[];
       nextFollowUpDate?: string;
       dentalRecords?: DentalClinicalRecord[];
+      testReports?: PatientTestReport[];
     },
     existingId?: string
   ) => {
@@ -8644,6 +8786,7 @@ export default function App() {
       nextFollowUpDate:
         data.nextFollowUpDate !== undefined ? data.nextFollowUpDate : existingCust?.nextFollowUpDate,
       dentalRecords: data.dentalRecords !== undefined ? data.dentalRecords : existingCust?.dentalRecords,
+      testReports: data.testReports !== undefined ? data.testReports : existingCust?.testReports,
       updatedAtMs: nowMs,
     };
 
@@ -10349,6 +10492,12 @@ export default function App() {
       icon: BookOpen,
     },
     {
+      id: 'rx_pad' as ActiveSection,
+      label: lang === 'bn' ? 'ডিজিটাল Rx প্যাড ও প্রেসক্রিপশন' : 'Digital Rx Pad & Prescriptions',
+      shortLabel: lang === 'bn' ? 'Rx প্যাড' : 'Rx Pad',
+      icon: FilePlus2,
+    },
+    {
       id: 'staff_shop' as ActiveSection,
       label: lang === 'bn' ? 'দোকান সেটিংস ও স্টাফ ব্যবস্থাপনা' : 'Shop Settings & Staff Accounts',
       shortLabel: lang === 'bn' ? 'স্টাফ ও সেটিংস' : 'Shop & Staff',
@@ -11393,10 +11542,29 @@ export default function App() {
                   onDeleteTransaction={handleDeleteTransaction}
                   onNavigate={navigateToSection}
                   appointments={appointments}
+                  prescriptions={prescriptions}
                   onSaveAppointment={handleSaveAppointment}
                   onUpdateAppointmentStatus={handleUpdateAppointmentStatus}
+                  onToggleAppointmentPaymentVerified={handleToggleAppointmentPaymentVerified}
+                  onOpenRxPadForPatient={handleOpenRxPadForPatient}
                   initialTab={ledgerInitialTab}
                   initialSupplierKey={ledgerInitialSupplierKey}
+                />
+              )}
+
+              {activeSection === 'rx_pad' && (
+                <SmartRxPadView
+                  catalog={fullCatalog}
+                  customers={customers}
+                  prescriptions={prescriptions}
+                  rxPadSettings={shopProfile.rxPadSettings}
+                  shopName={shopProfile.shopName}
+                  prefill={rxPadPrefill}
+                  onClearPrefill={() => setRxPadPrefill(null)}
+                  onSavePrescription={handleSavePrescription}
+                  onDeletePrescription={handleDeletePrescription}
+                  onSaveRxPadSettings={handleSaveRxPadSettings}
+                  onSendRxToPosCart={handleSendRxToPosCart}
                 />
               )}
 

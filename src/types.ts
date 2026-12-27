@@ -135,6 +135,7 @@ export interface ShopProfile {
   customInvoiceSettings?: CustomInvoiceSettings;
   notice?: ShopNotice;
   saasPlan?: ShopSaasPlan;
+  rxPadSettings?: RxPadSettings;
   createdAt?: unknown;
   updatedAt?: unknown;
   updatedAtMs?: number;
@@ -193,6 +194,7 @@ export interface Customer {
   chronicConditions?: string[];
   nextFollowUpDate?: string;
   dentalRecords?: DentalClinicalRecord[];
+  testReports?: PatientTestReport[];
   totalPurchased: number;
   totalPaid: number;
   totalDue: number;
@@ -753,6 +755,15 @@ export interface ClinicalAppointment {
   patientAge?: string;
   complaint?: string;
   status: 'waiting' | 'in_consultation' | 'completed' | 'cancelled';
+  visitType?: 'chamber' | 'telehealth';
+  telehealthMethod?: 'whatsapp' | 'google_meet' | 'zoom';
+  timeSlot?: string;
+  paymentMethod?: 'cash' | 'bkash' | 'nagad';
+  paymentTxId?: string;
+  paymentVerified?: boolean;
+  meetingLink?: string;
+  feeBdt?: number;
+  source?: 'staff' | 'online';
   createdAtMs: number;
 }
 
@@ -874,3 +885,102 @@ export interface SyncSnapshotRecord {
   customersCount: number;
 }
 
+export interface RxPadSettings {
+  doctorName: string;
+  degrees: string;
+  specialty?: string;
+  bmdcNo?: string;
+  chamberTitle: string;
+  address: string;
+  phone: string;
+  visitingHours?: string;
+  paperSize: 'A4' | 'A5';
+  defaultLanguage: 'bn' | 'en';
+  customPadBgDataUrl?: string;
+  customPadOpacity?: number; // 0 to 1
+  marginTopMm: number;
+  marginBottomMm: number;
+  marginLeftMm: number;
+  marginRightMm: number;
+  showHeaderFooter: boolean;
+  signatureLabel?: string;
+  telehealthFeeBdt?: number;
+  telehealthPaymentNumber?: string;
+}
+
+export interface RxPadMedicineItem {
+  id: string;
+  medicineId?: string;
+  brandName: string;
+  genericName?: string;
+  strength?: string;
+  dosageForm?: string;
+  doseSchedule: string; // e.g. "1+0+1"
+  mealTiming: 'after_meal' | 'before_meal' | 'with_meal' | 'empty_stomach' | 'sos' | 'custom';
+  duration: string; // e.g. "7 Days", "1 Month", "Continue"
+  instructionNote?: string;
+  unitPrice?: number;
+}
+
+export interface PatientTestReport {
+  id: string;
+  dateStr: string;
+  title: string;
+  category: 'xray' | 'blood_test' | 'dental_opg' | 'prescription_scan' | 'other';
+  imageDataUrl: string;
+  notes?: string;
+  createdAtMs: number;
+}
+
+export interface DigitalPrescription {
+  id: string;
+  rxNo: string;
+  shopId?: string;
+  dateStr: string;
+  chamber: InvoiceSealType;
+  customerId?: string;
+  patientName: string;
+  patientPhone?: string;
+  patientAge?: string;
+  patientSex?: 'male' | 'female' | 'other';
+  patientWeightKg?: string;
+  bloodPressure?: string;
+  pulse?: string;
+  temp?: string;
+  allergies?: string;
+  chiefComplaints: string;
+  examination: string;
+  diagnosis: string;
+  investigations: string;
+  advice: string;
+  nextVisitDate?: string;
+  medicines: RxPadMedicineItem[];
+  language: 'bn' | 'en';
+  doctorName?: string;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface RxPadTemplate {
+  id: string;
+  name: string;
+  category: 'dental' | 'general' | 'pediatric';
+  chiefComplaints: string;
+  examination: string;
+  diagnosis: string;
+  investigations: string;
+  advice: string;
+  medicines: Omit<RxPadMedicineItem, 'id'>[];
+}
+
+export interface PublicQueueChamberSummary {
+  chamber: InvoiceSealType;
+  label: string;
+  address: string;
+  runningSerial: number;
+  lastSerial: number;
+  waitingCount: number;
+  completedCount: number;
+  telehealthCount: number;
+  dateStr: string;
+}

@@ -696,4 +696,78 @@ test('adjustSupplierPayableDue decreases, increases, and zeroes supplier total p
   assert.equal(getAllSupplierCompanySummaries(reAdded.nextTransactions)[0].totalDue, 1200);
 });
 
+test('rxPadHelpers converts dosage schedule and duration between EN and BN', async () => {
+  const { formatMedicineInstructionLine, formatDuration, computeQueueSummaries } = await import(
+    './rxPadHelpers.ts'
+  );
 
+  assert.equal(
+    formatMedicineInstructionLine(
+      {
+        doseSchedule: '1+0+1',
+        mealTiming: 'after_meal',
+        duration: '7 Days',
+      },
+      'bn'
+    ),
+    'সকাল ১টি + রাত ১টি · খাওয়ার পর · ৭ দিন'
+  );
+
+  assert.equal(
+    formatMedicineInstructionLine(
+      {
+        doseSchedule: '1+0+1',
+        mealTiming: 'before_meal',
+        duration: '১৪ দিন',
+      },
+      'en'
+    ),
+    '1+0+1 · Before meal · 14 Days'
+  );
+
+  assert.equal(formatDuration('2 Weeks', 'bn'), '২ সপ্তাহ');
+
+  const summaries = computeQueueSummaries(
+    [
+      {
+        id: 'a1',
+        serialNo: 1,
+        dateStr: '2026-12-27',
+        chamber: 'dental_care_1',
+        patientName: 'Rahim',
+        patientPhone: '01700000001',
+        status: 'completed',
+        createdAtMs: 1,
+      },
+      {
+        id: 'a2',
+        serialNo: 2,
+        dateStr: '2026-12-27',
+        chamber: 'dental_care_1',
+        patientName: 'Karim',
+        patientPhone: '01700000002',
+        status: 'in_consultation',
+        visitType: 'telehealth',
+        createdAtMs: 2,
+      },
+      {
+        id: 'a3',
+        serialNo: 3,
+        dateStr: '2026-12-27',
+        chamber: 'dental_care_1',
+        patientName: 'Salma',
+        patientPhone: '01700000003',
+        status: 'waiting',
+        createdAtMs: 3,
+      },
+    ],
+    '2026-12-27'
+  );
+
+  const d1 = summaries.find((s) => s.chamber === 'dental_care_1')!;
+  assert.equal(d1.runningSerial, 2);
+  assert.equal(d1.lastSerial, 3);
+  assert.equal(d1.waitingCount, 1);
+  assert.equal(d1.completedCount, 1);
+  assert.equal(d1.telehealthCount, 1);
+});
